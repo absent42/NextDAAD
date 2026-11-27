@@ -49,7 +49,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import ICON_PATH, __version__, presets, settingsmodel, theme
-from .presetrow import LadderPanel, RouteMenuButton
+from .presetrow import RouteMenuButton
 from .configwrite import (ConfigConflict, LocalOverride, StarterProtected,
                           check_starter, config_stamp, write_sidecar,
                           write_vidopts_line)
@@ -152,7 +152,9 @@ class _Meter(QWidget):
 
 
 class MetricsBar(QWidget):
-    """Bottom strip: PSNR/bound-fraction/utilization/wire-bytes readout,
+    """Bottom strip: PSNR/bound-fraction/utilization/wire-bytes readout
+    (frame rate/on time/left out in place of the first three after a
+    compressed encode),
     a "go to worst burst" jump into the preview, an indeterminate
     progress bar + cancel button while a job runs, and (on job failure)
     a monospace read-only box with the encoder's raw output verbatim -
@@ -185,6 +187,10 @@ class MetricsBar(QWidget):
         self._psnr_meter = _Meter("psnr")
         self._bound_meter = _Meter("budget-bound")
         self._util_meter = _Meter("utilisation")
+        # compressed (sparse) route readings, in place of the three above
+        self._fps_meter = _Meter("frame rate")
+        self._ontime_meter = _Meter("frames on time")
+        self._leftout_meter = _Meter("frames left out")
         self._wire_meter = _Meter("encoded size")
         self._sound_meter = _Meter("sound")
         self._psnr_label = self._psnr_meter.value
@@ -220,6 +226,9 @@ class MetricsBar(QWidget):
         row.addWidget(self._psnr_meter)
         row.addWidget(self._bound_meter)
         row.addWidget(self._util_meter)
+        row.addWidget(self._fps_meter)
+        row.addWidget(self._ontime_meter)
+        row.addWidget(self._leftout_meter)
         row.addWidget(self._wire_meter)
         row.addWidget(self._sound_meter)
         # After the meters, not wedged between two of them: a button in
@@ -246,6 +255,15 @@ class MetricsBar(QWidget):
         outer.setSpacing(theme.GAP_ROW)
         outer.addLayout(row)
         outer.addWidget(self._failure_box)
+        self.set_sparse(False)
+
+    def set_sparse(self, sparse):
+        """Shows the compressed route's meters, or the uncompressed ones."""
+        for w in (self._psnr_meter, self._bound_meter, self._util_meter,
+                  self._goto_burst_btn):
+            w.setVisible(not sparse)
+        for w in (self._fps_meter, self._ontime_meter, self._leftout_meter):
+            w.setVisible(sparse)
 
     def set_preview(self, preview):
         self._preview = preview
@@ -259,8 +277,9 @@ class MetricsBar(QWidget):
         switch so a stale job's numbers (or a job that finishes for a
         clip the user has since switched away from) never gets shown
         without saying which clip it actually describes."""
-        for meter in (self._psnr_meter, self._bound_meter,
-                      self._util_meter, self._wire_meter, self._sound_meter):
+        for meter in (self._psnr_meter, self._bound_meter, self._util_meter,
+                      self._fps_meter, self._ontime_meter, self._leftout_meter,
+                      self._wire_meter, self._sound_meter):
             meter.set_value("-", theme.INK_GHOST)
         self._util_meter.set_caption("utilisation")
         self._burst_peak_frame = None
@@ -274,6 +293,14 @@ class MetricsBar(QWidget):
         self._failure_box.clear()
         if num3 is not None:
             self._clip_label.setText(f"clip {num3}")
+        self._wire_meter.set_value(
+            "-" if summary.wire_bytes is None
+            else f"{summary.wire_bytes:,} B",
+            None if summary.wire_bytes is not None else theme.INK_GHOST)
+        self.set_sparse(summary.mode == "sparse")
+        if summary.mode == "sparse":
+            self._update_sparse(summary)
+            return
         self._psnr_meter.set_value(
             "-" if summary.psnr_mean is None
             else f"{summary.psnr_mean:.2f} dB",
@@ -308,10 +335,27 @@ class MetricsBar(QWidget):
                         else " - pinned")
         self._util_meter.set_caption(caption)
 
-        self._wire_meter.set_value(
-            "-" if summary.wire_bytes is None
-            else f"{summary.wire_bytes:,} B",
-            None if summary.wire_bytes is not None else theme.INK_GHOST)
+    def _update_sparse(self, summary):
+        # amber (the warning colour) under half on time, or any frame left out
+        self._burst_peak_frame = None
+        self._goto_burst_btn.setEnabled(False)
+        ghost = theme.INK_GHOST
+        if summary.avg_fps is None:
+            self._fps_meter.set_value("-", ghost)
+        else:
+            self._fps_meter.set_value(f"{summary.avg_fps:.1f} fps average")
+        if summary.on_time is None:
+            self._ontime_meter.set_value("-", ghost)
+        else:
+            self._ontime_meter.set_value(
+                f"{round(100 * summary.on_time)} in 100 on time",
+                theme.PHOSPHOR if summary.on_time < 0.5 else None)
+        if summary.left_out is None or summary.frames is None:
+            self._leftout_meter.set_value("-", ghost)
+        else:
+            self._leftout_meter.set_value(
+                f"{summary.left_out} of {summary.frames} left out",
+                theme.PHOSPHOR if summary.left_out else None)
 
     def set_sound(self, text):
         """The encoded file's sound form, or None when unknown."""
@@ -518,23 +562,6 @@ class SettingsPanel(QWidget):
         self.size_label.setStyleSheet(f"color: {theme.INK_DIM};")
         route_form.addRow(QLabel("size"), self.size_label)
 
-        # Preset 6. Collapsed by default and phrased as the question the
-        # author actually arrives with, rather than as a feature name.
-        self._ladder_panel = LadderPanel(self.get_settings)
-        self._ladder_panel.apply_values.connect(self._on_apply_values)
-        self._ladder_panel.route_chosen.connect(self._on_route_chosen)
-        self._ladder_group = QGroupBox("Still banding?")
-        self._ladder_group.setCheckable(True)
-        self._ladder_group.setChecked(False)
-        self._ladder_content = QWidget()
-        ladder_inner = QVBoxLayout(self._ladder_content)
-        ladder_inner.setContentsMargins(0, 0, 0, 0)
-        ladder_inner.addWidget(self._ladder_panel)
-        self._ladder_content.setVisible(False)
-        ladder_layout = QVBoxLayout(self._ladder_group)
-        ladder_layout.addWidget(self._ladder_content)
-        self._ladder_group.toggled.connect(self._on_ladder_toggled)
-
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, theme.GAP_ROW, 0)
         outer.setSpacing(theme.GAP_PANE)
@@ -542,7 +569,6 @@ class SettingsPanel(QWidget):
         outer.addSpacing(theme.GAP_ROW)
         outer.addLayout(self._basic_form)
         outer.addWidget(self._advanced_group)
-        outer.addWidget(self._ladder_group)
         outer.addWidget(self._extra_label)
         outer.addStretch(1)
 
@@ -569,9 +595,10 @@ class SettingsPanel(QWidget):
             row_container.setLayout(row_box)
 
             form = self._basic_form if knob.level == "basic" else self._advanced_form
-            if knob.name == "direct_sound":
-                # sits under fps; KNOBS order keeps its token after --direct
-                at, _role = form.getWidgetPosition(self._rows["fps"]["label"])
+            if knob.name in ("direct_sound", "sparse_hold"):
+                # under fps; KNOBS order keeps their tokens after --direct
+                above = "fps" if knob.name == "direct_sound" else "direct_sound"
+                at, _role = form.getWidgetPosition(self._rows[above]["label"])
                 form.insertRow(at + 1, label, row_container)
             else:
                 form.addRow(label, row_container)
@@ -608,20 +635,23 @@ class SettingsPanel(QWidget):
         if knob.kind == "select":
             # fixed choices; a hand-typed value outside them is kept as an
             # extra item so the saved line survives and videnc judges it
+            # item text is shown, item data is the saved value
             combo = QComboBox()
-            for value in _choice_values(knob):
-                combo.addItem(value)
+            pairs = settingsmodel.SELECT_TEXT.get(knob.name) \
+                or [(v, v) for v in _choice_values(knob)]
+            for value, text in pairs:
+                combo.addItem(text, value)
             combo.currentTextChanged.connect(self._on_edit)
 
             def getter(combo=combo):
-                return combo.currentText()
+                return combo.currentData()
 
             def setter(value, combo=combo, default=knob.default):
-                text = default if value is None else str(value)
+                value = default if value is None else str(value)
                 combo.blockSignals(True)
-                if combo.findText(text) < 0:
-                    combo.addItem(text)
-                combo.setCurrentText(text)
+                if combo.findData(value) < 0:
+                    combo.addItem(value, value)
+                combo.setCurrentIndex(combo.findData(value))
                 combo.blockSignals(False)
 
             return combo, getter, setter
@@ -725,7 +755,6 @@ class SettingsPanel(QWidget):
         self._extra_label.setVisible(bool(self._extra))
         self._updating = False
         self._refresh_deviations()
-        self._refresh_ladder()
 
     def get_settings(self):
         out = {name: row["getter"]() for name, row in self._rows.items()}
@@ -736,7 +765,6 @@ class SettingsPanel(QWidget):
         if self._updating:
             return
         self._refresh_deviations()
-        self._refresh_ladder()
         self.changed.emit()
 
     def _refresh_deviations(self):
@@ -753,10 +781,10 @@ class SettingsPanel(QWidget):
                 f"color: {theme.ACCENT};" if deviating
                 else f"color: {theme.INK_DIM};")
             row["reset_btn"].setVisible(deviating)
-        # sound means nothing on the compressed route
+        # the colour hold means nothing on the uncompressed route
         direct = bool(self._rows["direct"]["getter"]())
-        self._rows["direct_sound"]["label"].setVisible(direct)
-        self._rows["direct_sound"]["container"].setVisible(direct)
+        self._rows["sparse_hold"]["label"].setVisible(not direct)
+        self._rows["sparse_hold"]["container"].setVisible(not direct)
         self._refresh_size()
 
     def set_source_seconds(self, seconds):
@@ -789,7 +817,6 @@ class SettingsPanel(QWidget):
         row = self._rows[name]
         row["setter"](self._kit_base.get(name))
         self._refresh_deviations()
-        self._refresh_ladder()
         self.changed.emit()
 
     # -- presets ---------------------------------------------------------
@@ -825,20 +852,7 @@ class SettingsPanel(QWidget):
             row["setter"](settings.get(name))
         self._updating = False
         self._refresh_deviations()
-        self._refresh_ladder()
         self.changed.emit()
-
-    def _on_ladder_toggled(self, checked):
-        self._ladder_content.setVisible(checked)
-        if checked:
-            self._ladder_panel.refresh()
-
-    def _refresh_ladder(self):
-        # Only while it is actually open: the steps are derived on every
-        # refresh, and rebuilding six rows behind a collapsed group on
-        # each keystroke is work nobody sees.
-        if self._ladder_group.isChecked():
-            self._ladder_panel.refresh()
 
 
 class MainWindow(QMainWindow):
@@ -1257,6 +1271,7 @@ class MainWindow(QMainWindow):
         # a job that hasn't run for this clip yet.
         self.metrics_bar.set_status("")
         self.metrics_bar.clear(num3)
+        self.metrics_bar.set_sparse(not settings.get("direct"))
         self.preview.clear()
 
         if clip is None:
@@ -1387,7 +1402,8 @@ class MainWindow(QMainWindow):
         shape = [] if (per_has_shape or not self.cfg.vid_aspect) \
             else settingsmodel._shape_args(self.cfg.vid_aspect)
         fps = ["--fps", self.cfg.vid_fps] if self.cfg.vid_fps else []
-        return shape + fps + settingsmodel.split_opts(self.cfg.vid_opts) + dev
+        return settingsmodel.normalize_args(
+            shape + fps + settingsmodel.split_opts(self.cfg.vid_opts) + dev)
 
     # -- argv construction ------------------------------------------------
 
@@ -1696,7 +1712,7 @@ class MainWindow(QMainWindow):
     def _on_preview_success(self, num3, output, argv, summary):
         pinned = num3 in self.pinned_budgets
         self.metrics_bar.update_from(summary, pinned, num3)
-        if pinned:
+        if pinned or not summary.auto_budget:
             self.metrics_bar.set_status("")
         else:
             # No pin exists yet - this segment's auto-budget is only
@@ -1708,7 +1724,8 @@ class MainWindow(QMainWindow):
         self._load_preview(num3, output, argv)
 
     def _on_full_success(self, num3, output, argv, summary):
-        if summary.stream_budget is not None:
+        # only a searched budget (old compressed format) is pinned
+        if summary.stream_budget is not None and summary.auto_budget:
             self.pinned_budgets[num3] = summary.stream_budget
         self.full_ok[num3] = list(argv)
         self.metrics_bar.update_from(summary, num3 in self.pinned_budgets, num3)

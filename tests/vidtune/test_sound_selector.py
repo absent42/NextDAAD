@@ -1,4 +1,4 @@
-"""The sound selector: --direct-sound for uncompressed clips only."""
+"""The sound selector: --direct-sound on both routes."""
 import nxv2enc
 from PySide6.QtCore import Qt
 
@@ -54,21 +54,21 @@ def _accept(win):
     win.on_accept()
 
 
-def test_selector_shows_only_for_uncompressed(qtbot):
+def test_selector_shows_on_both_routes(qtbot):
     panel = SettingsPanel()
     qtbot.addWidget(panel)
     s = effective_settings(KitConfig(), "001")
     panel.set_settings(s, s.copy())
     row = _sound(panel)
-    assert row["label"].isHidden() and row["container"].isHidden()
+    assert not row["label"].isHidden() and not row["container"].isHidden()
     assert row["label"].text() == "sound" and row["knob"].level == "basic"
     panel._rows["direct"]["widget"].setChecked(True)
     assert not row["label"].isHidden() and not row["container"].isHidden()
     assert [row["widget"].itemText(i) for i in range(row["widget"].count())] \
         == ["auto", "stereo", "mono"]
     assert panel.get_settings()["direct_sound"] == "auto"
-    panel._on_route_chosen("cutscene")
-    assert row["container"].isHidden()
+    panel._on_route_chosen("quiet")
+    assert not row["container"].isHidden()
 
 
 def test_each_choice_round_trips_through_save_and_reload(fixture_kit, qtbot):
@@ -130,18 +130,18 @@ def test_route_round_trip_leaves_no_stray_token(qtbot):
     qtbot.addWidget(panel)
     s = effective_settings(cfg, "001")
     panel.set_settings(s, s.copy())
-    panel._on_route_chosen("cutscene")
+    panel._on_route_chosen("quiet")
     panel._on_route_chosen("fullrate")
     _choose(panel, "mono")
     assert "--direct-sound" in deviations(panel.get_settings(), cfg)
-    panel._on_route_chosen("cutscene")
+    panel._on_route_chosen("quiet")
     assert "--direct-sound" not in deviations(panel.get_settings(), cfg)
     panel._on_route_chosen("fullrate")
     assert panel.get_settings()["direct_sound"] == "auto"
-    # turning --direct off by hand drops the token too
+    # the compressed route keeps a chosen sound
     _choose(panel, "mono")
     panel._rows["direct"]["widget"].setChecked(False)
-    assert "--direct-sound" not in deviations(panel.get_settings(), cfg)
+    assert deviations(panel.get_settings(), cfg)[-2:] == ["--direct-sound", "mono"]
 
 
 def test_route_with_its_own_sound_sets_the_selector():

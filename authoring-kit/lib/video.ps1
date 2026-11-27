@@ -25,27 +25,15 @@
 #                 compensated interpolation for slow pans/zooms. Like
 #                 every option here it is part of the hashed argument
 #                 vector below, so changing it re-encodes that title.
-#                 --tile-slack (SP17, opt-in, default off) also lives
-#                 here, and is the clearest case for VIDOPTS_NNN rather
-#                 than VIDOPTS: it lets the budget-bound tile schedule
-#                 take a one-row/one-column rung instead of the
-#                 four-line band when that costs a little more streaming
-#                 supply, which measurably helps 320-wide pans and zooms
-#                 and does nothing for quiet material. Try
-#                 VIDOPTS_NNN=--tile-slack 0.15 on a moving title and
-#                 read the encoder's 'tile-slack:' line for what it
-#                 cost. Same hashing rule as everything else - setting
-#                 or changing it re-encodes that title and nothing else.
-#                 --kf-cadence SECONDS (SP17 W4) also lives here: the
-#                 keyframe cadence window, default 5 s (a forced full
-#                 keyframe when no natural one occurred within it -
-#                 measured free in bytes at the default), 0 disables.
-#                 --prefilter [FILTER] (SP17 W4, opt-in, default off):
-#                 temporal denoise before scaling - source grain is
-#                 delta demand the wire pays for every frame; the bare
-#                 flag is a conservative hqdn3d. A measured per-title
-#                 option, not a default. Both hashed like every other
-#                 option.
+#                 --prefilter [FILTER] (opt-in, default off): temporal
+#                 denoise before scaling; the bare flag is a
+#                 conservative hqdn3d.
+#                 Options of the old compressed format (--tile-slack,
+#                 --kf-cadence, --stream-budget, --budget-target,
+#                 --byte-cap, --no-merge) are dropped with a notice: the
+#                 encoder refuses them. A compressed 256-wide shape
+#                 (classic, classic-wide, 256x1-192) gets --direct with a
+#                 notice: the compressed route plays only 320 wide.
 #   VIDOPTS_NNN - extra options for video NNN only (3-digit number),
 #                 appended AFTER VIDOPTS. For most repeated options
 #                 videnc takes the last occurrence, so VIDOPTS_NNN wins
@@ -60,11 +48,7 @@
 #                 to the nearest v2 shape (and, when VIDFPS is blank,
 #                 the nearest legal fps for that v1 profile's own baked
 #                 rate) when VIDASPECT is blank.
-# The streaming --stream-budget is DERIVED per clip by videnc itself
-# (SP17 T1) - nothing here sets one, and a VIDOPTS/VIDOPTS_NNN that does
-# overrides that search. An encode no budget can make feasible is still
-# REFUSED by videnc's supply gates with a message naming the remedies
-# that remain (smaller shape, lower fps) - fix the config and
+# An encode videnc refuses names the remedy - fix the config and
 # rebuild. Requires ffmpeg
 # (tools\ffmpeg\bin\ffmpeg.exe - see tools\README.txt); nothing here
 # is needed unless numeric-named .mp4 files exist in VIDEO\.
@@ -171,7 +155,40 @@ if (-not $sources) { exit 0 }
 # sample period), so it admits different shapes and picks the sound form
 # differently (280x224@25 is now stereo). Raw bytes per form unchanged.
 # raw3: BUMP - --direct-sound auto encodes mono when the clip's scene cuts outrun stereo; explicit stereo warns and encodes.
-$encoderGeneration = 'raw3'
+# sp1: BUMP - the compressed route writes sparse clips (flags $33); old compressed options dropped, 256-wide compressed shapes get --direct.
+$encoderGeneration = 'sp1'
+
+# vidtune's settingsmodel.normalize_args mirrors this: same vector, same hash.
+$deltaOnly = @{ '--byte-cap' = 1; '--stream-budget' = 1; '--budget-target' = 1
+                '--tile-slack' = 1; '--kf-cadence' = 1; '--no-merge' = 0 }
+function Convert-RetiredArgs([string[]]$argList) {
+    $kept = [Collections.Generic.List[string]]::new()
+    $dropped = [Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt $argList.Count; $i++) {
+        $t = $argList[$i]
+        if ($deltaOnly.ContainsKey($t)) {
+            $unit = $t
+            if ($deltaOnly[$t] -and ($i + 1) -lt $argList.Count -and -not $argList[$i + 1].StartsWith('--')) {
+                $i++
+                $unit = "$t $($argList[$i])"
+            }
+            $dropped.Add($unit)
+        } else {
+            $kept.Add($t)
+        }
+    }
+    $shape256 = $null
+    if (-not ($kept -contains '--direct') -and -not ($kept -contains '--aspect')) {
+        $shape = $null
+        for ($i = 0; $i -lt $kept.Count - 1; $i++) { if ($kept[$i] -eq '--shape') { $shape = $kept[$i + 1] } }
+        if ($shape -match '^(classic|classic-wide)$' -or
+            ($shape -match '^256x(\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le 192)) {
+            $shape256 = $shape
+            $kept.Add('--direct')
+        }
+    }
+    return [PSCustomObject]@{ Args = @($kept); Dropped = @($dropped); Shape256 = $shape256 }
+}
 
 function Get-ArgHash([string[]]$argList) {
     $joined = ((@($encoderGeneration) + $argList) -join ' ')
@@ -274,7 +291,8 @@ foreach ($clip in $sources) {
     # shape args here rather than relying on argument order.
     $perHasShape = ($perOpts -contains '--shape') -or ($perOpts -contains '--width') -or ($perOpts -contains '--aspect')
     $effShapeArgs = if ($perHasShape) { @() } else { $shapeArgs }
-    $videoArgs = @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)
+    $conv = Convert-RetiredArgs @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)
+    $videoArgs = $conv.Args
     $hash = Get-ArgHash $videoArgs
 
     $stale = $false
@@ -292,6 +310,7 @@ foreach ($clip in $sources) {
         $plan += [PSCustomObject]@{
             Src = $clip; Vid = $vid; Sidecar = $sidecar
             Args = $videoArgs; Hash = $hash; PerRaw = $perRaw; Num3 = $num3
+            Dropped = $conv.Dropped; Shape256 = $conv.Shape256
         }
     }
 }
@@ -350,6 +369,12 @@ foreach ($item in $plan) {
     if (-not $desc) { $desc = 'defaults: full 320x256 @25' }
     if ($item.PerRaw) {
         Write-Host "  $($item.Num3): applying VIDOPTS_$($item.Num3)=$($item.PerRaw)"
+    }
+    if ($item.Dropped.Count) {
+        Write-Host "  $($item.Num3): dropped $($item.Dropped -join ' ') - options of the old compressed format, which the encoder no longer takes; remove them from VIDOPTS / VIDOPTS_$($item.Num3)"
+    }
+    if ($item.Shape256) {
+        Write-Host "  $($item.Num3): shape $($item.Shape256) plays on the 256-wide screen, which only the uncompressed route uses - encoding with --direct"
     }
     Write-Host "  encoding $($clip.Name) -> $([IO.Path]::GetFileName($vid)) ($desc)"
     $encArgs = $item.Args

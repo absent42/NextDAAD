@@ -102,11 +102,23 @@ class MetricsSummary:
     auto_budget: object = None
     util: object = None
     wire_bytes: object = None
+    # sparse clips (report mode "sparse")
+    mode: object = None
+    frames: object = None
+    avg_fps: object = None
+    on_time: object = None
+    left_out: object = None
 
 
 def summarize_report(report):
     # Key names verified against real --report output (probe.json).
+    sparse = report.get("mode") == "sparse"
     return MetricsSummary(
+        mode=report.get("mode"),
+        frames=report.get("frames"),
+        avg_fps=report.get("sparse_avg_fps") if sparse else None,
+        on_time=report.get("sparse_on_time") if sparse else None,
+        left_out=report.get("sparse_left_out") if sparse else None,
         psnr_mean=report.get("mean_psnr"),
         bound_fraction=report.get("bound_fraction"),
         burst_peak_frame=report.get("burst_peak_frame"),

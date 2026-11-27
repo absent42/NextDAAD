@@ -416,7 +416,7 @@ def test_preview_success_labels_provisional_budget_until_full_encode(fixture_kit
     qtbot.addWidget(win)
     win.select_clip("001")
 
-    summary = MetricsSummary(stream_budget=0.5)
+    summary = MetricsSummary(stream_budget=0.5, auto_budget=True)
     win._on_preview_success("001", None, [], summary)
     assert win.metrics_bar.status_text() == "budget provisional (derived on segment)"
 
@@ -1382,7 +1382,7 @@ def test_load_source_generation_guard_ignores_stale_extract(qtbot):
     assert pane._error_label.isVisibleTo(pane) is False
 
 
-# -- 2026-08-02 encoder-option drift: prefilter/kf_cadence -----------------
+# -- prefilter and the colour hold ----------------------------------------
 
 def test_flagstr_widget_round_trip(fixture_kit, qtbot):
     from PySide6.QtWidgets import QCheckBox, QLineEdit
@@ -1443,7 +1443,7 @@ def test_new_knob_tooltips_present(fixture_kit, qtbot):
     panel.set_settings(s, s.copy())
 
     assert "denoise" in panel._rows["prefilter"]["label"].toolTip()
-    assert "disables" in panel._rows["kf_cadence"]["label"].toolTip()
+    assert "shimmer" in panel._rows["sparse_hold"]["label"].toolTip()
 
 
 def test_knob_row_labels_are_display_names(fixture_kit, qtbot):
@@ -1452,14 +1452,13 @@ def test_knob_row_labels_are_display_names(fixture_kit, qtbot):
 
     for name, row in panel._rows.items():
         assert "_" not in row["label"].text(), name
-    assert panel._rows["stream_budget"]["label"].text() == "stream budget"
-    assert panel._rows["kf_cadence"]["label"].text() == "keyframe cadence"
+    assert panel._rows["dither_mode"]["label"].text() == "dither mode"
+    assert panel._rows["sparse_hold"]["label"].text() == "colour hold"
     assert panel._rows["fps"]["label"].text() == "fps"
 
 
 def test_new_knobs_land_in_expected_form_level(fixture_kit, qtbot):
-    # prefilter is basic (front-line authoring guidance per VIDEO-
-    # PRESETS.md); kf_cadence is advanced.
+    # prefilter and the colour hold are basic; dither mode is advanced.
     cfg = KitConfig()
     panel = SettingsPanel()
     qtbot.addWidget(panel)
@@ -1467,4 +1466,5 @@ def test_new_knobs_land_in_expected_form_level(fixture_kit, qtbot):
     panel.set_settings(s, s.copy())
 
     assert panel._rows["prefilter"]["knob"].level == "basic"
-    assert panel._rows["kf_cadence"]["knob"].level == "advanced"
+    assert panel._rows["sparse_hold"]["knob"].level == "basic"
+    assert panel._rows["dither_mode"]["knob"].level == "advanced"

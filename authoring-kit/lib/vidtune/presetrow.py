@@ -1,9 +1,6 @@
-"""Qt surface for the presets: the route menu and the banding ladder.
+"""Qt surface for the presets: the route menu.
 
 The logic lives in presets.py; this file is only how it is shown.
-
-Two shapes, because the underlying objects are two different kinds of
-thing (see presets.py):
 
   RouteMenuButton  a MOMENTARY menu. Routes are mutually exclusive, but
                    nothing here ever claims a route is "active" - the
@@ -14,14 +11,9 @@ thing (see presets.py):
                    change BEFORE it is chosen: a route that would
                    overwrite an explicitly-set shape shows that as one
                    of its own delta lines.
-
-  LadderPanel      a workflow, collapsed by default, whose step states
-                   are DERIVED from the current knobs on every refresh
-                   rather than stored.
 """
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
@@ -34,51 +26,6 @@ from PySide6.QtWidgets import (
 from . import presets, theme
 
 CHOOSE_TEXT = "choose a route..."
-
-
-class _WrapLabel(QLabel):
-    """Word-wrapped QLabel that reserves the height it needs.
-
-    QScrollArea (the settings rail) does not opt into heightForWidth, so
-    minimumHeight is synced to the wrapped height on every resize.
-    """
-
-    def __init__(self, text="", parent=None):
-        super().__init__(text, parent)
-        self.setWordWrap(True)
-        # Top-aligned, not Qt's default vertical centring: the reserved
-        # height is a ceiling for the widest case, so any surplus must
-        # fall BELOW the text. Centred, the surplus splits above and
-        # below and a step's own detail drifts away from its title and
-        # towards the next step's - which reads as belonging to the
-        # wrong rung.
-        self.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-
-    def setText(self, text):
-        super().setText(text)
-        self._sync_height()
-
-    def minimumSizeHint(self):
-        """Answer with the wrapped height straight away, so the first
-        layout pass is already correct (resizeEvent is posted, not
-        synchronous, so _sync_height alone would lag by one pass)."""
-        hint = super().minimumSizeHint()
-        if self.width() > 0:
-            wrapped = self.heightForWidth(self.width())
-            if wrapped > 0:
-                return QSize(hint.width(), max(hint.height(), wrapped))
-        return hint
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._sync_height()
-
-    def _sync_height(self):
-        if self.width() <= 0:
-            return
-        needed = self.heightForWidth(self.width())
-        if needed > 0 and needed != self.minimumHeight():
-            self.setMinimumHeight(needed)
 
 
 class _RouteItem(QWidget):
@@ -200,128 +147,3 @@ class RouteMenuButton(QPushButton):
         menu.addAction(action)
 
 
-class _StepRow(QWidget):
-    """One rung: number, what it is, what it costs, and the action."""
-
-    apply_values = Signal(object)
-    route_chosen = Signal(str)
-
-    def __init__(self, step, blocked, parent=None):
-        super().__init__(parent)
-
-        number = QLabel(str(step.n))
-        number.setFont(theme.figure_font(9, bold=True))
-        number.setStyleSheet(
-            f"color: {theme.HEADROOM if step.done else theme.INK_FAINT};")
-        number.setFixedWidth(theme.GAP_PANE)
-
-        label = QLabel(step.label)
-        label.setFont(theme.ui_font(9.5, bold=True))
-        label.setStyleSheet(
-            f"color: {theme.INK_FAINT if step.done else theme.INK};")
-        detail = _WrapLabel(step.detail)
-        detail.setFont(theme.ui_font(8.5))
-        detail.setStyleSheet(f"color: {theme.INK_FAINT};")
-
-        text = QVBoxLayout()
-        text.setContentsMargins(0, 0, 0, 0)
-        text.setSpacing(1)
-        text.addWidget(label)
-        text.addWidget(detail)
-
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, theme.UNIT, 0, theme.UNIT)
-        row.setSpacing(theme.GAP_ROW)
-        row.addWidget(number, 0, Qt.AlignTop)
-        row.addLayout(text, 1)
-
-        for button in self._actions(step, blocked):
-            row.addWidget(button, 0, Qt.AlignTop)
-
-    def _actions(self, step, blocked):
-        # Step 6: advice only, no setting behind it.
-        if step.done:
-            chip = QLabel("done")
-            chip.setFont(theme.caption_font())
-            chip.setStyleSheet(f"color: {theme.HEADROOM};")
-            return [chip]
-        if step.reason:
-            note = QLabel(step.reason)
-            note.setFont(theme.caption_font())
-            note.setStyleSheet(f"color: {theme.INK_GHOST};")
-            return [note]
-
-        out = []
-        if step.routes:
-            # Step 5: a real choice between routes, so both are offered.
-            for key in step.routes:
-                route = presets.route_by_key(key)
-                button = QPushButton(route.label)
-                button.setEnabled(not blocked)
-                button.clicked.connect(
-                    lambda _=False, k=key: self.route_chosen.emit(k))
-                out.append(button)
-        elif step.values:
-            button = QPushButton(step.action_label)
-            button.setEnabled(not blocked)
-            button.clicked.connect(
-                lambda _=False, v=dict(step.values): self.apply_values.emit(v))
-            out.append(button)
-        return out
-
-
-class LadderPanel(QWidget):
-    """Preset 6, the anti-banding ladder. `get_settings()` supplies the
-    live panel values; refresh() re-derives every step from them."""
-
-    apply_values = Signal(object)
-    route_chosen = Signal(str)
-
-    def __init__(self, get_settings, parent=None):
-        super().__init__(parent)
-        self._get_settings = get_settings
-
-        self._note = _WrapLabel("")
-        self._note.setFont(theme.ui_font(8.5))
-        self._note.setStyleSheet(
-            f"color: {theme.PHOSPHOR}; background: {theme.INSET};"
-            f"border: 1px solid {theme.EDGE_SOFT};"
-            f"border-radius: {theme.RADIUS_CONTROL}px;"
-            f"padding: {theme.GAP_ROW}px;")
-        # Hug the text. A wrapped QLabel with the default Preferred
-        # vertical policy soaks up whatever spare height the layout has,
-        # which turned a two-line note into a tall empty panel.
-        note_policy = self._note.sizePolicy()
-        note_policy.setVerticalPolicy(QSizePolicy.Minimum)
-        note_policy.setHeightForWidth(True)
-        self._note.setSizePolicy(note_policy)
-        self._note.setVisible(False)
-
-        self._rows = QVBoxLayout()
-        self._rows.setContentsMargins(0, 0, 0, 0)
-        self._rows.setSpacing(0)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(theme.GAP_ROW)
-        outer.addWidget(self._note)
-        outer.addLayout(self._rows)
-        self.refresh()
-
-    def refresh(self):
-        while self._rows.count():
-            item = self._rows.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-
-        settings = self._get_settings()
-        blocked = presets.ladder_blocked_reason(settings)
-        self._note.setText(blocked)
-        self._note.setVisible(bool(blocked))
-
-        for step in presets.ladder_steps(settings):
-            row = _StepRow(step, bool(blocked))
-            row.apply_values.connect(self.apply_values.emit)
-            row.route_chosen.connect(self.route_chosen.emit)
-            self._rows.addWidget(row)

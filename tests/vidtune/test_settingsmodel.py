@@ -3,7 +3,7 @@ import pytest
 from vidtune.kitmodel import KitConfig
 from vidtune.settingsmodel import (VidprofileUnsupported, build_arg_vector,
                                    deviations, effective_settings, parse_opts,
-                                   split_opts)
+                                   retired_options, split_opts)
 
 
 def cfg(**kw):
@@ -30,9 +30,67 @@ def test_argvec_bare_aspect_comma_locale():
 
 def test_argvec_fps_and_opts_order():
     c = cfg(vid_aspect="scope", vid_fps="20", vid_opts="--direct",
-            per_clip={"003": "--tile-slack 0.5"})
+            per_clip={"003": "--dither 0.3"})
     assert build_arg_vector(c, "003") == [
-        "--shape", "scope", "--fps", "20", "--direct", "--tile-slack", "0.5"]
+        "--shape", "scope", "--fps", "20", "--direct", "--dither", "0.3"]
+
+
+# --- options of the old compressed format, and the 256 screen ---
+
+def test_argvec_drops_old_compressed_options():
+    c = cfg(vid_opts="--kf-cadence 2 --no-merge",
+            per_clip={"003": "--tile-slack 0.5 --dither 0 --byte-cap 0.5 "
+                             "--stream-budget 0.7 --budget-target 0.8"})
+    assert build_arg_vector(c, "003") == ["--dither", "0"]
+    assert retired_options(c, "003") == [
+        "--kf-cadence 2", "--no-merge", "--tile-slack 0.5", "--byte-cap 0.5",
+        "--stream-budget 0.7", "--budget-target 0.8"]
+    assert retired_options(cfg(), "003") == []
+
+
+def test_argvec_256_screen_compressed_shape_goes_uncompressed():
+    for shape in ("classic", "classic-wide", "256x192", "256x100"):
+        c = cfg(per_clip={"003": f"--shape {shape} --tile-slack 0.5"})
+        assert build_arg_vector(c, "003") == ["--shape", shape, "--direct"], shape
+    # already uncompressed, or on the 320 screen, or an --aspect: untouched
+    assert build_arg_vector(cfg(per_clip={"003": "--direct --shape classic"}), "003") \
+        == ["--direct", "--shape", "classic"]
+    assert build_arg_vector(cfg(per_clip={"003": "--shape 256x240"}), "003") \
+        == ["--shape", "256x240"]
+    assert build_arg_vector(cfg(vid_aspect="classic", per_clip={"003": "--aspect 2.35"}),
+                            "003") == ["--aspect", "2.35"]
+    # a kit-wide classic shape is translated for every clip
+    assert build_arg_vector(cfg(vid_aspect="classic"), "001") \
+        == ["--shape", "classic", "--direct"]
+
+
+def test_effective_settings_carry_the_translation():
+    c = cfg(per_clip={"003": "--shape classic --tile-slack 0.5 --no-merge"})
+    s = effective_settings(c, "003")
+    assert s["direct"] is True and s["extra"] == []
+    assert "tile_slack" not in s
+    assert deviations(s, c) == ["--shape", "classic", "--direct"] == build_arg_vector(c, "003")
+
+
+def test_sparse_hold_saved_only_on_the_compressed_route():
+    c = cfg()
+    s = effective_settings(c, "001")
+    assert s["sparse_hold"] == "hidden" and deviations(s, c) == []
+    s["sparse_hold"] = "previous"
+    assert deviations(s, c) == ["--sparse-hold", "previous"]
+    s["direct"] = True
+    assert deviations(s, c) == ["--direct"]
+    known, extra = parse_opts(split_opts("--sparse-hold previous"))
+    assert known == {"sparse_hold": "previous"} and extra == []
+
+
+def test_sound_saved_on_both_routes():
+    c = cfg()
+    s = effective_settings(c, "001")
+    s["direct_sound"] = "mono"
+    assert deviations(s, c) == ["--direct-sound", "mono"]
+    s["direct"] = True
+    assert deviations(s, c) == ["--direct", "--direct-sound", "mono"]
 
 
 def test_argvec_per_clip_shape_suppresses_global():
@@ -74,8 +132,8 @@ def test_effective_settings_layering():
 def test_deviations_only_deltas():
     c = cfg(vid_opts="--dither 0.3")
     s = effective_settings(c, "003")
-    s["tile_slack"] = "0.5"
-    assert deviations(s, c) == ["--tile-slack", "0.5"]
+    s["fps"] = "12.5"
+    assert deviations(s, c) == ["--fps", "12.5"]
 
 
 def test_deviations_shape_included_when_changed():
@@ -90,7 +148,7 @@ def test_deviations_empty_when_untouched():
     assert deviations(effective_settings(c, "001"), c) == []
 
 
-# --- new KNOBS (2026-08-02): prefilter/kf_cadence ------------------------
+# --- prefilter ---------------------------------------------------------
 
 def test_parse_opts_prefilter_bare():
     known, extra = parse_opts(split_opts("--prefilter"))
@@ -128,39 +186,8 @@ def test_deviations_prefilter_three_states():
     assert deviations(on_explicit, c) == ["--prefilter", "myfilter=1:2:3"]
 
 
-def test_parse_opts_and_deviations_kf_cadence():
-    known, extra = parse_opts(split_opts("--kf-cadence 2.5"))
-    assert known["kf_cadence"] == "2.5"
-    assert extra == []
-
-    c = cfg()
-    base = effective_settings(c, "001")
-    s = dict(base); s["kf_cadence"] = "2.5"
-    assert deviations(s, c) == ["--kf-cadence", "2.5"]
-
-
-def test_deviations_kf_cadence_zero_emits():
-    # videnc's argparse default is None but the encoder applies 5.0
-    # internally - "5.0" (the Knob default here) untouched must emit
-    # nothing, and "0" (a real value: it DISABLES the cadence) must
-    # still emit --kf-cadence 0, not be swallowed by a falsy check.
-    c = cfg()
-    base = effective_settings(c, "001")
-
-    untouched = dict(base)
-    assert deviations(untouched, c) == []
-
-    disabled = dict(base); disabled["kf_cadence"] = "0"
-    assert deviations(disabled, c) == ["--kf-cadence", "0"]
-
-
-def test_no_merge_and_direct_transport_factor_stay_unmapped():
-    # Deliberately excluded (bench-fixture-only / expert gate override) -
-    # they must still round-trip harmlessly through the extra passthrough.
-    known, extra = parse_opts(split_opts("--no-merge"))
-    assert "no_merge" not in known
-    assert extra == ["--no-merge"]
-
+def test_direct_transport_factor_stays_unmapped():
+    # expert gate override: round-trips through the extra passthrough
     known2, extra2 = parse_opts(split_opts("--direct-transport-factor 1.1"))
     assert "direct_transport_factor" not in known2
     assert extra2 == ["--direct-transport-factor", "1.1"]

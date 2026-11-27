@@ -39,19 +39,14 @@ class Knob:
 KNOBS = [
     Knob("shape",         "--shape",         "choice", "full",   "basic"),
     Knob("fps",           "--fps",           "float",  "25",     "basic"),
-    # --mono is not exposed here: videnc hard-asserts stereo-only audio
-    # (videnc.py:370). An existing --mono in a user's VIDOPTS_NNN falls
-    # back to the extra passthrough, preserved verbatim on Accept.
-    Knob("dither",        "--dither",        "float",  "0.5",    "basic"),
-    Knob("tile_slack",    "--tile-slack",    "float",  "0.0",    "basic",
-         label="tile slack"),
-    # prefilter is basic, not advanced: the kit's own docs\video.html
-    # makes it Preset 4 and step 3 of the Preset 6 anti-banding ladder -
-    # front-line authoring guidance, not an expert knob.
+    Knob("dither",        "--dither",        "float",  "0.5",    "basic",
+         tooltip="0 to 1: lower keeps more frames on time on the compressed "
+                 "route, higher smooths gradients"),
+    # prefilter is basic: the manual's Video page makes it a preset of its own.
     Knob("prefilter",     "--prefilter",     "flagstr", False,   "basic",
          const="hqdn3d=2:1.5:3:2.25",
          tooltip="light temporal denoise before scaling - trades a little "
-                 "texture for supply headroom on grainy sources"),
+                 "texture for fewer changed bytes on grainy sources"),
     Knob("start",         "--start",         "str",    None,     "basic"),
     Knob("duration",      "--duration",      "str",    None,     "basic"),
     Knob("retime",        "--retime",        "choice", "blend",  "advanced"),
@@ -59,40 +54,27 @@ KNOBS = [
          label="dither mode"),
     Knob("aspect",        "--aspect",        "float",  None,     "advanced"),
     Knob("width",         "--width",         "choice", None,     "advanced"),
-    Knob("stream_budget", "--stream-budget", "float",  None,     "advanced",
-         label="stream budget"),
-    Knob("budget_target", "--budget-target", "float",  "0.90",   "advanced",
-         label="budget target"),
-    Knob("byte_cap",      "--byte-cap",      "float",  "0.65",   "advanced",
-         label="byte cap"),
     Knob("direct",        "--direct",        "flag",   False,    "advanced"),
-    # Shown in the basic form only while direct is on; emitted only with
-    # --direct (videnc refuses --direct-sound without it). "auto" = no token.
+    # Both routes; "auto" = no token. Sits under fps in the form.
     Knob("direct_sound",  "--direct-sound",  "select", "auto",   "basic",
-         tooltip="sound of an uncompressed clip: auto picks stereo, or mono "
-                 "when stereo cannot keep up",
+         tooltip="auto picks stereo, or mono when stereo cannot keep up",
          label="sound"),
-    # kf_cadence's videnc argparse default is None, but the encoder
-    # applies 5.0 internally when untouched - "5.0" here means an
-    # untouched knob emits nothing (matches the encoder's own silent
-    # default), and "0" (a real, meaningful value - it DISABLES the
-    # cadence) must still emit `--kf-cadence 0` since it differs from
-    # the "5.0" reference.
-    Knob("kf_cadence",    "--kf-cadence",    "float",  "5.0",    "advanced",
-         tooltip="rolling-refresh window in seconds; 0 disables",
-         label="keyframe cadence"),
-    # Deliberately NOT added: --no-merge (bench-fixture-only; production
-    # encodes keep merge-gaps on, this is not an authoring knob) and
-    # --direct-transport-factor (expert override for the --direct gate's
-    # transport-factor constant, out of scope for the tuning panel).
-    # --approx-cuts and --ocopy were mapped here briefly (2026-08-02) and
-    # REMOVED the same day when the owner pulled both options from the
-    # encoder - no Knob row for either now; an existing --approx-cuts/
-    # --ocopy in a user's VIDOPTS_NNN falls back to the extra passthrough
-    # (preserved verbatim on Accept - no migration/warning/strip here,
-    # videnc's own error is the correct surface once the encoder drops
-    # the flags for real).
+    # Compressed route only; "hidden" = no token.
+    Knob("sparse_hold",   "--sparse-hold",   "select", "hidden", "basic",
+         tooltip="steadier keeps more frames on time; try previous frame "
+                 "if still areas shimmer",
+         label="colour hold"),
+    # Not mapped: --direct-transport-factor (expert gate override) and
+    # unknown flags ride the extra passthrough, preserved on Accept.
 ]
+
+# Options of the old compressed format (value-taking 1, flag 0): the
+# encoder refuses them, so the arg vector drops them, as video.ps1 does.
+DELTA_ONLY = {"--byte-cap": 1, "--stream-budget": 1, "--budget-target": 1,
+              "--tile-slack": 1, "--kf-cadence": 1, "--no-merge": 0}
+
+# Display text of a select knob's values; a value not listed shows as itself.
+SELECT_TEXT = {"sparse_hold": (("hidden", "steadier"), ("previous", "previous frame"))}
 _BY_FLAG = {k.flag: k for k in KNOBS}
 _BY_NAME = {k.name: k for k in KNOBS}
 
@@ -115,7 +97,50 @@ def _shape_args(vid_aspect):
         f"(e.g. 320x150), or a decimal aspect ratio (e.g. 2.35 or 2,35)")
 
 
-def build_arg_vector(cfg, num3):
+def drop_delta_only(tokens):
+    """(tokens without DELTA_ONLY options, dropped units as text). A value
+    is the next token unless it starts with "--"."""
+    kept, dropped = [], []
+    i = 0
+    while i < len(tokens):
+        t = tokens[i]
+        if t in DELTA_ONLY:
+            unit = [t]
+            if DELTA_ONLY[t] and i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                unit.append(tokens[i + 1])
+            dropped.append(" ".join(unit))
+            i += len(unit)
+            continue
+        kept.append(t)
+        i += 1
+    return kept, dropped
+
+
+def on_256_screen(shape):
+    """True for a shape the encoder places on the 256-wide screen."""
+    if shape in ("classic", "classic-wide"):
+        return True
+    m = re.fullmatch(r"256x(\d+)", str(shape or ""))
+    return bool(m) and 1 <= int(m.group(1)) <= 192
+
+
+def needs_direct(tokens):
+    """The shape that makes a compressed arg vector play uncompressed (the
+    sparse route refuses the 256-wide screen), else None."""
+    if "--direct" in tokens or "--aspect" in tokens:
+        return None
+    shapes = [tokens[i + 1] for i, t in enumerate(tokens[:-1]) if t == "--shape"]
+    return shapes[-1] if shapes and on_256_screen(shapes[-1]) else None
+
+
+def normalize_args(tokens):
+    """video.ps1's rewrite of a clip's vector: DELTA_ONLY dropped, then
+    --direct appended for a compressed 256-wide shape."""
+    kept, _ = drop_delta_only(tokens)
+    return kept + (["--direct"] if needs_direct(kept) else [])
+
+
+def _raw_vector(cfg, num3):
     if cfg.vidprofile and not cfg.vid_aspect:
         raise VidprofileUnsupported(
             "VIDPROFILE is deprecated and not supported by vidtune - "
@@ -126,6 +151,15 @@ def build_arg_vector(cfg, num3):
         else _shape_args(cfg.vid_aspect)
     fps = ["--fps", cfg.vid_fps] if cfg.vid_fps else []
     return shape + fps + split_opts(cfg.vid_opts) + per
+
+
+def build_arg_vector(cfg, num3):
+    return normalize_args(_raw_vector(cfg, num3))
+
+
+def retired_options(cfg, num3):
+    """The DELTA_ONLY units build_arg_vector drops for this clip."""
+    return drop_delta_only(_raw_vector(cfg, num3))[1]
 
 
 def parse_opts(tokens):
@@ -176,7 +210,7 @@ def _kit_base(cfg):
             s["aspect"] = sh[1]
     if cfg.vid_fps:
         s["fps"] = cfg.vid_fps
-    known, extra = parse_opts(split_opts(cfg.vid_opts))
+    known, extra = parse_opts(drop_delta_only(split_opts(cfg.vid_opts))[0])
     s.update(known)
     s["extra"] = extra
     return s
@@ -184,9 +218,11 @@ def _kit_base(cfg):
 
 def effective_settings(cfg, num3):
     s = _kit_base(cfg)
-    known, extra = parse_opts(split_opts(cfg.per_clip.get(num3, "")))
+    known, extra = parse_opts(drop_delta_only(split_opts(cfg.per_clip.get(num3, "")))[0])
     s.update(known)
     s["extra"] = s["extra"] + extra
+    if not s.get("direct") and s.get("aspect") is None and on_256_screen(s.get("shape")):
+        s["direct"] = True      # as normalize_args
     return s
 
 
@@ -220,7 +256,7 @@ def deviations(settings, cfg):
         cur, ref = settings.get(k.name), base.get(k.name)
         if cur == ref:
             continue
-        if k.name == "direct_sound" and not settings.get("direct"):
+        if k.name == "sparse_hold" and settings.get("direct"):
             continue
         if k.kind == "flag":
             if cur:

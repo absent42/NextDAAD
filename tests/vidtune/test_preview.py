@@ -117,6 +117,66 @@ def test_every_direct_route_previews_at_its_shape(route, tmp_path, monkeypatch):
         assert np.array_equal(got, exp)
 
 
+def _compressed_routes():
+    from vidtune import presets
+    return [r for r in presets.all_routes() if not r.values.get("direct")]
+
+
+@pytest.mark.parametrize("route", _compressed_routes(), ids=lambda r: r.key)
+def test_every_compressed_route_writes_a_sparse_clip_the_preview_plays(route, tmp_path,
+                                                                       monkeypatch):
+    """A compressed route's options through videnc (extraction faked): a
+    sparse clip, full screen, one preview frame per source frame."""
+    import nxv2enc
+    from vidbuild import raw_source_ex
+    from vidtune import presets
+    from vidtune.kitmodel import KitConfig
+    from vidtune.settingsmodel import deviations, effective_settings
+    cfg = KitConfig()
+    base = effective_settings(cfg, "001")
+    opts = deviations(presets.apply_route(base, base, route), cfg)
+    made = {}
+
+    def fake_extract(src, width, height, fps, start, duration, ffmpeg, dither,
+                     dither_mode=None, retime=None, prefilter=None, raw=False, channels=2):
+        made.update(shape=(width, height), dither=dither, channels=channels)
+        return raw_source_ex(3, width, height, fps=float(fps), channels=channels, seed=5)
+    monkeypatch.setattr(vt_preview.videnc, "probe_dimensions",
+                        lambda ffmpeg, path, stderr=None: (640, 480))
+    monkeypatch.setattr(nxv2enc, "_extract_source", fake_extract)
+    src, out = tmp_path / "src.mp4", tmp_path / "s.vid"
+    src.write_bytes(b"x")
+    rc = vt_preview.videnc.main(["videnc", str(src), str(out), "--ffmpeg", str(src)] + opts)
+    assert rc == 0 and made["shape"] == (320, 256)
+    assert made["dither"] == float(route.values.get("dither", nxv2enc._dither_amp(None)))
+    if route.values.get("direct_sound") == "mono":
+        assert made["channels"] == 1
+    hdr, frames = decode_vid(out)
+    assert hdr["sparse"] and hdr["raw_width"] == 320 and hdr["height"] == 256
+    assert len(frames) == hdr["frame_count"] == 3
+    assert all(f.shape == (256, 320, 3) for f in frames)
+
+
+def test_sparse_preview_shows_left_out_frames_as_holds(tmp_path):
+    """Busy footage at full screen: some frames are left out; the preview
+    shows the picture before them, as the machine does."""
+    import json
+    import nxv2enc
+    from vidbuild import raw_source_ex
+    ex = raw_source_ex(12, 320, 256, channels=1, seed=4)
+    vid, rep = tmp_path / "busy.vid", tmp_path / "busy.json"
+    report = nxv2enc._encode_sparse(ex, 320, 256, 25.0, vid, sound="mono", report_path=rep)
+    left = json.loads(rep.read_text())["sparse_left_out_frames"]
+    assert report.sparse_left_out == len(left) > 0
+    hdr, frames = decode_vid(vid)
+    assert len(frames) == 12 == len(hdr["frame_terms"])
+    for i in left:
+        assert hdr["frame_terms"][i] == nxv2enc.OP_FEND and hdr["frame_costs"][i] == 0
+        assert np.array_equal(frames[i], frames[i - 1])
+    shown = [i for i in range(12) if i not in left]
+    assert all(hdr["frame_terms"][i] == nxv2enc.OP_KFLIP for i in shown)
+
+
 def _patch_videnc_probes(monkeypatch, captured):
     """Stubs every videnc probe/plan call extract_source makes before
     extract_video, so only extract_video's own call - the one under

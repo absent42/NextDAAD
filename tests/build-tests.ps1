@@ -5332,7 +5332,8 @@ if ($Font) {
 # admitted shapes and the auto sound form change. See $encoderGeneration
 # 'raw2' in video.ps1.
 # BUMP raw2 -> raw3: auto sound falls back to mono on close scene cuts; admitted clips byte-identical.
-$vidLegSettlementTag = 'raw3'
+# BUMP raw3 -> sp1: the compressed route writes sparse clips; raw clips byte-identical.
+$vidLegSettlementTag = 'sp1'
 
 # INVARIANT: $vidLegSettlementTag MUST equal $encoderGeneration in
 # authoring-kit/lib/video.ps1. They are one stamp with two homes - the
