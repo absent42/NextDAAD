@@ -1374,6 +1374,18 @@ VR_PROG         equ VR_SLIDE_END + 1
 VR_BS1          equ VR_XIN - 20         ; 12 bytes: the token on poll 1
 VR_BPG          equ VR_XIN - 8          ; 8 bytes: the train's page end, ret
 VR_BEND         equ VR_BS1
+; DEBUG sparse bench block in page A, VR_SPA up to VR_SCHED_LIMIT: K2's private slide (255 x
+; ini, then pop hl / ret page aligned at VR_SPA_SLD_END), the decoders, stack room, K2's
+; thread, a guard op (n 0, code $FF), the list buffer (low byte 1: op 85 starts a page) and
+; 3 bytes more for op 170, which spa_ldl makes an end.
+VR_SPA_CODE_MAX equ 460
+VR_SPA_ROOM     equ 40
+VR_SPA_BUF      equ ((VR_SCHED_LIMIT - 516) & $FF00) + 1
+VR_SPA_THR_TOP  equ VR_SPA_BUF - 3
+VR_SPA_THR_LEN  equ 171 * 4
+VR_SPA          equ ((VR_SPA_THR_TOP - VR_SPA_THR_LEN - VR_SPA_ROOM - VR_SPA_CODE_MAX - 510) & $FF00) + 2
+VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
+VR_SPA_SLD_END  equ VR_SPA + 510
 
 ; Layer 2 mode select (NR $70), matching l2_mode_set's own literals
 ; (overlay2.asm).
