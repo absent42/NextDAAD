@@ -1375,10 +1375,10 @@ VR_BS1          equ VR_XIN - 20         ; 12 bytes: the token on poll 1
 VR_BPG          equ VR_XIN - 8          ; 8 bytes: the train's page end, ret
 VR_BEND         equ VR_BS1
 ; DEBUG sparse bench block in page A, VR_SPA up to VR_SCHED_LIMIT: the decoders (ending in a
-; guard op), the rel list buffer (page aligned, then its 2-byte sentinel op) and the abs
-; list buffer (low byte 1: op 85 starts a page, then 3 bytes for op 170, made an end).
-VR_SPA_BUF      equ ((VR_SCHED_LIMIT - 516) & $FF00) + 1
-VR_SPA_RBUF     equ (VR_SPA_BUF - 514) & $FF00
+; guard op), the rel list buffer (page aligned), KQ's slide page (its two nops are op 256
+; of the rel list) and its jp (iy).
+VR_SPA_QSLD     equ (VR_SCHED_LIMIT - 258) & $FF00
+VR_SPA_RBUF     equ VR_SPA_QSLD - 512
 VR_SPA          equ VR_SPA_RBUF - nxbSpaLen
 VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
 

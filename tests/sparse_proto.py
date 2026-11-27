@@ -10,6 +10,8 @@ whole pixel sectors its reads consume. Two list forms:
        1 pixel sector, 2 chunk, 3 end, c >= 4 the position advances by
        (c - 3) * 256. The position is linear over the 10 pages from 0 at the
        frame start; a read never crosses a page end.
+  relq: rel with the read's second byte j = (256 - 2n) & 255, 1 <= n <= 127 (the low byte
+       of the entry into the decoder's slide); j = 0 marks a control op.
 """
 import pathlib
 import sys
@@ -47,7 +49,7 @@ class Plan:
     form: str = "abs"
 
 
-def _runs(pos, start, gap):
+def _runs(pos, start, gap, maxn=255):
     """Merged change runs from linear address `start`: changed bytes at most
     `gap` apart join; runs never cross a page and are at most 255 long."""
     i = int(np.searchsorted(pos, start))
@@ -60,7 +62,7 @@ def _runs(pos, start, gap):
             b = int(pos[i]) + 1
             i += 1
         while a < b:
-            n = min(255, b - a)
+            n = min(maxn, b - a)
             yield a, n
             a += n
 
@@ -69,7 +71,7 @@ def _fill_sector(pos, flat, cursor, state, gap, form):
     """One pixel sector from `cursor`: (ops, data, cursor, state). state: the page (abs) or
     the linear position after the last read (rel)."""
     ops, data, budget = [], bytearray(), SECTOR
-    for a, n in _runs(pos, cursor, gap):
+    for a, n in _runs(pos, cursor, gap, 127 if form == "relq" else 255):
         take = min(n, budget)
         if form == "abs":
             while state < a // PAGE:
@@ -92,7 +94,7 @@ def _fill_sector(pos, flat, cursor, state, gap, form):
 
 
 def plan_frame(prev, tgt, gap=8, form="abs"):
-    if form not in ("abs", "rel"):
+    if form not in ("abs", "rel", "relq"):
         raise ValueError(form)
     sector_cap, list_cap = (MAX_OPS - 1, MAX_OPS) if form == "abs" else \
         (SECTOR_OPS_REL, MAX_OPS_REL)
@@ -148,12 +150,13 @@ def encode_chunk(ops, form="abs"):
     else:
         if len(ops) > MAX_OPS_REL:
             raise ValueError(f"{len(ops)} ops in one list sector")
+        nmax = 127 if form == "relq" else 255
         for op in ops:
             if op[0] == "read":
                 _, skip, n = op
-                if not (0 <= skip <= 255 and 1 <= n <= 255):
+                if not (0 <= skip <= 255 and 1 <= n <= nmax):
                     raise ValueError(f"bad read {op}")
-                out += bytes((skip, n))
+                out += bytes((skip, (256 - 2 * n) & 255 if form == "relq" else n))
             elif op[0] == "skip256":
                 if not 1 <= op[1] <= SKIP256_MAX:
                     raise ValueError(f"bad skip {op}")
@@ -181,8 +184,8 @@ def apply_frame(surface, fb, form="abs"):
         pos += n
         return fb[pos - n:pos]
 
-    if form == "rel":
-        return _apply_rel(out, take)
+    if form in ("rel", "relq"):
+        return _apply_rel(out, take, form == "relq")
     while True:
         lst = take(SECTOR)
         sec, sp = take(SECTOR), 0
@@ -217,7 +220,7 @@ def apply_frame(surface, fb, form="abs"):
             raise ValueError("list sector has no chunk or end op")
 
 
-def _apply_rel(out, take):
+def _apply_rel(out, take, q=False):
     flat = out.reshape(-1)
     dst = 0                                     # linear position, never reset
     while True:
@@ -225,6 +228,10 @@ def _apply_rel(out, take):
         sec, sp = take(SECTOR), 0
         for i in range(MAX_OPS_REL):
             skip, n = lst[2 * i], lst[2 * i + 1]
+            if n and q:                         # relq: n's slide entry low byte j
+                if n & 1:
+                    raise ValueError(f"odd slide entry {n}")
+                n = (256 - n) // 2
             if n:
                 dst += skip
                 if dst + n > SURFACE:

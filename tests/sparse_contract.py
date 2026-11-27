@@ -3,10 +3,11 @@
 
 Runs the EMITTED bytes of build\\nextdaad.nex on the tests\\vidraw_contract.py machine: the raw
 schedule page A built for a 320x256 clip (vid_raw_sched_build), the bench block copied into it
-by nxb_spa_install, then vid_spa_k0 / vid_spa_k1 (abs lists) and vid_spa_kr (rel lists) against
-port $EB serving a sparse frame from tests\\sparse_proto.py. Checks the surface against apply_frame, the card position,
-confinement of writes and MMU2 pages under fuzzed lists, the sentinel, the raw stereo sound
-handler fired at every instruction boundary, and the alternate register set.
+by nxb_spa_install, then vid_spa_kr (rel lists) and vid_spa_kq (relq lists) against port $EB
+serving a sparse frame from tests\\sparse_proto.py. Checks the surface against apply_frame, the
+card position, confinement of writes and MMU2 pages under fuzzed lists, the sentinel, the raw
+stereo sound handler fired at every instruction boundary, the alternate set, IX and IY. The
+vidraw_contract Z80 model gains the IX/IY opcodes KQ uses.
 
     .\\build.ps1   then   python .superpowers\\run_named.py sparse_contract "*"
 """
@@ -18,21 +19,59 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sparse_proto as sp                                       # noqa: E402
+import vidraw_contract as vc                                    # noqa: E402
 from dma_contract import Fail, read_sld                         # noqa: E402,F401
 from vidraw_contract import (SYMS, S, SLOT, SCHED_PAGE, BACK_BANK, STACK, RET, PORT_SPI,  # noqa: E402
                              Card, Stop, aborts, blocks, build_sched, hot_cells, mapnr,
                              nxb_machine, stray_writes, set_alt_hl, alt_hl)
 
 FIRST = BACK_BANK * 2               # the surface's first page: pages FIRST..FIRST+9
-DECODERS = ("vid_spa_k0", "vid_spa_k1", "vid_spa_kr")
-CHECKED = ("vid_spa_k1", "vid_spa_kr")
-FORM = {"vid_spa_k0": "abs", "vid_spa_k1": "abs", "vid_spa_kr": "rel"}
+DECODERS = ("vid_spa_kr", "vid_spa_kq")
+FORM = {"vid_spa_kr": "rel", "vid_spa_kq": "relq"}
 ALT = {"b": 0x11, "c": 0x22, "d": 0x33, "e": 0x44, "h": 0x55, "l": 0x66, "a": 0x77}
 ALT_F = (1, 0, 1)
 
 
 class Skip(Exception):
     pass
+
+
+def _dd(c):
+    op = c.imm8()
+    if op == 0x21:
+        c.ix = c.imm16()
+    elif op == 0x2A:
+        c.ix = c.r16(c.imm16())
+    elif op == 0xE5:
+        c.push(c.ix)
+    elif op == 0xE1:
+        c.ix = c.pop()
+    elif op == 0xE9:
+        c.pc = c.ix
+    elif op == 0x6F:                            # ld ixl, a
+        c.ix = c.ix & 0xFF00 | c.a
+    elif op == 0x7D:                            # ld a, ixl
+        c.a = c.ix & 0xFF
+    else:
+        raise Fail(f"opcode DD {op:02X} at ${c.at:04X} is not in the model")
+
+
+def _fd(c):
+    op = c.imm8()
+    if op == 0x21:
+        c.iy = c.imm16()
+    elif op == 0xE5:
+        c.push(c.iy)
+    elif op == 0xE1:
+        c.iy = c.pop()
+    elif op == 0xE9:
+        c.pc = c.iy
+    else:
+        raise Fail(f"opcode FD {op:02X} at ${c.at:04X} is not in the model")
+
+
+vc.EXT[0xDD] = _dd
+vc.EXT[0xFD] = _fd
 
 
 # --------------------------------------------------------------------------- machine
@@ -46,8 +85,8 @@ def base():
     if "dbgNoBank" not in SYMS:
         raise Skip("Release image: the sparse bench is DEBUG-only")
     if "snap" not in _BASE:
-        for n in DECODERS + ("nxb_spa_install", "VR_SPA", "VR_SPA_LEN", "VR_SPA_BUF",
-                             "VR_SPA_RBUF"):
+        for n in DECODERS + ("nxb_spa_install", "VR_SPA", "VR_SPA_LEN", "VR_SPA_RBUF",
+                             "VR_SPA_QSLD"):
             S(n)
         mc = nxb_machine()
         if build_sched(mc, 1, 320, 256).fc:
@@ -178,9 +217,8 @@ def decode_frame(name, prev, fb, what):
 # --------------------------------------------------------------------------- cases
 
 def case_reference():
-    """Both synthetic frames through each decoder in its list form: the surface apply_frame
-    gives, the card at the frame's end. The installer refuses a classic schedule reaching
-    VR_SPA."""
+    """Both synthetic frames through KR (rel) and KQ (relq): the surface apply_frame gives, the
+    card at the frame's end. The installer refuses a classic schedule reaching VR_SPA."""
     for kind in ("tiny", "big"):
         prev, tgt = sp.synthetic(kind)
         for name in DECODERS:
@@ -232,48 +270,6 @@ class FuzzCard:
         return 0
 
 
-def fuzz_list(rng, i):
-    """An abs list sector: no terminator, 12 page ops, reads at offset 8191 n 255, junk."""
-    ops = []
-    shape = i % 4
-    count = 170 if shape == 0 else rng.randint(1, 170)
-    pages = 0
-    for k in range(count):
-        r = rng.random()
-        if shape == 1 and pages < 12 and (k % 6 == 0 or count - k <= 12 - pages):
-            ops.append((0, 1, 0))
-            pages += 1
-            continue
-        if r < 0.6 or (shape == 0 and r < 0.9) or shape == 1:
-            n = rng.choice((rng.randint(1, 8), rng.randint(1, 8), rng.randint(1, 255), 255))
-            off = rng.choice((rng.randint(0, 8191), 8191, 8190, max(0, 8192 - n),
-                              min(8191, 8193 - n), rng.randint(0x1F00, 0x1FFF),
-                              rng.randint(0, 0xFFFF)))
-            if shape == 2 and k % 5 == 0:
-                n, off = 255, 8191
-            elif shape == 1:                    # legal reads: the page steps are reached
-                n, off = rng.randint(1, 8), rng.randint(0, 7000)
-            ops.append((n, off & 255, off >> 8 & 255))
-        elif r < 0.72 or shape == 0:
-            ops.append((0, 1, 0))
-        elif r < 0.84:
-            ops.append((0, 2, 0))
-        elif shape == 0:
-            ops.append((0, 2, 0))
-        elif r < 0.87:
-            ops.append((0, 3, 0))
-        elif r < 0.91:
-            ops.append((0, rng.randint(4, 255), rng.randint(0, 255)))
-        elif r < 0.94:
-            ops.append((0, 0, rng.randint(1, 255)))
-        else:
-            ops.append(tuple(rng.randint(0, 255) for _ in range(3)))
-    lst = bytearray(b"".join(bytes(op) for op in ops))
-    lst += bytes(rng.randint(0, 255) for _ in range(512 - len(lst))) if shape == 0 else \
-        bytes(512 - len(lst))
-    return bytes(lst)
-
-
 def skip_to(pos):
     """skip256 control ops (code k + 3) that advance a position by pos rounded down to 256."""
     ops, k = [], pos // 256
@@ -284,24 +280,34 @@ def skip_to(pos):
     return ops
 
 
-def fuzz_rel(rng, i):
-    """A rel list sector: 256 ops and no terminator, skips that carry out of L at H = $5F,
-    reads at L = $FF n 255 on the last page, skip256 runs past the last page, junk."""
-    shape = i % 5
+def fuzz_list(rng, i, q):
+    """A rel (q: relq) list sector: 256 ops and no terminator, skips that carry out of L at
+    H = $5F, reads at L = $FF on the last page (n 255; relq: j 2, $FE and odd), skip256 runs
+    past the last page, every odd j (relq), junk."""
+    shape = i % 6
+
+    def rd(skip):
+        if q:
+            return (skip, rng.choice((rng.randrange(2, 256, 2), rng.randrange(1, 256, 2),
+                                      2, 0xFE, 0xF8)))
+        return (skip, rng.choice((rng.randint(1, 8), rng.randint(1, 255), 255)))
+
     ops = []
     if shape == 1:                              # near a page end: skips carry at H = $5F
         ops += skip_to(rng.randrange(8) * 8192 + 7936)
-    elif shape == 2:                            # the last page's last 256 bytes
+    elif shape == 2:                            # L = $FF on the last page
         ops += skip_to(9 * 8192 + 7936)
-        ops += [(rng.choice((255, 254, 200)), rng.choice((1, 2, 255))) for _ in range(3)]
+        last = (2, 0xFE, rng.randrange(1, 256, 2)) if q else (255, 1, 2)
+        ops += [(255, rng.choice(last))] + [rd(rng.choice((0, 1, 255))) for _ in range(2)]
     elif shape == 3:                            # skip256 runs past the last page
         ops += [(255, 0)] * rng.randint(1, 6) + [(rng.randint(4, 255), 0)] * rng.randint(0, 3)
-    count = 256 if shape == 0 else rng.randint(len(ops) + 1, 256)
+    elif shape == 5 and q:                      # every odd j
+        ops += [(rng.randint(0, 40), j) for j in range(1, 256, 2)]
+    count = 256 if shape == 0 else rng.randint(min(256, len(ops) + 1), 256)
     while len(ops) < count:
         r = rng.random()
         if shape in (0, 1, 2) and r < 0.8 or r < 0.55:
-            skip = rng.choice((0, rng.randint(0, 255), 255, rng.randint(150, 255)))
-            ops.append((skip, rng.choice((rng.randint(1, 8), rng.randint(1, 255), 255))))
+            ops.append(rd(rng.choice((0, rng.randint(0, 255), 255, rng.randint(150, 255)))))
         elif r < 0.9 or shape == 0:
             ops.append(rng.choice(((1, 0), (rng.randint(4, 40), 0), (rng.randint(4, 255), 0))))
         elif r < 0.93:
@@ -315,13 +321,13 @@ def fuzz_rel(rng, i):
 
 
 def case_fuzz():
-    """200 seeded random abs list sectors through K1 and 200 rel ones through KR: no write
+    """200 seeded random rel list sectors through KR and 200 relq ones through KQ: no write
     outside the surface pages (and the allowed cells), no MMU2 page past the picture's last,
-    the routine returns."""
+    the routine returns, KQ gives IX and IY back."""
     rng = random.Random(0x5A5A)
-    for name, make in (("vid_spa_k1", fuzz_list), ("vid_spa_kr", fuzz_rel)):
+    for name in DECODERS:
         for i in range(200):
-            lst = make(rng, i)
+            lst = fuzz_list(rng, i, FORM[name] == "relq")
             pix = bytes(rng.randint(0, 255) for _ in range(512 * 3))
             prev = np.frombuffer(bytes(rng.randint(0, 255) for _ in range(256)) * 320,
                                  np.uint8).reshape(320, 256)
@@ -330,33 +336,33 @@ def case_fuzz():
             mc.sync()
             before = bytes(mc.phys)
             card = FuzzCard(lst + pix)
+            mc.cpu.ix, mc.cpu.iy = 0x1234, 0x5678
             try:
                 run(mc, name, card, budget=2_000_000)
             except Stop as e:
                 raise Fail(f"fuzz {i} {name}: {e}") from None
             stray_writes(before, bytes(mc.phys), allow())
             check_pages(mc, f"fuzz {i} {name}")
+            if (mc.cpu.ix, mc.cpu.iy) != (0x1234, 0x5678):
+                raise Fail(f"fuzz {i} {name}: IX ${mc.cpu.ix:04X} IY ${mc.cpu.iy:04X}")
 
 
 def case_sentinel():
-    """A full list sector with no terminator (K1: 170 read ops, the last two bytes poisoned;
-    KR: 256 read ops), the bytes after the buffer poisoned with read ops: the frame ends at
-    the sentinel, exactly the list and one pixel sector read, the reads applied."""
+    """256 read ops and no terminator (KR: the bytes after the sentinel poisoned with read ops):
+    the frame ends at the sentinel, exactly the list and one pixel sector read, the 256 reads
+    applied."""
     rng = random.Random(7)
     pix = bytes(rng.randint(0, 255) for _ in range(512))
     prev = np.zeros((320, 256), np.uint8)
-    abs_lst = b"".join(bytes((3, (k * 40) & 255, (k * 40) >> 8)) for k in range(170)) + b"\x07\x01"
-    rel_lst = bytes((3, 2)) * 256
-    cases = (("vid_spa_k1", abs_lst, S("VR_SPA_BUF") + 512, [(k * 40, 3) for k in range(170)]),
-             ("vid_spa_kr", rel_lst, S("VR_SPA_RBUF") + 514, [(k * 5 + 3, 2) for k in range(256)]))
-    for name, lst, poison, reads in cases:
-        want = prev.copy().reshape(-1)
-        at = 0
-        for a, n in reads:
-            want[a:a + n] = np.frombuffer(pix, np.uint8, n, at)
-            at += n
+    want = prev.copy().reshape(-1)
+    for k in range(256):
+        want[k * 5 + 3:k * 5 + 5] = np.frombuffer(pix, np.uint8, 2, 2 * k)
+    want = want.reshape(320, 256)
+    poison = S("VR_SPA_RBUF") + 514             # past the sentinel op (KQ's slide nops)
+    for name, lst in (("vid_spa_kr", bytes((3, 2)) * 256), ("vid_spa_kq", bytes((3, 252)) * 256)):
         mc = base()
-        mc.mem[poison:poison + 6] = b"\x05\x10\x00\x05\x20\x00"
+        if name == "vid_spa_kr":                # KQ runs its slide there
+            mc.mem[poison:poison + 6] = b"\x00\x05\x00\x05\x00\x05"
         put_surface(mc, prev)
         mc.sync()
         before = bytes(mc.phys)
@@ -365,8 +371,8 @@ def case_sentinel():
         if card.pos != len(card.stream):
             raise Fail(f"{name}: card at {card.pos} of {len(card.stream)}")
         stray_writes(before, bytes(mc.phys), allow())
-        if not np.array_equal(get_surface(mc), want.reshape(320, 256)):
-            raise Fail(f"{name}: surface is not the {len(reads)} reads")
+        if not np.array_equal(get_surface(mc), want):
+            raise Fail(f"{name}: surface is not the 256 reads")
 
 
 def short_frame(form):
@@ -386,10 +392,10 @@ def short_frame(form):
 
 def case_irq():
     """video_ctc_isr_raw_st entered after every instruction boundary of a short frame in turn
-    (K1 and KR), HL' in the ring: the surface and the card position never change, HL' advances
+    (KR and KQ), HL' in the ring: the surface and the card position never change, HL' advances
     by 2, BC' and DE' come back."""
     base_hl = S("vidAudBuf") + 0x40
-    for name in CHECKED:
+    for name in DECODERS:
         prev, fb, want = short_frame(FORM[name])
         mc = base()
         put_surface(mc, prev)
@@ -418,28 +424,31 @@ def case_irq():
 
 
 def case_alt():
-    """AF', BC', DE', HL' hold sentinels before each decoder (no interrupts) and after."""
+    """AF', BC', DE', HL', IX and IY hold sentinels before each decoder (no interrupts) and
+    after."""
     for name in DECODERS:
         prev, fb, want = short_frame(FORM[name])
         mc = base()
         put_surface(mc, prev)
         mc.sync()
+        mc.cpu.ix, mc.cpu.iy = 0xDEAD, 0xBEEF
         run(mc, name, frame_card(fb))
         got = dict(mc.cpu.alt)
         if {r: got[r] for r in ALT} != ALT or got["f"] != ALT_F:
             raise Fail(f"{name}: alternate set {got}")
+        if (mc.cpu.ix, mc.cpu.iy) != (0xDEAD, 0xBEEF):
+            raise Fail(f"{name}: IX ${mc.cpu.ix:04X} IY ${mc.cpu.iy:04X}")
         if not np.array_equal(get_surface(mc), want):
             raise Fail(f"{name}: surface")
 
 
 CASES = [
-    (3, "k0 k1 kr match the reference", case_reference),
-    (3, "k1 kr confined (fuzz)", case_fuzz),
-    (3, "k1 kr stop at the sentinel", case_sentinel),
+    (3, "kr kq match the reference", case_reference),
+    (3, "kr kq confined (fuzz)", case_fuzz),
+    (3, "kr kq stop at the sentinel", case_sentinel),
     (3, "sound interrupt mid-decode", case_irq),
     (3, "alternate set untouched", case_alt),
 ]
-
 
 def main():
     import dma_contract

@@ -25,8 +25,9 @@ def _ops_of(plan):
         yield ch, [op for op in ch.ops]
 
 
-FORMS = ("abs", "rel")
-LIST_CAP = {"abs": 170, "rel": 256}
+FORMS = ("abs", "rel", "relq")
+LIST_CAP = {"abs": 170, "rel": 256, "relq": 256}
+READ_MAX = {"abs": 255, "rel": 255, "relq": 127}
 
 
 def _round(sp, prev, tgt, form, **kw):
@@ -48,9 +49,10 @@ def test_round_trip():
         _set(tgt, a, 1)
     flat = tgt.reshape(-1)
     flat[2 * PAGE - 300:2 * PAGE + 300] = 2      # a run split at the page end
-    plan, out = _round(sp, prev, tgt, "rel")
-    assert np.array_equal(out, tgt)
-    assert any(op[0] == "skip256" for ch in plan.chunks for op in ch.ops)
+    for form in ("rel", "relq"):
+        plan, out = _round(sp, prev, tgt, form)
+        assert np.array_equal(out, tgt), form
+        assert any(op[0] == "skip256" for ch in plan.chunks for op in ch.ops)
 
 
 def test_layout():
@@ -75,13 +77,13 @@ def test_layout():
                         total += n
                     elif op[0] == "read":
                         _, skip, n = op
-                        assert 1 <= n <= 255 and 0 <= skip <= 255, op
+                        assert 1 <= n <= READ_MAX[form] and 0 <= skip <= 255, op
                         dst += skip
                         assert dst % PAGE + n <= PAGE and dst + n <= PAGE * 10, op
                         dst += n
                         total += n
                     elif op[0] == "skip256":
-                        assert form == "rel" and 1 <= op[1] <= 252, op
+                        assert form != "abs" and 1 <= op[1] <= 252, op
                         dst += op[1] * 256
                 if i != last:
                     assert total == len(ch.pixels), (form, kind, i)
@@ -134,6 +136,11 @@ def test_reference_refuses():
         ("rel", "page end"): _list([34, 0, 254, 5, 0, 0]) + pix,
         ("rel", "past the last page"): _list([255, 0, 255, 0, 0, 1, 0, 0]) + pix,
         ("rel", "no terminator"): bytes([0, 2] * 256) + pix,
+        # relq: the same with j bytes, an odd j, j = 0 is a control op
+        ("relq", "page end"): _list([34, 0, 254, 256 - 10, 0, 0]) + pix,
+        ("relq", "past the last page"): _list([255, 0, 255, 0, 0, 254, 0, 0]) + pix,
+        ("relq", "no terminator"): bytes([0, 252] * 256) + pix,
+        ("relq", "odd j"): _list([0, 0x81, 0, 0]) + pix,
     }
     for (form, name), fb in cases.items():
         try:
