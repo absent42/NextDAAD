@@ -36,6 +36,55 @@ All notable changes to NextDAAD are recorded here.
   SFX n 5. A pan change on a channel playing a centred mono file applies
   at its next start. 15625 Hz is recommended for every sample; stereo
   costs more CPU than mono. Subs 17-20 are NextDAAD extensions.
+- **Raw uncompressed video**: `videnc --direct` writes a raw frame
+  layout (header flags bit 4 with bits 0 and 1; version byte stays 2).
+  A frame is sound sectors, an optional palette sector on the first
+  frame of a scene, then the pixels in surface order, every part padded
+  to 512 bytes. The player reads sectors straight to the hidden Layer 2
+  surface with an unrolled 512 x `ini` train driven by a read schedule
+  built at open, and plays sound from a handler on the alternate
+  register set. The picture width is carried in the header: any
+  multiple of 4 up to 320 on the 320x256 surface, centred, with black
+  at the sides. An interpreter older than this release refuses a raw
+  clip (`VID FMT?` in DEBUG). The old direct layout is no longer
+  written; existing direct and compressed clips play as before.
+- **Uncompressed limits on core 3.03.03** (measured on a KS3, external
+  card): 256x192, 320x160, 320x192 and 280x224 at 25 fps and 320x240
+  and 256x240 at 16.67 fps, all with stereo 15625 Hz sound. Tallest
+  picture at 25 fps, stereo / mono: 320 wide 195 / 208 lines, 280 wide
+  224 / 237, 256 wide 244 / 256. The card read is 16 T a byte at every
+  CPU speed, so the limits depend on the card interface, not the clip.
+- **Mono sound for raw clips**: a raw clip may carry one channel at
+  15625 Hz (header channel count 1, legal only with the raw flag). The
+  zxnDMA plays it to the DAC port $B3, both sides, in burst mode with
+  auto restart over the sound ring, which leaves the CPU to the card
+  read. Pitch is 0.4 percent flat against stereo. A mono clip without
+  the raw flag is still refused.
+- **videnc gate for raw clips**: the admission model is fitted to the
+  KS3 bench per sound form. `--direct-sound auto|stereo|mono` (default
+  `auto`): auto encodes stereo when the shape holds its rate and falls
+  back to mono with a warning when stereo fails the rapid-cut check
+  (several scene palettes close together); explicit stereo encodes with
+  the warning; explicit mono refuses. A shape the card cannot deliver
+  is refused as before. Messages state the cause and the largest size
+  that fits. Encoder generation `raw3`: uncompressed clips re-encode.
+- **Presets**: `OPENING_ROUTE` is `fullrate`. `fullrate-wide` 320x192
+  and `fullrate-tall` 280x224, both 25 fps; `action-169` now 25 fps;
+  `action-tall` renamed `action-narrow`. Letterboxed footage is encoded
+  at its own height: padding to a taller shape costs card time for
+  nothing.
+- **vidtune 0.12**: a clip with no saved settings opens on the
+  uncompressed route. New Sound selector for uncompressed clips (auto,
+  stereo, mono; saved as `--direct-sound`, auto saves nothing) and a
+  sound reading in the status bar taken from the encoded file. The
+  status line gives the uncompressed data rate and clip size, warnings
+  show in amber, and the Quiet route is saved as
+  `SET VIDROUTE_NNN=quiet`. The preview decodes raw clips. Closing a
+  preview pane mid-decode no longer leaves its decode threads running.
+- **DEBUG video play log**: `GO` and `LOOP` in the test game append a
+  `#PLAY` line per clip to `NXPLAY.TXT` (frames, late frames, played
+  against nominal time, sound path, reader variant). The video bench
+  gains raw reader sessions, logged to `NXBENCH.TXT`.
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** The loop flag of a start
   still waiting for the next frame was overwritten by the next SFX

@@ -35,6 +35,28 @@ game behaves, how it builds, or what the kit gives you, it is here.
   (`--direct-sound` chooses). Uncompressed clips from earlier kits still
   play; a clip in the new layout needs this release's interpreter, and
   an older one does not play it. See [Video](video.md#4-the-presets).
+- **VIDTUNE 0.12 starts uncompressed.** A clip with no saved settings
+  now opens on the uncompressed full-rate route instead of a compressed
+  one, since that is the route that never bands. Nothing is saved until
+  you change something. The status line shows the data rate and the
+  size of the finished clip, and warnings from the encoder show in
+  amber.
+- **VIDTUNE sound selector.** Uncompressed clips have a Sound setting:
+  auto, stereo or mono. Auto gives stereo wherever the shape keeps up
+  and switches to mono, with a message, where it does not. Choosing
+  stereo yourself always gives stereo, with a warning if the clip may
+  run late at rapid cuts. The status bar shows which one the encoded
+  clip actually carries.
+- **VIDTUNE preset changes.** "Full-screen action, 16:9 source" now
+  runs at 25 fps. The preset beside it is now called "Full-screen
+  action, narrower", which is what it is: a full-height picture
+  narrower than the screen. Settings you have already saved are not
+  affected.
+- **Encode at the picture's own height.** For widescreen footage, give
+  the encoder the real picture height (320x136 for 2.35:1) and let the
+  player centre it. Padding it out to a taller shape with black bars
+  makes the card deliver the bars too, and can cost the clip its frame
+  rate. See [Video](video.md).
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** `SFX n 12` or
   `SFX n 14` immediately followed by a play-once `SFX n 1`
