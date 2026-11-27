@@ -1509,7 +1509,7 @@ def _synth_frame(frame, preset, sites):
 
 SESSION_ASM_LABELS = {"DS1": "nxbSesDs1", "REAL": "nxbSesReal", "SYN": "nxbSesSyn",
                       "SYS": "nxbSesSys", "RW1": "nxbSesRw1", "RD1": "nxbSesRd1",
-                      "RT1": "nxbSesRt1"}
+                      "RT1": "nxbSesRt1", "RS1": "nxbSesRs1"}
 
 
 def _session_asm_parity(asm):
@@ -1594,7 +1594,7 @@ def t10_session_tables():
     import re as _re
     asm = (ROOT / "src" / "video.asm").read_text(encoding="utf-8")
     last = _re.search(r"^NXB_SESS_LAST\s+equ (\d+)\b", asm, _re.M)
-    expect(last and int(last.group(1)) == 7, "video.asm NXB_SESS_LAST equ 7")
+    expect(last and int(last.group(1)) == 8, "video.asm NXB_SESS_LAST equ 8")
     expect(sorted(bench.SESSION_TABLES) == sorted(bench.SESSION_MODES)
            == sorted(bench.SESSION_DELIVERY),
            "every session table has a flags+248 mode and its deliveries")
@@ -1654,6 +1654,22 @@ def t10_session_tables():
         if min(got["left"].values()) < bench.NXB_RW_MIN or dict(
                 (t, b) for t, b, _n in got["rows"])["TSEC"] != 1 + 8709:
             bad.append(f"RT1 clip {clip:03d}: {got['left']} blocks left, rows {got['rows']}")
+    # RS1 (no IDEN: NXB_PAGE room): per slot (1-4 real, Y tiny, G big) the KR sum and timed
+    # rows, the KQ pair, then the arm, slot 2 and tiny timed again armed (the unarmed rows'
+    # twins), the disarm; a timed row's reps are its slot's SPARSE_REPS
+    rs1 = bench.SESSION_TABLES["RS1"]
+    want_rs1 = [f"S{f}{d}{k}" for f in bench.SPARSE_SLOTS for d in "RQ" for k in "UT"]
+    want_rs1 += ["ARMS", "S2RA", "S2QA", "SYRA", "SYQA", "DSRM"]
+    if [r[0] for r in rs1] != want_rs1 or len(bench.session_printed("RS1", "direct")) != 28:
+        bad.append(f"RS1: rows {[r[0] for r in rs1]}")
+    for r in rs1[:24] + rs1[25:29]:
+        kind = "spsum" if r[0][3] == "U" else "sptim"
+        p = "RQ".index(r[0][2])
+        reps = 1 if kind == "spsum" else bench.SPARSE_REPS[r[0][1]][p]
+        if (r[1], r[2], r[3]) != (kind, p, reps):
+            bad.append(f"RS1 {r[0]}: kind {r[1]}, param {r[2]}, reps {r[3]}")
+    if [r[1] for r in rs1[24:]] != ["sparm"] + ["sptim"] * 4 + ["spdis"]:
+        bad.append(f"RS1: arm, armed and disarm kinds {[r[1] for r in rs1[24:]]}")
     for name, rows in sorted(bench.SESSION_TABLES.items()):
         deliveries = bench.SESSION_DELIVERY[name]
         if not deliveries or not set(deliveries) <= {"resident", "streaming", "direct"}:
@@ -1670,7 +1686,7 @@ def t10_session_tables():
             bad.append(f"{name} {tag}: a printed tag repeated in the table")
         if any(r[1] in bench.SESSION_SILENT and r[0] in shown for r in rows):
             bad.append(f"{name}: a silent row shares a printed row's tag")
-        if not rows or rows[0][:2] != ("IDEN", "id"):
+        if not rows or (rows[0][:2] != ("IDEN", "id") and name != "RS1"):
             bad.append(f"{name}: the first row is IDEN (kind id)")
         tail = [bench.session_strm(r) for r in rows if r[1] in bench.SESSION_KINDS]
         if True in tail and not all(tail[tail.index(True):]):
@@ -1765,12 +1781,14 @@ def t10_session_tables():
                 bad.append(f"{name} {tag}: {kind.upper()} {param} must be 0 (normal) or 1 (turbo)")
             if kind == "tsum" and param > 3:
                 bad.append(f"{name} {tag}: TSUM {param} must be 0-3")
+            if kind in ("spsum", "sptim") and param > 1:
+                bad.append(f"{name} {tag}: {kind.upper()} {param} must be 0 (KR) or 1 (KQ)")
             if kind in bench.SESSION_RAW_FRAMES and card_rows:
                 bad.append(f"{name} {tag}: {kind.upper()} after a card row (the frames are off the wire)")
             if kind in bench.SESSION_RAW_CARD and reps + 1 >= bench.NXB_RW_MIN:
                 bad.append(f"{name} {tag}: {reps} reps and the untimed sector reach NXB_RW_MIN")
             if kind not in ("sweep", "frame", "loop", "dsweep", "dsblk", "rblk", "rhist",
-                            "moff", "tspin", "tblk", "tsum") and param:
+                            "moff", "tspin", "tblk", "tsum", "spsum", "sptim") and param:
                 bad.append(f"{name} {tag}: {kind} rows carry param 0")
             scanned |= kind == "scan"
             blocks_direct |= kind == "dsblk"
@@ -1796,11 +1814,11 @@ def t10_session_tables():
             for tag, kind, *_ in bench.session_rows(name, delivery):
                 if kind in bench.SESSION_ARMS and armed:
                     bad.append(f"{name} {view} {tag}: ARM while armed")
-                if kind == "disarm" and not armed:
+                if kind in bench.SESSION_DISARMS and not armed:
                     bad.append(f"{name} {view} {tag}: DISARM while unarmed")
-                armed = kind in bench.SESSION_ARMS or (armed and kind != "disarm")
-            if armed and name == "RW1":
-                bad.append(f"{name} {view}: ends armed (ARMOLD's handler is only undone by a DISARM)")
+                armed = kind in bench.SESSION_ARMS or (armed and kind not in bench.SESSION_DISARMS)
+            if armed and name in ("RW1", "RS1"):
+                bad.append(f"{name} {view}: ends armed (only a disarm row undoes its arm)")
             untimed = {r[0] for r in rows if r[1] in bench.SESSION_UNTIMED}
             for tag in printed:
                 if tag in untimed:
@@ -2037,6 +2055,17 @@ def t10_bench_log():
     expect(len(w_rows) == 15, f"RW1 prints 15 rows (6 silent arm/disarm rows), got {len(w_rows)}")
     walked = [(t, 1 if t in ("RSEC", "SPN0", "IDEN") else 0, r, f, d) for t, _o, r, f, d in w_rows]
     expect(bench.rw_walked("RW1", walked) == ["RSEC"], "the walk mark: O = 01 on frame and card rows only")
+    # NXBS: the RS1 rows in two columns (28 printed; ARMS and DSRM are silent)
+    s_rows = vals(bench.session_printed("RS1", "direct"), 0x00)
+    screen_s = {0: {0: "> pick 151"}, 1: {0: "> nxbs"}}
+    for i, g in enumerate(s_rows):
+        screen_s.setdefault(8 + i % 16, {})[40 if i >= 16 else 0] = _bench_group(*g)
+    srun = blog.parse(_bench_capture(0x0800, _bench_screen(screen_s)))[0]
+    expect((srun.command, srun.table, srun.clip, srun.rows, srun.warnings)
+           == ("NXBS", "RS1", 151, s_rows, []) and len(s_rows) == 28,
+           f"NXBS capture: {srun.command} {srun.rows} {srun.warnings}")
+    s_walk = [(t, 1 if t in ("S2QT", "S1RU") else 0, r, f, d) for t, _o, r, f, d in s_rows]
+    expect(bench.rw_walked("RS1", s_walk) == ["S1RU", "S2QT"], "RS1's walk mark: sum and timed rows")
     bad_h = blog.parse(w_text + "#HIST RHST 0001 0002\r\n")[0]
     expect(len(bad_h.warnings) == 1 and "malformed #HIST" in bad_h.warnings[0],
            f"a malformed #HIST line warns: {bad_h.warnings}")

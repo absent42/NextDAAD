@@ -350,8 +350,12 @@ LS256 111     verb
 ;   NXBP - verb 135, flag 248 = 7 + GFX @140 13 after PICK nn: the RT1
 ;          rows on a raw clip (12 rows: NR $07 bit 2 - a check, spins,
 ;          sectors and card sums); no turbo prints NXB NOTURBO.
+;   NXBS - verb 136, flag 248 = 8 + GFX @140 13 after PICK nn: the RS1
+;          rows on a raw sparse bench clip (28 rows: six sparse frames,
+;          each a sum and a timed row per decoder, then four armed rows);
+;          a clip whose schedule leaves no room prints NXB SHORT.
 ;          Session verbs REPLACE playback; a clip of the wrong delivery
-;          (or a raw clip on NXBD, a non-raw clip on NXBW, NXBM or NXBP,
+;          (or a raw clip on NXBD, a non-raw clip on NXBW, NXBM, NXBP or NXBS,
 ;          a two-channel clip on NXBM) prints NXB SESSION.
 ; Rows print at tilemap rows 8+ and become visible when the timeline
 ; report hides Layer 2 at teardown. Each verb ends with the log step
@@ -382,6 +386,7 @@ NXBM  132     verb
 MCTC  133     verb
 MDMA  134     verb
 NXBP  135     verb
+NXBS  136     verb
 
 ; BUILD WAVE W5 GRAND STAGING: numbered play. The staged library for
 ; the build-then-judge sitting is dozens of NNN.VID files - far more
@@ -1179,7 +1184,7 @@ $pictureOK
 ; SP17 player bench (see the vocabulary block). The standalone
 ; modes set flag 250 then share EXTERN 0 12; the mode cell self-clears
 ; in the handler, so a stray EXTERN can never re-run a row set. The
-; session verbs (NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP) set flag 248, arm it with mode 14
+; session verbs (NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP/NXBS) set flag 248, arm it with mode 14
 ; (EXTERN 0 12, which clears flag 248), and then play the
 ; clip PICK armed: the player opens the file exactly as it ships, and
 ; the bench hook diverts to the session rows once the session is staged
@@ -1253,7 +1258,7 @@ $pictureOK
                 EXTERN  0 12
                 DONE
 
-; NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP: the DS1/REAL/SYN/SYS/RW1/RD1/RT1 session bench on the
+; NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP/NXBS: the DS1/REAL/SYN/SYS/RW1/RD1/RT1/RS1 session bench on the
 ; clip PICK armed (flag 140). Mode 14 copies flag 248 into the arm cell.
 > NXBD    _     LET     248 1
                 LET     250 14
@@ -1310,6 +1315,15 @@ $pictureOK
                 DONE
 
 > NXBP    _     LET     248 7
+                LET     250 14
+                EXTERN  0 12
+                GFX     @140 13
+                LET     250 15
+                EXTERN  0 12
+                PROCESS 10
+                DONE
+
+> NXBS    _     LET     248 8
                 LET     250 14
                 EXTERN  0 12
                 GFX     @140 13

@@ -1377,10 +1377,12 @@ VR_BEND         equ VR_BS1
 ; DEBUG sparse bench block in page A, VR_SPA up to VR_SCHED_LIMIT: the decoders (ending in a
 ; guard op), the rel list buffer (page aligned), KQ's slide page (its two nops are op 256
 ; of the rel list) and its jp (iy).
+ IFDEF DEBUG
 VR_SPA_QSLD     equ (VR_SCHED_LIMIT - 258) & $FF00
 VR_SPA_RBUF     equ VR_SPA_QSLD - 512
 VR_SPA          equ VR_SPA_RBUF - nxbSpaLen
 VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
+ ENDIF
 
 ; Layer 2 mode select (NR $70), matching l2_mode_set's own literals
 ; (overlay2.asm).

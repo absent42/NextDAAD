@@ -3810,11 +3810,12 @@ NXB_YROW_LEN     equ 25      ; SYNTH row: ds 4 tag, db kind, dw reps, d24 frame,
                              ; db preset, then two sites
 NXB_YSITE1       equ 11      ; the first site: d24 offset, db length, ds 3 bytes
     ASSERT NXB_YSITE1 == 4 + 1 + 2 + 3 + 1 && NXB_YROW_LEN == NXB_YSITE1 + 2 * 7
-NXB_SESS_LAST    equ 7       ; session modes 1..NXB_SESS_LAST (nxbSessDir)
+NXB_SESS_LAST    equ 8       ; session modes 1..NXB_SESS_LAST (nxbSessDir)
 NXB_SESS_RW1     equ 5       ; modes from here: raw clips only; lower modes refuse them
 NXB_SESS_RD1     equ 6       ; raw one-channel clips only
 NXB_SESS_RT1     equ 7
-    ASSERT NXB_SESS_RT1 == NXB_SESS_LAST
+NXB_SESS_RS1     equ 8
+    ASSERT NXB_SESS_RS1 == NXB_SESS_LAST
 NXB_SESS_ROWS    equ 16      ; session rows per column (rows 8-23)
 NXB_SESS_COL2    equ 40      ; the second column
 NXB_RUN_REF      equ 71      ; RUN select for the session decode rows
@@ -3858,9 +3859,13 @@ NXB_K_TCHK       equ 33      ; RT1 (mode 7) kinds
 NXB_K_TSPIN      equ 34
 NXB_K_TBLK       equ 35
 NXB_K_TSUM       equ 36
-NXB_K_SYNTH      equ 37      ; the SYNTH kinds are the NXB_YROW_LEN rows
-NXB_K_SYNTH_NOCALL equ 38
-NXB_K_COUNT      equ 39
+NXB_K_SPSUM      equ 37      ; RS1 (mode 8) kinds
+NXB_K_SPTIM      equ 38
+NXB_K_SPARM      equ 39
+NXB_K_SPDIS      equ 40
+NXB_K_SYNTH      equ 41      ; the SYNTH kinds are the NXB_YROW_LEN rows
+NXB_K_SYNTH_NOCALL equ 42
+NXB_K_COUNT      equ 43
 NXB_K_STRM       equ $80
     ASSERT NXB_K_SYNTH_NOCALL == NXB_K_COUNT - 1 && NXB_K_STRM == $80
 NXB_RW_REPS      equ 128     ; RW1: sectors per RSEC/RCOL row
@@ -5355,6 +5360,24 @@ nxb_rw_go:
     call VR_SLIDE
     jp nxb_lrow
 
+; RS1 reps (nxb_spa_row). SPSUM's reads prev as a raw frame first. Then page A at MMU6, the
+; hidden surface's first page (a 320-wide clip: offset 0) at MMU2 and in E, C the card port,
+; counted opens (vr_sector_c: a row may cross a run), and the decoder the kind wrote.
+nxb_spa_sbody:
+    call nxb_rw_fbody
+nxb_spa_rep:
+    ld a, (vidRawSchedPage)
+    nextreg NR_MMU6, a
+    ld a, (l2BackBank)
+    add a, a
+    ld e, a
+    nextreg NR_MMU2, a
+    ld c, PORT_SPI_DAT
+    ld hl, VR_ENT_CROSS
+    ld (vr_sector_n), hl
+.k equ $+1
+    jp 0                         ; SMC: vid_spa_kr or vid_spa_kq
+
 ; RSEC rep: a frame's steady-state sector open, then one 512-byte read.
 nxb_rw_sec:
     ld hl, VR_SCRATCH
@@ -5903,8 +5926,9 @@ nxbTabEvtEnd:
 ; ---------------------------------------------------------------------
 
 ; Session entry: the selector cleared, the entry state, S0, the mode's
-; delivery check (and raw: RW1 only) and table. Out: NC = direct, DS1/RW1
-; staged; C with Z = a mismatch, printed; C with NZ = the table is staged.
+; delivery check (and raw: RW1 only) and table (RS1: the sparse block installed first,
+; NXB SHORT when it does not fit; MMU2 left on page A or VID_PAGE2). Out: NC = direct,
+; DS1/RW1 staged; C with Z = a mismatch, printed; C with NZ = the table is staged.
 nxb_sess_setup:
     ld hl, (vidDecSp)
     ld (nxbSessSp), hl
@@ -5954,7 +5978,7 @@ nxb_sess_setup:
     ld a, (nxbMode)
     dec a
     cp NXB_SESS_LAST
-    jr nc, .bad
+    jp nc, .bad
     ld b, a
     add a, a
     add a, a
@@ -5984,6 +6008,14 @@ nxb_sess_setup:
     or a
     jr z, .bad
 .chan:
+    ld a, (nxbMode)
+    cp NXB_SESS_RS1
+    jr nz, .tab
+    push hl
+    call nxb_spa_install         ; CF: the clip's schedule reaches VR_SPA
+    pop hl
+    jr c, .short
+.tab:
     inc hl
     ld e, (hl)
     inc hl
@@ -5993,6 +6025,13 @@ nxb_sess_setup:
     inc hl
     ld b, (hl)
     ex de, hl
+    ld a, h
+    cp high OVL_ORG              ; a table on VID_PAGE2 (DS1, RT1): read through MMU2
+    jr c, .cpy
+    nextreg NR_MMU2, VID_PAGE2
+    ld de, $4000 - OVL_ORG
+    add hl, de
+.cpy:
     ld de, nxbTabBuf
     ldir                         ; BC = 1..NXB_TAB_MAX (NXBSDIR)
     ld hl, nxbTabBuf
@@ -6010,11 +6049,17 @@ nxb_sess_setup:
     inc a                        ; NZ
     scf
     ret
+.short:
+    ld hl, nxbMsgShort
+    jr .msg
 .bad:
+    ld hl, nxbMsgSess
+.msg:
+    push hl
     call nxb_tm_in
     ld bc, NXB_ROW0 << 8
     call dbg_at
-    ld hl, nxbMsgSess
+    pop hl
     call dbg_puts
     call nxb_tm_out
     xor a                        ; Z
@@ -6102,10 +6147,11 @@ nxbKindTab:
     dw nxb_kind_msweep, nxb_kind_mcnt, nxb_kind_dhist, nxb_kind_rsum
     dw nxb_kind_mptr, nxb_kind_mtck, nxb_kind_moff
     dw nxb_kind_tchk, nxb_kind_tspin, nxb_kind_tblk, nxb_kind_tsum
+    dw nxb_kind_spsum, nxb_kind_sptim, nxb_kind_sparm, nxb_kind_spdis
     dw nxb_kind_synth, nxb_kind_synth_nocall
     ASSERT $ - nxbKindTab == NXB_K_COUNT * 2
     ASSERT NXB_K_RFRAME == 15 && NXB_K_ARMOLD == 21 && NXB_K_DCOPY == 22
-    ASSERT NXB_K_TCHK == 33 && NXB_K_SYNTH == 37
+    ASSERT NXB_K_TCHK == 33 && NXB_K_SPSUM == 37 && NXB_K_SYNTH == 41
 
 ; Field rows: nxbSO, nxbLcF (F) and nxbReps (R) set, HL = D.
 nxb_fprint:
@@ -6855,6 +6901,57 @@ nxb_sum_done:
     ld (nxbLcF), hl
     ld hl, 0
     jp nxb_fprint
+; RS1, param 0 KR, 1 KQ. SPSUM (reps 1): nxb_spa_sbody, then R = the 16-bit byte sum of the
+; 10 hidden surface pages. SPTIM: nxbReps frames through the decoder (nxb_spa_rep). O = the
+; filemap runs entered inside the row (a walk: not a figure).
+nxb_kind_spsum:
+    ld de, nxb_spsum_done
+    ld hl, nxb_spa_sbody
+    jr nxb_spa_row
+nxb_kind_sptim:
+    ld de, nxb_sptim_done
+    ld hl, nxb_spa_rep
+nxb_spa_row:
+    ld (nxb_lrow.pr), de
+    ld (nxb_body + 1), hl
+    ld hl, vid_spa_kr
+    ld a, (nxbParam)
+    or a
+    jr z, .k
+    ld hl, vid_spa_kq
+.k:
+    ld (nxb_spa_rep.k), hl
+    ld a, (vidStrmEntryIdx)
+    ld (nxbRunB), a
+    jp nxb_lrow
+nxb_spsum_done:
+    ld a, (l2BackBank)
+    add a, a
+    ld c, a
+    ld b, 10
+    ld hl, 0
+.pg:
+    ld a, c
+    nextreg NR_MMU2, a
+    ld de, VID_DST_WIN
+.by:
+    ld a, (de)
+    add hl, a                    ; mod 65536
+    inc de
+    bit 5, d                     ; D = $60: the page's end
+    jr z, .by
+    inc c
+    djnz .pg
+    ld (nxbReps), hl             ; R (nxbLeft is 0)
+nxb_sptim_done:
+    ld hl, nxb_sprint
+    ld (nxb_lrow.pr), hl
+    ld a, (vidStrmEntryIdx)
+    ld hl, nxbRunB
+    sub (hl)
+    ld (nxbSO), a
+    jp nxb_sprint
+    ASSERT VID_DST_WIN == $4000
 ; MCNT: the count of the row before. O = nxbRdFlags, R = bits 15:0, F = bits 23:16.
 nxb_kind_mcnt:
     ld a, (nxbRdFlags)
@@ -6892,11 +6989,22 @@ nxb_kind_mld:
     ret nz
     inc (hl)
     ret
+; SPARM (RS1): RARM on sound paths 0 and 1; MLD then MGO on path 2.
+nxb_kind_sparm:
+    ld a, (vidSndPath)
+    cp 2
+    jp nz, nxb_kind_rarm
+    call nxb_kind_mld
 ; MGO: the enable.
 nxb_kind_mgo:
     ld a, DDMA_ENABLE
     out (DMA_PORT), a
     ret
+; SPDIS (RS1, param 0): DISARM on sound paths 0 and 1; MOFF's teardown on path 2.
+nxb_kind_spdis:
+    ld a, (vidSndPath)
+    cp 2
+    jp nz, nxb_kind_disarm
 ; MOFF: nxbDmaSndOff (param 1: nxbDmaOffC3, no prescaler byte). nxb_dma_off: HL, B = an
 ; off program; then DAC B and C parked, NR $CD as im2_init's, the pointer read on HL'.
 nxb_kind_moff:
@@ -7275,13 +7383,14 @@ nxbRowNext:  dw 0               ; the walker's next row in nxbTabBuf
       ASSERT tabend - tab >= 1 && tabend - tab <= NXB_TAB_MAX
     ENDM
 nxbSessDir:
-    NXBSDIR %100, nxbSesDs1, nxbSesDs1End       ; mode 1: DS1
+    NXBSDIR %100, nxbSesDs1, nxbSesDs1End       ; mode 1: DS1 (table on VID_PAGE2)
     NXBSDIR %011, nxbSesReal, nxbSesRealEnd     ; mode 2: REAL
     NXBSDIR %001, nxbSesSyn, nxbSesSynEnd       ; mode 3: SYN
     NXBSDIR %010, nxbSesSys, nxbSesSysEnd       ; mode 4: SYS
     NXBSDIR %100, nxbSesRw1, nxbSesRw1End       ; mode 5: RW1 (raw clips)
     NXBSDIR %100, nxbSesRd1, nxbSesRd1End       ; mode 6: RD1 (raw mono clips)
-    NXBSDIR %100, nxbSesRt1, nxbSesRt1End       ; mode 7: RT1 (raw clips)
+    NXBSDIR %100, nxbSesRt1, nxbSesRt1End       ; mode 7: RT1 (raw clips, VID_PAGE2)
+    NXBSDIR %100, nxbSesRs1, nxbSesRs1End       ; mode 8: RS1 (raw clips)
     ASSERT $ - nxbSessDir == NXB_SESS_LAST * 5
 
 ; A session table opens with NXBSTAB (strm 1: every SYNTH frame offset is a
@@ -7305,6 +7414,7 @@ NXB_ROW_AT defl $
       ASSERT kind != NXB_K_RHIST || param < 2
       ASSERT (kind != NXB_K_MOFF && kind != NXB_K_TSPIN && kind != NXB_K_TBLK) || param < 2
       ASSERT kind != NXB_K_TSUM || param < 4
+      ASSERT (kind != NXB_K_SPSUM && kind != NXB_K_SPTIM) || param < 2
 NXB_STAB_B defl NXB_STAB_B + NXB_SROW_LEN
     ENDM
 
@@ -7330,28 +7440,6 @@ NXB_ROW_AT defl $
       ASSERT !NXB_STAB_STRM || (frame & 511) == 0
 NXB_STAB_B defl NXB_STAB_B + NXB_YROW_LEN
     ENDM
-
-; DS1: direct-serve. DSKP reads frame 0 (and its PAL section) untimed; DSWP
-; and ADSW sweep frames 1-16 and 17-32 (thr pins RUN 71; direct COPY has no
-; select); the DT rows are the transport breakdown (ROW GROUP 1).
-nxbSesDs1:
-    NXBSTAB 0
-    NXBSROW "IDEN", NXB_K_ID, 0, 0, 0
-    NXBSROW "DSKP", NXB_K_DSKIP, 0, 0, 0
-    NXBSROW "DSWP", NXB_K_DSWEEP, 16, 0, 65
-    NXBSROW "ARM1", NXB_K_ARM, 0, 0, 0
-    NXBSROW "ADSW", NXB_K_DSWEEP, 16, 0, 65
-    NXBSROW "DSRM", NXB_K_DISARM, 0, 0, 0
-    NXBSROW "DTI0", NXB_K_DSBLK, 0, NXB_DS_REPS, 0
-    NXBSROW "DTB0", NXB_K_DSBLK, 1, NXB_DS_REPS, 0
-    NXBSROW "DTC0", NXB_K_DSBLK, 2, NXB_DS_REPS, 0
-    NXBSROW "DTD0", NXB_K_DSBLK, 3, NXB_DS_REPS, 0
-    NXBSROW "ARM2", NXB_K_ARM, 0, 0, 0
-    NXBSROW "ADTI", NXB_K_DSBLK, 0, NXB_DS_REPS, 0
-    NXBSROW "ADTC", NXB_K_DSBLK, 2, NXB_DS_REPS, 0
-    db 0
-nxbSesDs1End:
-    ASSERT nxbSesDs1End - nxbSesDs1 == NXB_STAB_B + 1
 
 ; RW1: raw direct. RFR0 frame 0 (palette sector), RSWP/ARSW frames 1-16 and 17-32; card
 ; rows RSEC, RCOL (8 column ends), RHST (#HIST bins), RH39 (RHST, poll 1 39 T after CRC
@@ -7412,28 +7500,44 @@ nxbSesRd1:
 nxbSesRd1End:
     ASSERT nxbSesRd1End - nxbSesRd1 == NXB_STAB_B + 1
 
-; RT1: NR $07 bit 2. TCHK, then spins at s, in turbo and in turbo under the raw handler
-; (TCN1 its count); card rows from frame 0's first sound sector: NSEC and NSM0 at s, TSTR
-; the slide alone in turbo, TSLO a slow loop in turbo, TSUM and TSEC open and slide.
-nxbSesRt1:
+; RS1: sparse frames, slots 1-4 real pairs (any clip; reps for a heavy frame), Y tiny and
+; G big (synthetic); each a KR sum row, KR timed, KQ sum, KQ timed; then slot 2 and tiny
+; timed again under the clip's sound. No IDEN row (NXB_PAGE room).
+nxbSesRs1:
     NXBSTAB 0
-    NXBSROW "IDEN", NXB_K_ID, 0, 0, 0
-    NXBSROW "TCHK", NXB_K_TCHK, 0, NXB_RT_TREPS, 0
-    NXBSROW "SPN0", NXB_K_TSPIN, 0, NXB_RW_SREPS, 0
-    NXBSROW "TSPN", NXB_K_TSPIN, 1, NXB_RW_SREPS, 0
-    NXBSROW "ARM1", NXB_K_RARM, 0, 0, 0
-    NXBSROW "TCTC", NXB_K_TSPIN, 1, NXB_RW_SREPS, 0
-    NXBSROW "TCN1", NXB_K_MCNT, 0, 0, 0
-    NXBSROW "DSRM", NXB_K_DISARM, 0, 0, 0
-    NXBSROW "NSEC", NXB_K_TBLK, 0, NXB_RT_REPS, 0
-    NXBSROW "NSM0", NXB_K_TSUM, 0, 1024, 0
-    NXBSROW "TSTR", NXB_K_TSUM, 2, 2048, 0
-    NXBSROW "TSLO", NXB_K_TSUM, 1, 1024, 0
-    NXBSROW "TSUM", NXB_K_TSUM, 3, 4096, 0
-    NXBSROW "TSEC", NXB_K_TBLK, 1, NXB_RT_REPS, 0
+    NXBSROW "S1RU", NXB_K_SPSUM, 0, 1, 0
+    NXBSROW "S1RT", NXB_K_SPTIM, 0, 25, 0
+    NXBSROW "S1QU", NXB_K_SPSUM, 1, 1, 0
+    NXBSROW "S1QT", NXB_K_SPTIM, 1, 27, 0
+    NXBSROW "S2RU", NXB_K_SPSUM, 0, 1, 0
+    NXBSROW "S2RT", NXB_K_SPTIM, 0, 25, 0
+    NXBSROW "S2QU", NXB_K_SPSUM, 1, 1, 0
+    NXBSROW "S2QT", NXB_K_SPTIM, 1, 27, 0
+    NXBSROW "S3RU", NXB_K_SPSUM, 0, 1, 0
+    NXBSROW "S3RT", NXB_K_SPTIM, 0, 25, 0
+    NXBSROW "S3QU", NXB_K_SPSUM, 1, 1, 0
+    NXBSROW "S3QT", NXB_K_SPTIM, 1, 27, 0
+    NXBSROW "S4RU", NXB_K_SPSUM, 0, 1, 0
+    NXBSROW "S4RT", NXB_K_SPTIM, 0, 25, 0
+    NXBSROW "S4QU", NXB_K_SPSUM, 1, 1, 0
+    NXBSROW "S4QT", NXB_K_SPTIM, 1, 27, 0
+    NXBSROW "SYRU", NXB_K_SPSUM, 0, 1, 0
+    NXBSROW "SYRT", NXB_K_SPTIM, 0, 29, 0
+    NXBSROW "SYQU", NXB_K_SPSUM, 1, 1, 0
+    NXBSROW "SYQT", NXB_K_SPTIM, 1, 34, 0
+    NXBSROW "SGRU", NXB_K_SPSUM, 0, 1, 0
+    NXBSROW "SGRT", NXB_K_SPTIM, 0, 31, 0
+    NXBSROW "SGQU", NXB_K_SPSUM, 1, 1, 0
+    NXBSROW "SGQT", NXB_K_SPTIM, 1, 30, 0
+    NXBSROW "ARMS", NXB_K_SPARM, 0, 0, 0
+    NXBSROW "S2RA", NXB_K_SPTIM, 0, 25, 0
+    NXBSROW "S2QA", NXB_K_SPTIM, 1, 27, 0
+    NXBSROW "SYRA", NXB_K_SPTIM, 0, 29, 0
+    NXBSROW "SYQA", NXB_K_SPTIM, 1, 34, 0
+    NXBSROW "DSRM", NXB_K_SPDIS, 0, 0, 0
     db 0
-nxbSesRt1End:
-    ASSERT nxbSesRt1End - nxbSesRt1 == NXB_STAB_B + 1
+nxbSesRs1End:
+    ASSERT nxbSesRs1End - nxbSesRs1 == NXB_STAB_B + 1
 
 ; REAL: real frames of the staged clip. SCAN keeps the three longest for the
 ; FRAME rows; W0tt sweep every frame at COPY select tt; the A and X rows
@@ -12359,6 +12463,52 @@ vidNomAccL:       ds 3
     ASSERT vidLateArmL - vidTlFramesL == vidLateArm - vidTlFrames
     ASSERT vidUrunCntL - vidTlFramesL == vidUrunCnt - vidTlFrames
  ENDIF
+
+; Session tables kept here for NXB_PAGE room: nxb_sess_setup reads them through MMU2.
+; DS1: direct-serve. DSKP reads frame 0 (and its PAL section) untimed; DSWP
+; and ADSW sweep frames 1-16 and 17-32 (thr pins RUN 71; direct COPY has no
+; select); the DT rows are the transport breakdown (ROW GROUP 1).
+nxbSesDs1:
+    NXBSTAB 0
+    NXBSROW "IDEN", NXB_K_ID, 0, 0, 0
+    NXBSROW "DSKP", NXB_K_DSKIP, 0, 0, 0
+    NXBSROW "DSWP", NXB_K_DSWEEP, 16, 0, 65
+    NXBSROW "ARM1", NXB_K_ARM, 0, 0, 0
+    NXBSROW "ADSW", NXB_K_DSWEEP, 16, 0, 65
+    NXBSROW "DSRM", NXB_K_DISARM, 0, 0, 0
+    NXBSROW "DTI0", NXB_K_DSBLK, 0, NXB_DS_REPS, 0
+    NXBSROW "DTB0", NXB_K_DSBLK, 1, NXB_DS_REPS, 0
+    NXBSROW "DTC0", NXB_K_DSBLK, 2, NXB_DS_REPS, 0
+    NXBSROW "DTD0", NXB_K_DSBLK, 3, NXB_DS_REPS, 0
+    NXBSROW "ARM2", NXB_K_ARM, 0, 0, 0
+    NXBSROW "ADTI", NXB_K_DSBLK, 0, NXB_DS_REPS, 0
+    NXBSROW "ADTC", NXB_K_DSBLK, 2, NXB_DS_REPS, 0
+    db 0
+nxbSesDs1End:
+    ASSERT nxbSesDs1End - nxbSesDs1 == NXB_STAB_B + 1
+
+; RT1: NR $07 bit 2. TCHK, then spins at s, in turbo and in turbo under the raw handler
+; (TCN1 its count); card rows from frame 0's first sound sector: NSEC and NSM0 at s, TSTR
+; the slide alone in turbo, TSLO a slow loop in turbo, TSUM and TSEC open and slide.
+nxbSesRt1:
+    NXBSTAB 0
+    NXBSROW "IDEN", NXB_K_ID, 0, 0, 0
+    NXBSROW "TCHK", NXB_K_TCHK, 0, NXB_RT_TREPS, 0
+    NXBSROW "SPN0", NXB_K_TSPIN, 0, NXB_RW_SREPS, 0
+    NXBSROW "TSPN", NXB_K_TSPIN, 1, NXB_RW_SREPS, 0
+    NXBSROW "ARM1", NXB_K_RARM, 0, 0, 0
+    NXBSROW "TCTC", NXB_K_TSPIN, 1, NXB_RW_SREPS, 0
+    NXBSROW "TCN1", NXB_K_MCNT, 0, 0, 0
+    NXBSROW "DSRM", NXB_K_DISARM, 0, 0, 0
+    NXBSROW "NSEC", NXB_K_TBLK, 0, NXB_RT_REPS, 0
+    NXBSROW "NSM0", NXB_K_TSUM, 0, 1024, 0
+    NXBSROW "TSTR", NXB_K_TSUM, 2, 2048, 0
+    NXBSROW "TSLO", NXB_K_TSUM, 1, 1024, 0
+    NXBSROW "TSUM", NXB_K_TSUM, 3, 4096, 0
+    NXBSROW "TSEC", NXB_K_TBLK, 1, NXB_RT_REPS, 0
+    db 0
+nxbSesRt1End:
+    ASSERT nxbSesRt1End - nxbSesRt1 == NXB_STAB_B + 1
  ENDIF
 
     DISPLAY "video2 ends at ", $, " headroom ", /D, OVL_LIMIT - $

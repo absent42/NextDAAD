@@ -245,6 +245,27 @@ def test_parse_rt1(tmp_path):
     assert [r.tag for r in parse.parse_nxb(p)] == ["IDEN", "TCHK"]
 
 
+RS1_PRINTED = (["S%s%s%s" % (f, d, k) for f in "1234YG" for d in "RQ" for k in "UT"]
+               + ["S2RA", "S2QA", "SYRA", "SYQA"])
+
+
+def test_parse_rs1(tmp_path):
+    # the RS1 table's 30 rows print 28 (ARMS and DSRM are silent), two columns
+    import tags
+    assert tuple(tags.NXB_RS1) == tuple(RS1_PRINTED)
+    assert tags.NXB_RS1_SUMS == tuple(t for t in RS1_PRINTED if t[3] == "U")
+    assert len(tags.NXB_RS1_SUMS) == 12 and set(tags.NXB_RS1_MARKED) == set(RS1_PRINTED)
+    assert set(tags.NXB_RS1_MARKED) <= set(tags.NXB_WALK_MARKED)
+    assert not set(RS1_PRINTED) & set(tags.TAGS)
+    rows = [(t, 0, 0x1000 + i, 2, i) for i, t in enumerate(RS1_PRINTED)]
+    runs = parse.parse_nxb(_capture(tmp_path, "nxbs", rows))
+    assert [r.tag for r in runs] == RS1_PRINTED and all(r.kind == "session" for r in runs)
+    assert parse.rw1_walked(runs) == []
+    walked = [r if r[0] != "SGQT" else (r[0], 1) + r[2:] for r in rows]
+    runs = parse.parse_nxb(_capture(tmp_path, "nxbs", walked))
+    assert [r.tag for r in parse.rw1_walked(runs)] == ["SGQT"]
+
+
 def test_nxb_o_line_guard(tmp_path):
     p = tmp_path / "n.TXT"
     p.write_bytes(b"#NXB 0001\n>nxbc\nXXXX O=05 R=0008\nLOG OK\n")
