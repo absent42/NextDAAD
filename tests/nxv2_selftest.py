@@ -1654,22 +1654,26 @@ def t10_session_tables():
         if min(got["left"].values()) < bench.NXB_RW_MIN or dict(
                 (t, b) for t, b, _n in got["rows"])["TSEC"] != 1 + 8709:
             bad.append(f"RT1 clip {clip:03d}: {got['left']} blocks left, rows {got['rows']}")
-    # RS1 (no IDEN: NXB_PAGE room): per slot (1-4 real, Y tiny, G big) the KR sum and timed
-    # rows, the KQ pair, then the arm, slot 2 and tiny timed again armed (the unarmed rows'
-    # twins), the disarm; a timed row's reps are its slot's SPARSE_REPS
-    rs1 = bench.SESSION_TABLES["RS1"]
-    want_rs1 = [f"S{f}{d}{k}" for f in bench.SPARSE_SLOTS for d in "RQ" for k in "UT"]
-    want_rs1 += ["ARMS", "S2RA", "S2QA", "SYRA", "SYQA", "DSRM"]
-    if [r[0] for r in rs1] != want_rs1 or len(bench.session_printed("RS1", "direct")) != 28:
-        bad.append(f"RS1: rows {[r[0] for r in rs1]}")
-    for r in rs1[:24] + rs1[25:29]:
-        kind = "spsum" if r[0][3] == "U" else "sptim"
-        p = "RQ".index(r[0][2])
-        reps = 1 if kind == "spsum" else bench.SPARSE_REPS[r[0][1]][p]
-        if (r[1], r[2], r[3]) != (kind, p, reps):
-            bad.append(f"RS1 {r[0]}: kind {r[1]}, param {r[2]}, reps {r[3]}")
-    if [r[1] for r in rs1[24:]] != ["sparm"] + ["sptim"] * 4 + ["spdis"]:
-        bad.append(f"RS1: arm, armed and disarm kinds {[r[1] for r in rs1[24:]]}")
+    # RS1 (no IDEN): per slot (1-4 real, Y tiny, G big) the KQ sum and timed rows, then the
+    # arm, slot 2 and tiny timed again armed, the disarm; a timed row's reps are its slot's
+    # SPARSE_REPS. RS1_SPA1 (sitting SPA1's layout) also carries the retired KR rows.
+    for name, rs1, decs in (("RS1", bench.SESSION_TABLES["RS1"], "Q"),
+                            ("RS1_SPA1", bench.RS1_SPA1, "RQ")):
+        want_rs1 = [f"S{f}{d}{k}" for f in bench.SPARSE_SLOTS for d in decs for k in "UT"]
+        want_rs1 += ["ARMS"] + [f"S{f}{d}A" for f in "2Y" for d in decs] + ["DSRM"]
+        n = 12 * len(decs)
+        if [r[0] for r in rs1] != want_rs1:
+            bad.append(f"{name}: rows {[r[0] for r in rs1]}")
+        for r in rs1[:n] + rs1[n + 1:-1]:
+            kind = "spsum" if r[0][3] == "U" else "sptim"
+            p = "RQ".index(r[0][2])
+            reps = 1 if kind == "spsum" else bench.SPARSE_REPS[r[0][1]][p]
+            if (r[1], r[2], r[3]) != (kind, p, reps):
+                bad.append(f"{name} {r[0]}: kind {r[1]}, param {r[2]}, reps {r[3]}")
+        if [r[1] for r in rs1[n:]] != ["sparm"] + ["sptim"] * (2 * len(decs)) + ["spdis"]:
+            bad.append(f"{name}: arm, armed and disarm kinds {[r[1] for r in rs1[n:]]}")
+    if len(bench.session_printed("RS1", "direct")) != 14:
+        bad.append(f"RS1 prints {bench.session_printed('RS1', 'direct')}")
     for name, rows in sorted(bench.SESSION_TABLES.items()):
         deliveries = bench.SESSION_DELIVERY[name]
         if not deliveries or not set(deliveries) <= {"resident", "streaming", "direct"}:
@@ -2055,17 +2059,17 @@ def t10_bench_log():
     expect(len(w_rows) == 15, f"RW1 prints 15 rows (6 silent arm/disarm rows), got {len(w_rows)}")
     walked = [(t, 1 if t in ("RSEC", "SPN0", "IDEN") else 0, r, f, d) for t, _o, r, f, d in w_rows]
     expect(bench.rw_walked("RW1", walked) == ["RSEC"], "the walk mark: O = 01 on frame and card rows only")
-    # NXBS: the RS1 rows in two columns (28 printed; ARMS and DSRM are silent)
+    # NXBS: the RS1 rows in one column (14 printed; ARMS and DSRM are silent)
     s_rows = vals(bench.session_printed("RS1", "direct"), 0x00)
     screen_s = {0: {0: "> pick 151"}, 1: {0: "> nxbs"}}
     for i, g in enumerate(s_rows):
         screen_s.setdefault(8 + i % 16, {})[40 if i >= 16 else 0] = _bench_group(*g)
     srun = blog.parse(_bench_capture(0x0800, _bench_screen(screen_s)))[0]
     expect((srun.command, srun.table, srun.clip, srun.rows, srun.warnings)
-           == ("NXBS", "RS1", 151, s_rows, []) and len(s_rows) == 28,
+           == ("NXBS", "RS1", 151, s_rows, []) and len(s_rows) == 14,
            f"NXBS capture: {srun.command} {srun.rows} {srun.warnings}")
-    s_walk = [(t, 1 if t in ("S2QT", "S1RU") else 0, r, f, d) for t, _o, r, f, d in s_rows]
-    expect(bench.rw_walked("RS1", s_walk) == ["S1RU", "S2QT"], "RS1's walk mark: sum and timed rows")
+    s_walk = [(t, 1 if t in ("S2QT", "S1QU") else 0, r, f, d) for t, _o, r, f, d in s_rows]
+    expect(bench.rw_walked("RS1", s_walk) == ["S1QU", "S2QT"], "RS1's walk mark: sum and timed rows")
     bad_h = blog.parse(w_text + "#HIST RHST 0001 0002\r\n")[0]
     expect(len(bad_h.warnings) == 1 and "malformed #HIST" in bad_h.warnings[0],
            f"a malformed #HIST line warns: {bad_h.warnings}")

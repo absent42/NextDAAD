@@ -356,26 +356,29 @@ NXB_RT1_REFUSALS = {"NXB NOTURBO": "TCHK found no turbo: no further row ran"}
 
 # NXB session RS1 (nxbSesRs1, verb NXBS) on a sparse bench clip (tests/sparse_bench_clip.py):
 # tag S<slot><decoder><row>, slots 1-4 real frame pairs (the builder's --frame specs, in
-# order), Y tiny, G big (synthetic); decoder R = vid_spa_kr (rel lists), Q = vid_spa_kq
-# (relq lists); row U sum, T timed, A timed with the clip's sound armed. No IDEN row; ARMS
+# order), Y tiny, G big (synthetic); decoder Q = vid_spa_kq (relq lists; R = the retired KR,
+# rel lists, in sitting SPA1's log only: NXB_RS1_SPA1); row U sum, T timed, A timed with the
+# clip's sound armed. No IDEN row; ARMS
 # and DSRM print nothing. Every sector the decoders open goes through
 # the counted open (SPA_CROSS_T over the fast one). O = filemap runs entered in the row: 01 on a
 # sum or timed row marks a walk (not a figure, re-run). A clip whose classic schedule reaches
 # the decoders' block prints NXB SHORT in place of the rows and runs none.
 _RS1_FRAMES = (("1", "slot 1"), ("2", "slot 2"), ("3", "slot 3"), ("4", "slot 4"),
                ("Y", "tiny"), ("G", "big"))
-NXB_RS1 = {}
+NXB_RS1_SPA1 = {}
 for _f, _name in _RS1_FRAMES:
     for _d, _dec in (("R", "KR"), ("Q", "KQ")):
-        NXB_RS1["S%s%sU" % (_f, _d)] = (
+        NXB_RS1_SPA1["S%s%sU" % (_f, _d)] = (
             "%s pair: prev read as a raw frame, the frame once through %s; R = the hidden "
             "surface's 16-bit byte sum (sparse_bench_clip.expected_sums), F/D the untimed rep"
             % (_name, _dec))
-        NXB_RS1["S%s%sT" % (_f, _d)] = "%s frame through %s, R reps on one clock" % (_name, _dec)
+        NXB_RS1_SPA1["S%s%sT" % (_f, _d)] = "%s frame through %s, R reps on one clock" % (
+            _name, _dec)
 for _f, _d in (("2", "R"), ("2", "Q"), ("Y", "R"), ("Y", "Q")):
-    NXB_RS1["S%s%sA" % (_f, _d)] = "S%s%sT under the clip's sound" % (_f, _d)
+    NXB_RS1_SPA1["S%s%sA" % (_f, _d)] = "S%s%sT under the clip's sound" % (_f, _d)
+NXB_RS1 = {t: v for t, v in NXB_RS1_SPA1.items() if t[2] == "Q"}
 NXB_RS1_SUMS = tuple(t for t in NXB_RS1 if t[3] == "U")
-NXB_RS1_MARKED = tuple(NXB_RS1)
+NXB_RS1_MARKED = tuple(NXB_RS1_SPA1)            # the SPA1 log's KR rows stay walk-marked
 NXB_WALK_MARKED = tuple(dict.fromkeys(NXB_RW1_MARKED + NXB_RD1_MARKED + NXB_RT1_MARKED
                                       + NXB_RS1_MARKED))
 NXB_HIST_BINS = 17

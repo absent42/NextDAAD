@@ -75,7 +75,7 @@ NR_INT_C0_VAL   equ %00000001 ; hardware IM2 mode: vector base (bits 7:5) 0, bit
 ; SETTLED 2026-08-12. Every range below is either hardware-fixed or
 ; derived from a limit stated at its own constant - none is a guess with
 ; room to spare, so a range that looks generous is load-bearing. The
-; allocator pool is whatever is left: banks 14-15, 20-23, 37-47 (37-46
+; allocator pool is whatever is left: banks 14-15, 20-23, 38-47 (38-46
 ; in DEBUG) and, when the RAM is there, 48-111. bank_table_init is the one
 ; place that decides what is free, and bank_selftest (overlay0.asm bank_selftest_o) asserts
 ; both the count and the allocation ORDER - update those expectations
@@ -95,7 +95,7 @@ BANK_AUDIO_FIRST equ 24     ; 24-27 reserved for music and SFX
 BANK_AUDIO_LAST equ 27
 BANK_L2BACK_FIRST equ 30    ; 30-34 Layer 2 boot BACK surface (double buffer:
 BANK_L2BACK_LAST equ 34     ; gfx_blit renders here, then flips NR $12)
-; 35-47 allocator pool (base model ends at 47); bank 28 withdrawn for
+; 38-47 allocator pool (base model ends at 47); bank 28 withdrawn for
 ; overlay 0/1, bank 29 for overlay 2, banks 30-34 for the Layer 2 back
 ; surface, bank 47 in DEBUG builds only for the bench (BANK_NXB below).
 ; Bank 35 is ALSO withdrawn, for VID_PAGE2 below - originally
@@ -109,8 +109,10 @@ BANK_VID2       equ 35      ; withdrawn from the pool for the two pages
                             ; below - see the paragraph above
 BANK_SPR        equ 36      ; withdrawn: sprite animation pages, the
                             ; BANK_VID2 pattern - excluded from bank_alloc
-                            ; because bank_table_init's pool B starts at 37
-BANK_POOL_B     equ 37
+                            ; because bank_table_init's pool B starts above it
+BANK_VID3       equ 37      ; withdrawn: VID_PAGE3 (lower 8K), upper 8K unused
+BANK_POOL_B     equ 38
+VID_PAGE3       equ BANK_VID3*2      ; cold video page, slot 7 like VID_PAGE2: sparse staging
 SPR_PAGE        equ BANK_SPR*2      ; lower 8K, slot 7: code, records, maps, cache
 SPR_TAB_PAGE    equ BANK_SPR*2+1    ; upper 8K, slot 6: 8 frame tables of 1K
 VID_PAGE2       equ BANK_VID2*2      ; lower 8K of the withdrawn bank
@@ -1374,15 +1376,13 @@ VR_PROG         equ VR_SLIDE_END + 1
 VR_BS1          equ VR_XIN - 20         ; 12 bytes: the token on poll 1
 VR_BPG          equ VR_XIN - 8          ; 8 bytes: the train's page end, ret
 VR_BEND         equ VR_BS1
-; DEBUG sparse bench block in page A, VR_SPA up to VR_SCHED_LIMIT: the decoders (ending in a
-; guard op), the rel list buffer (page aligned), KQ's slide page (its two nops are op 256
-; of the rel list) and its jp (iy).
- IFDEF DEBUG
+; Sparse block in page A, VR_SPA up to VR_SCHED_LIMIT: the decoder (ending in a guard op),
+; the list buffer (page aligned), KQ's slide page (its two nops are op 256 of the list) and
+; its jp (iy).
 VR_SPA_QSLD     equ (VR_SCHED_LIMIT - 258) & $FF00
 VR_SPA_RBUF     equ VR_SPA_QSLD - 512
-VR_SPA          equ VR_SPA_RBUF - nxbSpaLen
+VR_SPA          equ VR_SPA_RBUF - vidSpaLen
 VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
- ENDIF
 
 ; Layer 2 mode select (NR $70), matching l2_mode_set's own literals
 ; (overlay2.asm).

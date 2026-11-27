@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Host execution of the sparse frame bench decoders (src/video.asm, DEBUG only).
+"""Host execution of the sparse frame decoder (src/video.asm, VID_PAGE3, every build).
 
 Runs the EMITTED bytes of build\\nextdaad.nex on the tests\\vidraw_contract.py machine: the raw
-schedule page A built for a 320x256 clip (vid_raw_sched_build), the bench block copied into it
-by nxb_spa_install, then vid_spa_kr (rel lists) and vid_spa_kq (relq lists) against port $EB
-serving a sparse frame from tests\\sparse_proto.py. Checks the surface against apply_frame, the
+schedule page A built for a 320x256 clip (vid_raw_sched_build), the sparse block copied into it
+by vid_spa_install from VID_PAGE3, then vid_spa_kq (relq lists) against port $EB serving a
+sparse frame from tests\\sparse_proto.py. Checks the installer's entries (direct, the return to
+VID_PAGE2, and in DEBUG the bench's nxb_spa_install), the surface against apply_frame, the
 card position, confinement of writes and MMU2 pages under fuzzed lists, the sentinel, the raw
 stereo sound handler fired at every instruction boundary, the alternate set, IX and IY. The
 vidraw_contract Z80 model gains the IX/IY opcodes KQ uses.
@@ -20,14 +21,14 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sparse_proto as sp                                       # noqa: E402
 import vidraw_contract as vc                                    # noqa: E402
-from dma_contract import Fail, read_sld                         # noqa: E402,F401
+from dma_contract import Fail, read_sld, read_page              # noqa: E402,F401
 from vidraw_contract import (SYMS, S, SLOT, SCHED_PAGE, BACK_BANK, STACK, RET, PORT_SPI,  # noqa: E402
-                             Card, Stop, aborts, blocks, build_sched, hot_cells, mapnr,
-                             nxb_machine, stray_writes, set_alt_hl, alt_hl)
+                             Card, Stop, RawMachine, aborts, blocks, build_sched, hot_cells,
+                             mapnr, nxb_machine, stray_writes, set_alt_hl, alt_hl)
 
 FIRST = BACK_BANK * 2               # the surface's first page: pages FIRST..FIRST+9
-DECODERS = ("vid_spa_kr", "vid_spa_kq")
-FORM = {"vid_spa_kr": "rel", "vid_spa_kq": "relq"}
+DECODERS = ("vid_spa_kq",)
+FORM = {"vid_spa_kq": "relq"}
 ALT = {"b": 0x11, "c": 0x22, "d": 0x33, "e": 0x44, "h": 0x55, "l": 0x66, "a": 0x77}
 ALT_F = (1, 0, 1)
 
@@ -79,29 +80,73 @@ vc.EXT[0xFD] = _fd
 _BASE = {}
 
 
-def base():
-    """A machine with page A built for a 320x256 raw clip and the bench block installed; its
-    snapshot is restored for every run."""
-    if "dbgNoBank" not in SYMS:
-        raise Skip("Release image: the sparse bench is DEBUG-only")
-    if "snap" not in _BASE:
-        for n in DECODERS + ("nxb_spa_install", "VR_SPA", "VR_SPA_LEN", "VR_SPA_RBUF",
-                             "VR_SPA_QSLD"):
-            S(n)
+def bench_image():
+    return "dbgNoBank" in SYMS
+
+
+def machine():
+    """The vidraw_contract machine (DEBUG: with NXB_PAGE) plus VID_PAGE3 in physical RAM."""
+    if bench_image():
         mc = nxb_machine()
-        if build_sched(mc, 1, 320, 256).fc:
-            raise Fail("vid_raw_sched_build set CF for 320x256")
-        mapnr(mc, 7, S("VID_PAGE"))
+    else:
+        mc = RawMachine(SYMS)
+        for s in range(8):
+            mc.nr[0x50 + s] = mc.mmu[s]
+    p3 = S("VID_PAGE3")
+    mc.phys[p3 * SLOT:(p3 + 1) * SLOT] = read_page(p3)
+    return mc
+
+
+def schedule():
+    """A machine with page A built for a 320x256 raw clip, nothing installed; MMU7 VID_PAGE."""
+    mc = machine()
+    if build_sched(mc, 1, 320, 256).fc:
+        raise Fail("vid_raw_sched_build set CF for 320x256")
+    mapnr(mc, 7, S("VID_PAGE"))
+    mapnr(mc, 6, 12)
+    mapnr(mc, 2, 10)
+    mc.poke("vidRawSchedPage", SCHED_PAGE)
+    for n in ("vidRlDiv", "vidRlSpinDiv"):
+        if n in SYMS:
+            mc.poke(n, 250)
+    mc.sync()
+    return mc
+
+
+def install(mc, entry):
+    """Run one installer entry from its contract's mapping: vid_spa_install and
+    vid_spa_install2 with MMU7 = VID_PAGE3, nxb_spa_install with MMU6 = NXB_PAGE and MMU7 =
+    VID_PAGE. -> cpu."""
+    if entry == "nxb_spa_install":
         mapnr(mc, 6, S("NXB_PAGE"))
-        mapnr(mc, 2, 10)
-        mc.poke("vidRawSchedPage", SCHED_PAGE)
-        for n in ("vidRlDiv", "vidRlSpinDiv"):
-            if n in SYMS:
-                mc.poke(n, 250)
-        if mc.run("nxb_spa_install").fc:
-            raise Fail("nxb_spa_install refused the 320x256 classic schedule")
-        if mc.mmu[2] != SCHED_PAGE or mc.mmu[6] != S("NXB_PAGE"):
-            raise Fail(f"nxb_spa_install left MMU2 {mc.mmu[2]}, MMU6 {mc.mmu[6]}")
+    else:
+        mapnr(mc, 7, S("VID_PAGE3"))
+    return mc.run(entry)
+
+
+def base():
+    """A machine with page A built for a 320x256 raw clip and the sparse block installed by
+    vid_spa_install; its snapshot is restored for every run."""
+    if "snap" not in _BASE:
+        for n in DECODERS + ("vid_spa_install", "vid_spa_install2", "vidSpaT", "vidSpaLen",
+                             "VID_PAGE3", "VR_SPA", "VR_SPA_LEN", "VR_SPA_RBUF", "VR_SPA_QSLD"):
+            S(n)
+        p3 = S("VID_PAGE3")
+        off = [n for n in ("vid_spa_install", "vid_spa_install2", "vidSpaT")
+               if SYMS[n][0] != p3]
+        if off:
+            raise Fail(f"not VID_PAGE3 labels: {off}")
+        mc = schedule()
+        if install(mc, "vid_spa_install").fc:
+            raise Fail("vid_spa_install refused the 320x256 classic schedule")
+        if mc.mmu[2] != SCHED_PAGE or mc.mmu[7] != p3 or mc.mmu[6] != 12:
+            raise Fail(f"vid_spa_install left MMU2 {mc.mmu[2]}, MMU6 {mc.mmu[6]}, "
+                       f"MMU7 {mc.mmu[7]}")
+        t, n = S("vidSpaT") & 0x1FFF, S("vidSpaLen")
+        a = SCHED_PAGE * SLOT + S("VR_SPA") - 0xC000
+        if bytes(mc.phys[a:a + n]) != bytes(mc.phys[p3 * SLOT + t:p3 * SLOT + t + n]):
+            raise Fail("page A at VR_SPA is not VID_PAGE3's template")
+        mapnr(mc, 7, S("VID_PAGE"))
         mapnr(mc, 2, FIRST)
         mapnr(mc, 6, SCHED_PAGE)
         mc.sync()
@@ -216,9 +261,45 @@ def decode_frame(name, prev, fb, what):
 
 # --------------------------------------------------------------------------- cases
 
+def case_install():
+    """Each installer entry on a classic schedule ending at VR_SPA - 7 (installed) and VR_SPA - 6
+    (refused, page A untouched): CF, page A, MMU2 = page A after; vid_spa_install leaves MMU7 on
+    VID_PAGE3, vid_spa_install2 returns on VID_PAGE2, nxb_spa_install (DEBUG) on VID_PAGE with
+    MMU6 kept. Every installed page A is the same bytes."""
+    entries = {"vid_spa_install": "VID_PAGE3", "vid_spa_install2": "VID_PAGE2"}
+    if bench_image():
+        entries["nxb_spa_install"] = "VID_PAGE"
+    tail = S("vrgTail")
+    done = set()
+    for entry, mmu7 in entries.items():
+        for v, refuse in ((S("VR_SPA") - 7, False), (S("VR_SPA") - 6, True)):
+            mc = schedule()
+            mc.map(7, S("VID_PAGE2"))
+            mc.mem[tail:tail + 2] = v.to_bytes(2, "little")
+            mapnr(mc, 7, S("VID_PAGE"))
+            mc.sync()
+            mc.phys[SCHED_PAGE * SLOT + S("VR_SPA") - 0xC000] ^= 0xFF
+            before = bytes(mc.phys[SCHED_PAGE * SLOT:(SCHED_PAGE + 1) * SLOT])
+            mmu6 = S("NXB_PAGE") if entry == "nxb_spa_install" else 12
+            cpu = install(mc, entry)
+            mc.sync()
+            what = f"{entry} with VR_TAILA ${v:04X}"
+            if bool(cpu.fc) != refuse:
+                raise Fail(f"{what}: CF {cpu.fc}")
+            page = bytes(mc.phys[SCHED_PAGE * SLOT:(SCHED_PAGE + 1) * SLOT])
+            if (page != before) != (not refuse) or mc.mmu[2] != SCHED_PAGE:
+                raise Fail(f"{what}: page A written {page != before}, MMU2 {mc.mmu[2]}")
+            if (mc.mmu[6], mc.mmu[7]) != (mmu6, S(mmu7)):
+                raise Fail(f"{what}: MMU6 {mc.mmu[6]}, MMU7 {mc.mmu[7]} (want {mmu7})")
+            if not refuse:
+                done.add(page)
+    if len(done) != 1:
+        raise Fail("the installer entries leave page A different")
+
+
 def case_reference():
-    """Both synthetic frames through KR (rel) and KQ (relq): the surface apply_frame gives, the
-    card at the frame's end. The installer refuses a classic schedule reaching VR_SPA."""
+    """Both synthetic frames through KQ (relq): the surface apply_frame gives, the card at the
+    frame's end (the block installed by vid_spa_install)."""
     for kind in ("tiny", "big"):
         prev, tgt = sp.synthetic(kind)
         for name in DECODERS:
@@ -231,25 +312,6 @@ def case_reference():
             if not np.array_equal(got, want):
                 bad = np.argwhere(got != want)[0]
                 raise Fail(f"{name} {kind}: surface differs first at x={bad[0]} y={bad[1]}")
-    tail = S("vrgTail")
-    for v, refuse in ((S("VR_SPA") - 7, False), (S("VR_SPA") - 6, True)):
-        mc = base()
-        mapnr(mc, 6, S("NXB_PAGE"))
-        mapnr(mc, 2, 10)
-        mc.map(7, S("VID_PAGE2"))
-        mc.mem[tail:tail + 2] = v.to_bytes(2, "little")
-        mapnr(mc, 7, S("VID_PAGE"))
-        mc.sync()
-        mc.phys[SCHED_PAGE * SLOT + S("VR_SPA") - 0xC000] ^= 0xFF
-        before = bytes(mc.phys[SCHED_PAGE * SLOT:(SCHED_PAGE + 1) * SLOT])
-        cpu = mc.run("nxb_spa_install")
-        mc.sync()
-        if bool(cpu.fc) != refuse:
-            raise Fail(f"nxb_spa_install with VR_TAILA ${v:04X}: CF {cpu.fc}")
-        changed = bytes(mc.phys[SCHED_PAGE * SLOT:(SCHED_PAGE + 1) * SLOT]) != before
-        if changed != (not refuse) or mc.mmu[2] != SCHED_PAGE:
-            raise Fail(f"nxb_spa_install with VR_TAILA ${v:04X}: page A written {changed}, "
-                       f"MMU2 {mc.mmu[2]}")
 
 
 class FuzzCard:
@@ -330,9 +392,9 @@ def fuzz_list(rng, i, q):
 
 
 def case_fuzz():
-    """200 seeded random rel list sectors through KR and 200 relq ones through KQ: no write
-    outside the surface pages (and the allowed cells), no MMU2 page past the picture's last,
-    the routine returns, KQ gives IX and IY back."""
+    """200 seeded random relq list sectors through KQ: no write outside the surface pages (and
+    the allowed cells), no MMU2 page past the picture's last, the routine returns, IX and IY
+    given back."""
     rng = random.Random(0x5A5A)
     for name in DECODERS:
         one = 0xFE if FORM[name] == "relq" else 1                 # a 1-byte read
@@ -359,9 +421,8 @@ def case_fuzz():
 
 
 def case_sentinel():
-    """256 read ops and no terminator (KR: the bytes after the sentinel poisoned with read ops):
-    the frame ends at the sentinel, exactly the list and one pixel sector read, the 256 reads
-    applied."""
+    """256 read ops and no terminator: the frame ends at the sentinel (the slide's two nops),
+    exactly the list and one pixel sector read, the 256 reads applied."""
     rng = random.Random(7)
     pix = bytes(rng.randint(0, 255) for _ in range(512))
     prev = np.zeros((320, 256), np.uint8)
@@ -369,11 +430,8 @@ def case_sentinel():
     for k in range(256):
         want[k * 5 + 3:k * 5 + 5] = np.frombuffer(pix, np.uint8, 2, 2 * k)
     want = want.reshape(320, 256)
-    poison = S("VR_SPA_RBUF") + 514             # past the sentinel op (KQ's slide nops)
-    for name, lst in (("vid_spa_kr", bytes((3, 2)) * 256), ("vid_spa_kq", bytes((3, 252)) * 256)):
+    for name, lst in (("vid_spa_kq", bytes((3, 252)) * 256),):
         mc = base()
-        if name == "vid_spa_kr":                # KQ runs its slide there
-            mc.mem[poison:poison + 6] = b"\x00\x05\x00\x05\x00\x05"
         put_surface(mc, prev)
         mc.sync()
         before = bytes(mc.phys)
@@ -403,7 +461,7 @@ def short_frame(form):
 
 def case_irq():
     """video_ctc_isr_raw_st entered after every instruction boundary of a short frame in turn
-    (KR and KQ), HL' in the ring: the surface and the card position never change, HL' advances
+    (KQ), HL' in the ring: the surface and the card position never change, HL' advances
     by 2, BC' and DE' come back."""
     base_hl = S("vidAudBuf") + 0x40
     for name in DECODERS:
@@ -454,9 +512,10 @@ def case_alt():
 
 
 CASES = [
-    (3, "kr kq match the reference", case_reference),
-    (3, "kr kq confined (fuzz)", case_fuzz),
-    (3, "kr kq stop at the sentinel", case_sentinel),
+    (3, "installer entries", case_install),
+    (3, "kq matches the reference", case_reference),
+    (3, "kq confined (fuzz)", case_fuzz),
+    (3, "kq stops at the sentinel", case_sentinel),
     (3, "sound interrupt mid-decode", case_irq),
     (3, "alternate set untouched", case_alt),
 ]

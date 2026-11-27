@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""tests/sparse_fit.py - sparse decoder costs from a bench session RS1 log (verb NXBS).
+"""tests/sparse_fit.py - sparse decoder costs from a bench session RS1 log (verb NXBS) in
+sitting SPA1's layout (nxv2_bench_rows.RS1_SPA1: KR and KQ rows).
 
 Per decoder (R = vid_spa_kr on rel lists, Q = vid_spa_kq on relq lists), over the six
 unarmed timed rows (slots 1-4, tiny, big):
@@ -115,13 +116,19 @@ def row_t(row):
 
 
 def read_log(path):
+    """The log's sections, NXBS read as sitting SPA1's RS1 layout (KR and KQ rows)."""
     import raw_fit
-    return raw_fit.read_sections(path)
+    now = bench.SESSION_TABLES["RS1"]
+    bench.SESSION_TABLES["RS1"] = bench.RS1_SPA1
+    try:
+        return raw_fit.read_sections(path)
+    finally:
+        bench.SESSION_TABLES["RS1"] = now
 
 
 def captures(sections, sound):
     """{form: rows} for the NXBS captures; refuses a failed open, an error or a missing row."""
-    want = [r[0] for r in bench.SESSION_TABLES["RS1"] if r[1] in ("spsum", "sptim")]
+    want = [r[0] for r in bench.RS1_SPA1 if r[1] in ("spsum", "sptim")]
     out = {}
     for s in sections:
         if s.verb != "NXBS":
@@ -394,7 +401,7 @@ def synth_log(geo, noise=0.003, seed=7, bad_sum=None, drop=None, walk=None):
         out += ["#NXB %04X" % stamp, "What now?", ">pick %d" % clip,
                 "Clip %d armed - GO plays once, LOOP loops." % clip, "What next?", ">nxbs"]
         stamp += 0x0734
-        for tag, kind, param, reps, _t, _s in bench.SESSION_TABLES["RS1"]:
+        for tag, kind, param, reps, _t, _s in bench.RS1_SPA1:
             if tag == drop or kind not in ("spsum", "sptim"):
                 continue
             s, d = tag[1], tag[2]

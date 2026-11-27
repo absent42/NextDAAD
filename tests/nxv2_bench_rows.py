@@ -1093,7 +1093,7 @@ SESSION_RD = ("dcopy", "mld", "dspin", "mgo", "msweep", "mcnt", "dhist", "rsum",
 # tspin a counted spin (param 1: in turbo); tblk a sector (param 1: in turbo); tsum sectors
 # summed (param bit 0: the open in turbo; 2, 3: the slide in turbo; 1: a slow loop in turbo).
 SESSION_RT = ("tchk", "tspin", "tblk", "tsum")
-# RS1 (mode 8, raw clips): sparse frame decoders (param 0 KR, 1 KQ). spsum reads prev as one
+# RS1 (mode 8, raw clips): the sparse frame decoder KQ (param 1; 0 was KR, RS1_SPA1). spsum reads prev as one
 # raw frame, decodes the frame once and prints the hidden surface's 16-bit byte sum; sptim
 # decodes the frame reps times; sparm / spdis the session's sound path on and off (CTC 0's
 # handler on paths 0 and 1, the zxnDMA on path 2).
@@ -1154,7 +1154,7 @@ RT_CARD_HARNESS_T = 175
 SPA_REP_HARNESS_T = 196
 SPA_CROSS_T = 104
 # RS1 tags S<slot><decoder><row> (row U sum, T timed, A armed): slots 1-4 real pairs (sparse_bench_clip --frame, any
-# clip), Y tiny and G big (sparse_proto.synthetic); param 0 KR (rel), 1 KQ (relq). Reps per
+# clip), Y tiny and G big (sparse_proto.synthetic); param 0 KR (rel, RS1_SPA1 only), 1 KQ (relq). Reps per
 # slot (KR, KQ): a real slot's sized so a heavy frame (2500 entries, 62,000 stream bytes)
 # runs 60 fields (a lighter one runs fewer); the synthetic ones from their own frames.
 SPARSE_SLOTS = ("1", "2", "3", "4", "Y", "G")
@@ -1212,6 +1212,41 @@ VR_CHK_T = 18
 VR_CHK_PAGE_T = 67
 VR_PATCH_T = 40
 NOSITE = (0, ())
+
+# RS1 as sitting SPA1 ran it: KR (param 0) and KQ (param 1) rows. KR is retired; tests/sparse_fit.py
+# reads that sitting's log through this layout.
+RS1_SPA1 = (
+    ("S1RU", "spsum", 0, 1, 0, False),
+    ("S1RT", "sptim", 0, SPARSE_REPS["1"][0], 0, False),
+    ("S1QU", "spsum", 1, 1, 0, False),
+    ("S1QT", "sptim", 1, SPARSE_REPS["1"][1], 0, False),
+    ("S2RU", "spsum", 0, 1, 0, False),
+    ("S2RT", "sptim", 0, SPARSE_REPS["2"][0], 0, False),
+    ("S2QU", "spsum", 1, 1, 0, False),
+    ("S2QT", "sptim", 1, SPARSE_REPS["2"][1], 0, False),
+    ("S3RU", "spsum", 0, 1, 0, False),
+    ("S3RT", "sptim", 0, SPARSE_REPS["3"][0], 0, False),
+    ("S3QU", "spsum", 1, 1, 0, False),
+    ("S3QT", "sptim", 1, SPARSE_REPS["3"][1], 0, False),
+    ("S4RU", "spsum", 0, 1, 0, False),
+    ("S4RT", "sptim", 0, SPARSE_REPS["4"][0], 0, False),
+    ("S4QU", "spsum", 1, 1, 0, False),
+    ("S4QT", "sptim", 1, SPARSE_REPS["4"][1], 0, False),
+    ("SYRU", "spsum", 0, 1, 0, False),
+    ("SYRT", "sptim", 0, SPARSE_REPS["Y"][0], 0, False),
+    ("SYQU", "spsum", 1, 1, 0, False),
+    ("SYQT", "sptim", 1, SPARSE_REPS["Y"][1], 0, False),
+    ("SGRU", "spsum", 0, 1, 0, False),
+    ("SGRT", "sptim", 0, SPARSE_REPS["G"][0], 0, False),
+    ("SGQU", "spsum", 1, 1, 0, False),
+    ("SGQT", "sptim", 1, SPARSE_REPS["G"][1], 0, False),
+    ("ARMS", "sparm", 0, 0, 0, False),
+    ("S2RA", "sptim", 0, SPARSE_REPS["2"][0], 0, False),
+    ("S2QA", "sptim", 1, SPARSE_REPS["2"][1], 0, False),
+    ("SYRA", "sptim", 0, SPARSE_REPS["Y"][0], 0, False),
+    ("SYQA", "sptim", 1, SPARSE_REPS["Y"][1], 0, False),
+    ("DSRM", "spdis", 0, 0, 0, False),
+)
 
 SESSION_TABLES = {
     "DS1": (    # NXBD - nxbSesDs1: frame 0 untimed, sweeps of frames 1-32, transport
@@ -1364,38 +1399,8 @@ SESSION_TABLES = {
         ("TSUM", "tsum", 3, 4096, 0, False),
         ("TSEC", "tblk", 1, NXB_RT_REPS, 0, False),
     ),
-    "RS1": (    # NXBS - nxbSesRs1: sparse frames, each sum row before its timed row; no IDEN
-        ("S1RU", "spsum", 0, 1, 0, False),
-        ("S1RT", "sptim", 0, SPARSE_REPS["1"][0], 0, False),
-        ("S1QU", "spsum", 1, 1, 0, False),
-        ("S1QT", "sptim", 1, SPARSE_REPS["1"][1], 0, False),
-        ("S2RU", "spsum", 0, 1, 0, False),
-        ("S2RT", "sptim", 0, SPARSE_REPS["2"][0], 0, False),
-        ("S2QU", "spsum", 1, 1, 0, False),
-        ("S2QT", "sptim", 1, SPARSE_REPS["2"][1], 0, False),
-        ("S3RU", "spsum", 0, 1, 0, False),
-        ("S3RT", "sptim", 0, SPARSE_REPS["3"][0], 0, False),
-        ("S3QU", "spsum", 1, 1, 0, False),
-        ("S3QT", "sptim", 1, SPARSE_REPS["3"][1], 0, False),
-        ("S4RU", "spsum", 0, 1, 0, False),
-        ("S4RT", "sptim", 0, SPARSE_REPS["4"][0], 0, False),
-        ("S4QU", "spsum", 1, 1, 0, False),
-        ("S4QT", "sptim", 1, SPARSE_REPS["4"][1], 0, False),
-        ("SYRU", "spsum", 0, 1, 0, False),
-        ("SYRT", "sptim", 0, SPARSE_REPS["Y"][0], 0, False),
-        ("SYQU", "spsum", 1, 1, 0, False),
-        ("SYQT", "sptim", 1, SPARSE_REPS["Y"][1], 0, False),
-        ("SGRU", "spsum", 0, 1, 0, False),
-        ("SGRT", "sptim", 0, SPARSE_REPS["G"][0], 0, False),
-        ("SGQU", "spsum", 1, 1, 0, False),
-        ("SGQT", "sptim", 1, SPARSE_REPS["G"][1], 0, False),
-        ("ARMS", "sparm", 0, 0, 0, False),
-        ("S2RA", "sptim", 0, SPARSE_REPS["2"][0], 0, False),
-        ("S2QA", "sptim", 1, SPARSE_REPS["2"][1], 0, False),
-        ("SYRA", "sptim", 0, SPARSE_REPS["Y"][0], 0, False),
-        ("SYQA", "sptim", 1, SPARSE_REPS["Y"][1], 0, False),
-        ("DSRM", "spdis", 0, 0, 0, False),
-    ),
+    # NXBS - nxbSesRs1: RS1_SPA1 without its KR rows (slot order kept); no IDEN
+    "RS1": tuple(r for r in RS1_SPA1 if not (r[1] in ("spsum", "sptim") and r[2] == 0)),
 }
 # RD1 rows that run between MGO and MOFF (the DMA playing) and their idle twins (the same
 # rep with the DMA loaded and not enabled, or after the teardown).
@@ -1413,7 +1418,7 @@ SESSION_ARMED_PAIRS = {
     "RW1": (("RSWP", "ARSW"), ("RSEC", "ARSE"), ("RCOL", "ARCO"), ("RHST", "AHST"),
             ("RH39", "AH39"), ("SPN0", "ASPN"), ("SPN0", "OSPN")),
     "RT1": (("TSPN", "TCTC"),),
-    "RS1": (("S2RT", "S2RA"), ("S2QT", "S2QA"), ("SYRT", "SYRA"), ("SYQT", "SYQA")),
+    "RS1": (("S2QT", "S2QA"), ("SYQT", "SYQA")),
 }
 
 
