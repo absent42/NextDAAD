@@ -21,8 +21,10 @@ column-major surface (address x * 256 + y) from its first page, not reset
 between chunks. Reads never cross a page end or a pixel sector; the last pixel
 sector is zero-padded.
 
-Surfaces here are numpy uint8 (320, 256) indexed [x][y]. numpy only: nxv2enc
-imports this module."""
+Surfaces here are numpy uint8 (320, 256) indexed [x][y], the surface memory. A
+w x h picture sits at columns x0..x0+w-1, rows 0..h-1 of it, as in a raw
+session (the Y scroll and clip window centre it); sparse reads stay inside that
+area. numpy only: nxv2enc imports this module."""
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -67,9 +69,33 @@ class Plan:
         return self.list_sectors + self.pixel_sectors
 
 
-def full_origin(width, height):
-    """(x0, y0) of a full picture on the screen: centred, as the raw player shows it."""
-    return (SURFACE_W - int(width)) // 2, (SURFACE_H - int(height)) // 2
+def picture_x0(width):
+    """First memory column of a w-column picture, as the raw player derives it
+    (src/video.asm geometry): w is 4-320 and a multiple of 4, x0 = (320 - w) / 2."""
+    width = int(width)
+    if not (4 <= width <= SURFACE_W and width % 4 == 0):
+        raise ValueError(f"picture width must be 4-{SURFACE_W} and a multiple of 4, got {width}")
+    return (SURFACE_W - width) // 2
+
+
+def to_memory(picture, width, height, base=None):
+    """A w x h picture ([x][y], or bytes in surface order: columns of h) placed
+    in a 320 x 256 memory surface at columns x0.., rows 0..h-1, as the raw
+    player writes it; the rest is base's, or zero."""
+    x0 = picture_x0(width)
+    pic = np.frombuffer(bytes(picture), np.uint8) if isinstance(picture, (bytes, bytearray)) \
+        else np.asarray(picture, np.uint8)
+    out = (np.zeros((SURFACE_W, SURFACE_H), np.uint8) if base is None
+           else np.array(base, np.uint8, copy=True).reshape(SURFACE_W, SURFACE_H))
+    out[x0:x0 + width, 0:height] = pic.reshape(width, height)
+    return out
+
+
+def from_memory(surface, width, height):
+    """The w x h picture ([x][y]) cut from a 320 x 256 memory surface."""
+    x0 = picture_x0(width)
+    s = np.asarray(surface, np.uint8).reshape(SURFACE_W, SURFACE_H)
+    return s[x0:x0 + width, 0:height].copy()
 
 
 def _runs(pos, start, gap):
@@ -177,13 +203,16 @@ def picture_bytes(plan):
     return b"".join(encode_list(ch.ops) + ch.pixels for ch in plan.chunks)
 
 
-def walk_picture(surface, data):
+def walk_picture(surface, data, area=None):
     """apply_picture, also returning the bytes consumed: list sectors and the
     pixel sectors opened, up to the end op."""
     out = np.array(surface, np.uint8, copy=True)
     flat = out.reshape(-1)
     if flat.size != SURFACE:
         raise ValueError(f"surface must be {SURFACE_W} x {SURFACE_H}")
+    if area is not None:
+        aw, ah = int(area[0]), int(area[1])
+        ax0 = picture_x0(aw)
     data = bytes(data)
     pos = 0
 
@@ -211,6 +240,11 @@ def walk_picture(surface, data):
                     raise ValueError(f"read {dst}+{n} crosses a page end")
                 if sp + n > SECTOR:
                     raise ValueError("read runs past its pixel sector")
+                if area is not None:
+                    c0, c1 = dst // SURFACE_H, (dst + n - 1) // SURFACE_H
+                    if c0 < ax0 or c1 >= ax0 + aw or (
+                            ah < SURFACE_H and (c0 != c1 or dst % SURFACE_H + n > ah)):
+                        raise ValueError(f"read {dst}+{n} leaves the {aw}x{ah} picture area")
                 flat[dst:dst + n] = np.frombuffer(sec, np.uint8, n, sp)
                 dst += n
                 sp += n
@@ -230,7 +264,8 @@ def walk_picture(surface, data):
             raise ValueError("list sector has no chunk or end op")
 
 
-def apply_picture(surface, data):
+def apply_picture(surface, data, area=None):
     """Reference decoder from the picture's bytes alone; raises ValueError on a
-    list the player would refuse."""
-    return walk_picture(surface, data)[0]
+    list the player would refuse. area (w, h): also refuse a read outside the
+    picture area in memory, which the player does not check."""
+    return walk_picture(surface, data, area)[0]

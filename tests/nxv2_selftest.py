@@ -9398,62 +9398,88 @@ def _sparse_clip_bytes(sections, w=280, h=224, ch=2):
 @case(17, "sparse decode - two screens")
 def t17_sparse_decode_two_screens():
     import nxv2sparse as sps
-    w, h = 280, 224
-    x0, y0 = (320 - w) // 2, (256 - h) // 2
-    rng = np.random.default_rng(17)
+    # memory placement: columns x0 = (320 - w) / 2 on, rows 0..h-1; border zero
+    expect((sps.picture_x0(280), sps.picture_x0(320), sps.picture_x0(4)) == (20, 0, 158), "picture_x0")
+    for bad_w in (0, 282, 324):
+        _raises(ValueError, sps.picture_x0, bad_w)
+    pic = np.arange(280 * 224, dtype=np.uint32).astype(np.uint8).reshape(280, 224)
+    m = sps.to_memory(pic.tobytes(), 280, 224)
+    expect(np.array_equal(m[20:300, 0:224], pic) and not m[:20].any() and not m[300:].any()
+           and not m[:, 224:].any() and np.array_equal(sps.from_memory(m, 280, 224), pic), "to/from_memory")
+    for w, h in ((280, 224), (320, 136)):
+        _sparse_two_screens(sps, w, h)
+
+
+def _sparse_two_screens(sps, w, h):
+    tag = f"{w}x{h}"
+    rng = np.random.default_rng(17 + w + h)
     pal = bytes(rng.integers(0, 256, 512, dtype=np.uint8))
     p1 = rng.integers(0, 256, (w, h), dtype=np.uint8)            # [x][y], surface order
     p2 = rng.integers(0, 256, (w, h), dtype=np.uint8)
-
-    def placed(base, p):
-        s = base.copy()
-        s[x0:x0 + w, y0:y0 + h] = p
-        return s
+    q3, q5 = p1.copy(), p2.copy()
+    q3[0:40, 0:20] = 9
+    q3[100:140:3, 50:120] ^= 0x33
+    q5[w - 20:w, h - 16:h] = 7
+    q5[10:200:7, :] ^= 0x5C
     zero = np.zeros((320, 256), np.uint8)
-    s1 = placed(zero, p1)                     # screen B after section 1
-    s2 = placed(zero, p2)                     # screen A after section 2
-    t3 = s1.copy()                            # painted over B, border too
-    t3[0:40, 0:20] = 9
-    t3[100:140:3, 50:200] ^= 0x33
-    t5 = s2.copy()                            # painted over A
-    t5[300:320, 240:256] = 7
-    t5[10:200:7, :] ^= 0x5C
+    s1, s2 = sps.to_memory(p1, w, h), sps.to_memory(p2, w, h)   # screens B, A
+    t3, t5 = sps.to_memory(q3, w, h, base=s1), sps.to_memory(q5, w, h, base=s2)
     d3 = sps.picture_bytes(sps.plan_picture(s1, t3))
     d5 = sps.picture_bytes(sps.plan_picture(s2, t5))
-    expect(not np.array_equal(sps.apply_picture(s2, d3), t3), "fixture: section 3 must need screen B")
+    expect(not np.array_equal(sps.apply_picture(s2, d3), t3), f"{tag}: section 3 must need screen B")
     sections = [(sps.KIND_NONE, b"", None), (sps.KIND_FULL_PAL, p1.tobytes(), pal),
                 (sps.KIND_FULL, p2.tobytes(), None), (sps.KIND_SPARSE, d3, None),
                 (sps.KIND_NONE, b"", None), (sps.KIND_SPARSE, d5, None)]
     buf, padded = _sparse_clip_bytes(sections, w, h)
     hdr = enc.unpack_header(buf)
-    expect(dec.picture_shape(hdr) == (320, 256, True), f"picture_shape {dec.picture_shape(hdr)}")
-    want = [(zero, False), (s1, True), (s2, True), (t3, True), (t3, False), (t5, True)]
+    expect(dec.picture_shape(hdr) == (w, h, True), f"{tag}: picture_shape {dec.picture_shape(hdr)}")
+    want = [(np.zeros((w, h), np.uint8), False), (p1, True), (p2, True), (q3, True), (q3, False),
+            (q5, True)]
     got = list(dec._iter_sparse_frames(buf, hdr))
-    expect(len(got) == 6, f"{len(got)} sections walked")
+    expect(len(got) == 6, f"{tag}: {len(got)} sections walked")
     pdec = dec._decode_palette_block(pal)
-    for i, ((wscr, wsw), (p, surf, sw, start, used)) in enumerate(zip(want, got)):
-        expect(np.array_equal(surf.reshape(320, 256), wscr), f"section {i}: screen differs")
-        expect(sw == wsw, f"section {i}: switched {sw}")
-        expect(np.array_equal(p, pdec if i else np.zeros((256, 3), np.uint8)), f"section {i}: palette")
+    for i, ((wpic, wsw), (p, surf, sw, start, used)) in enumerate(zip(want, got)):
+        expect(surf.shape == (w * h,) and np.array_equal(surf.reshape(w, h), wpic),
+               f"{tag} section {i}: picture differs")
+        expect(sw == wsw, f"{tag} section {i}: switched {sw}")
+        expect(np.array_equal(p, pdec if i else np.zeros((256, 3), np.uint8)),
+               f"{tag} section {i}: palette")
         expect(buf[start - 1] == sections[i][0] and used == 512 * buf[start - 2],
-               f"section {i}: start {start} used {used}")
+               f"{tag} section {i}: start {start} used {used}")
+    # a sparse read outside the picture area: below row h, or left of column x0
+    x0 = sps.picture_x0(w)
+    outs = [(x0, h)] + ([(x0 - 1, 0)] if x0 else [])
+    for x, y in outs:
+        t = t3.copy()
+        t[x, y] ^= 0xFF
+        d = sps.picture_bytes(sps.plan_picture(s1, t))
+        sps.apply_picture(s1, d)                              # within the surface: fine
+        _raises(ValueError, sps.apply_picture, s1, d, area=(w, h))
+        b, _ = _sparse_clip_bytes(sections[:3] + [(sps.KIND_SPARSE, d, None)], w, h)
+        try:
+            list(dec._iter_sparse_frames(b, enc.unpack_header(b)))
+        except dec.Nxv2FormatError as exc:
+            expect("picture area" in str(exc), f"{tag} read at ({x}, {y}): {exc}")
+        else:
+            raise AssertionError(f"{tag}: read at ({x}, {y}) outside the picture accepted")
     with tempfile.TemporaryDirectory() as td:
         path = Path(td) / "s.vid"
         path.write_bytes(buf)
         frames = list(dec.decode(path))
-        expect(len(frames) == 5 and all(img.shape == (256, 320) for _p, img in frames),
-               f"decode: {len(frames)} frames")
-        expect(np.array_equal(frames[-1][1], t5.T), "decode: last frame")
-        expect(dec.validate(path) == [], f"validate {dec.validate(path)}")
+        expect(len(frames) == 5 and all(img.shape == (h, w) for _p, img in frames),
+               f"{tag} decode: {len(frames)} frames")
+        expect(np.array_equal(frames[-1][1], q5.T), f"{tag} decode: last frame")
+        expect(dec.validate(path) == [], f"{tag} validate {dec.validate(path)}")
         # refusals: decode raises, validate lists
+        S = enc.raw_layout(w, h, 320)["sectors"]
         sec0 = 512 + 2 * padded                               # section 1's picture
-        sec2 = sec0 + 124 * 512 + padded + 123 * 512 + padded  # section 3's picture
+        sec2 = sec0 + (S + 1) * 512 + padded + S * 512 + padded  # section 3's picture
         bad = []
         for name, off, val, word in (
                 ("kind 4", sec2 - 1, 4, "kind"),
                 ("kind 2 count 0", sec2 - 2, 0, "count"),
                 ("kind 2 count short", sec2 - 2, buf[sec2 - 2] - 1, "sector"),
-                ("full count wrong", sec0 - 2, 123, "count"),
+                ("full count wrong", sec0 - 2, S, "count"),
                 ("first picture kind 0", sec0 - 1, 0, "kind 1"),
                 ("opener kind 1", 512 + padded - 1, 1, "kind 3")):
             b = bytearray(buf)
@@ -9465,10 +9491,10 @@ def t17_sparse_decode_two_screens():
             try:
                 list(dec.decode(path))
             except dec.Nxv2FormatError as exc:
-                expect(word in str(exc), f"{name}: {exc}")
+                expect(word in str(exc), f"{tag} {name}: {exc}")
             else:
-                raise AssertionError(f"{name}: decoded")
-            expect(dec.validate(path), f"{name}: validate clean")
+                raise AssertionError(f"{tag} {name}: decoded")
+            expect(dec.validate(path), f"{tag} {name}: validate clean")
 
 
 def main():

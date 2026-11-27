@@ -23,8 +23,8 @@ Two entry points:
 Both read the raw layout (flags bit 4) as well as the delta layout: a raw
 clip decodes at its own width x height (picture_shape), sound sectors
 skipped, a palette sector applied from its tagged frame on. A sparse clip
-(flags $33, nxv2sparse) decodes at the whole 320 x 256 surface, one frame
-per section after the opening one.
+(flags $33, nxv2sparse) decodes as a raw clip of its shape, one frame per
+section after the opening one.
 
 Header/opcode constants are imported from nxv2enc (the single source of
 truth for both sides, per the format reference)."""
@@ -203,11 +203,8 @@ def _round_up_block(n):
 
 
 def picture_shape(hdr):
-    """(width, height, column_major) of a decoded frame: a raw clip's own
-    picture width, else the surface width. A sparse clip shows the whole
-    320 x 256 surface."""
-    if hdr["flags"] & FLAG_SPARSE and hdr["flags"] & FLAG_RAW:
-        return sps.SURFACE_W, sps.SURFACE_H, True
+    """(width, height, column_major) of a decoded frame: a raw or sparse
+    clip's own picture width, else the surface width."""
     width = hdr["raw_width"] if hdr["flags"] & FLAG_RAW else hdr["width"]
     return width, hdr["height"], hdr["column_major"]
 
@@ -250,10 +247,11 @@ def _raw_open_checks(buf, hdr, fail, flags, label):
 
 def _iter_sparse_frames(buf, hdr, issues=None):
     """Sparse clip sections (layout in nxv2sparse), one yield per section,
-    the opening one included: (palette, screen shown (81920, x * 256 + y),
-    switched, picture start, picture bytes). Two screens as the player keeps
-    them: a picture is applied to the hidden one, then they swap; kind 3
-    changes nothing. Full pictures sit centred; the border keeps what was there."""
+    the opening one included: (palette, picture area shown in surface order
+    as the raw walker yields it, switched, picture start, picture bytes).
+    Two 320 x 256 memory screens as the player keeps them: a picture is
+    applied to the hidden one, then they swap; kind 3 changes nothing. A
+    sparse read outside the picture area is refused."""
     def fail(msg):
         if issues is not None:
             issues.append(msg)
@@ -267,7 +265,6 @@ def _iter_sparse_frames(buf, hdr, issues=None):
     width, height = hdr["raw_width"], hdr["height"]
     if not (RAW_W_STEP <= width <= sps.SURFACE_W and width % RAW_W_STEP == 0):
         return                                  # reported by the open checks
-    x0, y0 = sps.full_origin(width, height)
     full_sectors = geo["sectors"]
     apad = audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
     shown = np.zeros((sps.SURFACE_W, sps.SURFACE_H), dtype=np.uint8)
@@ -306,7 +303,8 @@ def _iter_sparse_frames(buf, hdr, issues=None):
             return
         if kind == sps.KIND_SPARSE:
             try:
-                new, used = sps.walk_picture(hidden, buf[pos:pos + count * 512])
+                new, used = sps.walk_picture(hidden, buf[pos:pos + count * 512],
+                                             area=(width, height))
             except ValueError as exc:
                 fail(f"{where}: sparse picture of {count} sectors: {exc}")
                 return
@@ -320,13 +318,14 @@ def _iter_sparse_frames(buf, hdr, issues=None):
                 palette[:] = _decode_palette_block(buf[p:p + PAL_BLOCK_SIZE])
                 p += PAL_BLOCK_SIZE
             px = np.frombuffer(buf, dtype=np.uint8, count=geo["pixel_bytes"], offset=p)
-            hidden[x0:x0 + width, y0:y0 + height] = px.reshape(width, height)
+            hidden[:] = sps.to_memory(px, width, height, base=hidden)
         switched = kind != sps.KIND_NONE
         if switched:
             pictures += 1
             shown, hidden = hidden, shown
         pos += count * 512
-        yield palette.copy(), shown.reshape(-1).copy(), switched, start, count * 512
+        yield (palette.copy(), sps.from_memory(shown, width, height).reshape(-1), switched,
+               start, count * 512)
 
 
 def _iter_raw_frames(buf, hdr, issues=None):
