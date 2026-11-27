@@ -391,7 +391,8 @@ class RawMachine(Machine):
     def __init__(self, syms, pages=None):
         self.syms = syms
         self.phys = bytearray(PHYS_PAGES * SLOT)
-        for p in (4, 5, self.sym("VID_PAGE"), self.sym("VID_PAGE2")):
+        for p in (4, 5, self.sym("VID_PAGE"), self.sym("VID_PAGE2")) + (
+                (syms["VID_PAGE3"][1],) if "VID_PAGE3" in syms else ()):
             self.phys[p * SLOT:(p + 1) * SLOT] = (pages or read_page)(p)
         self.mem = bytearray(0x10000)
         self.mmu = [0, 1, 10, 11, 4, 5, 12, self.sym("VID_PAGE")]

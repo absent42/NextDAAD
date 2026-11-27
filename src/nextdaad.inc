@@ -1049,6 +1049,7 @@ NXV2_FLAG_OCOPY  equ 8      ; bit3 - RETIRED offset-copy capability
                             ; decoder that no longer implements the op.
                             ; Do NOT re-use bit3 for anything else.
 NXV2_FLAG_RAW    equ 16     ; bit4 - raw frame layout; needs bit1
+NXV2_FLAG_SPARSE equ 32     ; bit5 - sparse sections; only in flags $33 (bits 0, 1, 4, 5)
 
 ; Opcode values (v2 frozen set, x4-scaled). Reserved: $24/$30 (the
 ; retired T5a OCOPY8/OCOPY16 - decode withdrawn; a file declaring them
@@ -1383,6 +1384,7 @@ VR_SPA_QSLD     equ (VR_SCHED_LIMIT - 258) & $FF00
 VR_SPA_RBUF     equ VR_SPA_QSLD - 512
 VR_SPA          equ VR_SPA_RBUF - vidSpaLen
 VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
+VR_SPA_TAG      equ VR_SPA_QSLD + 258   ; vid_spa_tag (sparse sessions), after the jp (iy)
 
 ; Layer 2 mode select (NR $70), matching l2_mode_set's own literals
 ; (overlay2.asm).

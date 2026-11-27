@@ -8,7 +8,9 @@ sparse frame from tests\\sparse_proto.py. Checks the installer's entries (direct
 VID_PAGE2, and in DEBUG the bench's nxb_spa_install), the surface against apply_frame, the
 card position, confinement of writes and MMU2 pages under fuzzed lists, the sentinel, the raw
 stereo sound handler fired at every instruction boundary, the alternate set, IX and IY. The
-vidraw_contract Z80 model gains the IX/IY opcodes KQ uses.
+open of a sparse clip (flags $33): nxv2_open_body's parse and its raw staging from .nosched
+against a raw open of the same shape, the refusals, the pump's kinds and sector count, and a
+raw open after a sparse one. The vidraw_contract Z80 model gains the IX/IY opcodes KQ uses.
 
     .\\build.ps1   then   python .superpowers\\run_named.py sparse_contract "*"
 """
@@ -511,6 +513,354 @@ def case_alt():
             raise Fail(f"{name}: surface")
 
 
+# --------------------------------------------------------------------------- open and staging
+
+import nxv2enc                                                  # noqa: E402 (path: sparse_proto)
+
+HDR_PAGE = 104              # the header's page at MMU6 for the parse (ring page 0's stand-in)
+MMU2_ENTRY = 9              # vidSvMmu2: the page the open's entry captured at MMU2
+SHAPES = ((320, 256, 2), (320, 192, 1), (280, 224, 2))
+
+
+def header(flags=0x33, channels=2, w=320, h=256, fps=25, real=None):
+    """A 512-byte raw header on the 320 surface (pack_header), its flags byte then flags."""
+    areal = nxv2enc.audio_layout(fps, channels, raw=True)[2]
+    hdr = bytearray(nxv2enc.pack_header(
+        width=320, height=h, fps=fps, channels=channels, arate=nxv2enc.RATE_STEREO,
+        frame_count=10, audio_bytes_per_frame=areal, ring_start_margin_blocks=2,
+        per_frame_cap_blocks=-(-w * h // 512) + 1, flags=0x13, raw_width=w))
+    hdr[S("NXV2_OFF_FLAGS")] = flags
+    if real is not None:
+        hdr[S("NXV2_OFF_ABYTES"):S("NXV2_OFF_ABYTES") + 2] = vc.le(real)
+    return bytes(hdr)
+
+
+def ends(table):
+    """Traps {address: value} that end a run, the value appended to the returned list (a
+    callable value is given the cpu)."""
+    got = []
+
+    def end(v):
+        def t(cpu):
+            got.append(v(cpu) if callable(v) else v)
+            cpu.pc = RET
+        return t
+    return {S(k): end(v) for k, v in table.items()}, got
+
+
+def parse(mc, hdr):
+    """nxv2_open_body from .h_ok (shape and height staged, the header at MMU6) to .geodone
+    or .badu. -> True when the header is accepted."""
+    mapnr(mc, 7, S("VID_PAGE2"))
+    mapnr(mc, 6, HDR_PAGE)
+    mc.load_phys(HDR_PAGE * SLOT, hdr)
+    mc.poke("savedMMU6", 12)
+    mc.poke("vidP_Shape", hdr[S("NXV2_OFF_WIDTH")])
+    mc.poke("vidP_HeightB", hdr[S("NXV2_OFF_HEIGHT")])
+    traps, got = ends({"nxv2_open_body.badu": False, "nxv2_open_body.geodone": True})
+    mc.run("nxv2_open_body.h_ok", traps=traps)
+    return got[0]
+
+
+def stage(mc, hdr, w, h, tweak=None):
+    """An accepted header's open to its handoff: the parse; vid_raw_sched_build in page A as
+    .direct_setup runs it; tweak(mc); then .nosched (vid_stage_common, the direct extras,
+    vid_raw_stage) with data_save modelled, MMU2 = 10. -> None at .handoff, else B at .fail."""
+    if not parse(mc, hdr):
+        raise Fail(f"flags ${hdr[S('NXV2_OFF_FLAGS')]:02X} {w}x{h}: the header was refused")
+    if build_sched(mc, 1, w, h).fc:
+        raise Fail(f"{w}x{h}: vid_raw_sched_build set CF")
+    sec = -(-w * h // 512)
+    mc.poke("vidRawSecC", sec)
+    mc.poke("vidCapBlkC", sec + 1)
+    mc.poke("vidSizeLo", vc.le(0xD000))
+    mc.poke("vidSizeHi", vc.le(0x0007))
+    mc.poke("vidSvMmu2", MMU2_ENTRY)
+    mc.poke("vidDeliverDir", 1)                 # .direct_setup's first write
+    mapnr(mc, 6, 12)
+    mapnr(mc, 2, 10)
+    if tweak:
+        tweak(mc)
+    mc.sync()
+
+    def save(cpu):
+        mc.poke("savedMMU6", mc.mmu[6])
+    traps, got = ends({"nxv2_open_body.handoff": None, "nxv2_open_body.fail": lambda c: c.b})
+    traps[S("data_save")] = vc.ret_trap(save)
+    mc.nrlog = []
+    mc.run("nxv2_open_body.nosched", traps=traps)
+    return got[0]
+
+
+def page(mc, p):
+    return bytes(mc.phys[p * SLOT:(p + 1) * SLOT])
+
+
+def off(name):
+    return S(name) & 0x1FFF
+
+
+def spa_pump():
+    """The pump template with a sparse session's patches: the tag store a call to
+    vid_spa_tag, the kind bound 4."""
+    b = bytearray(vc.pump_template())
+    t, k = S("vrPumpT.tag") - S("VR_PUMP"), S("vrPumpT.kind") - S("VR_PUMP")
+    if b[t] != 0x32 or b[k:k + 2] != b"\xFE\x02":
+        raise Fail("the pump template's tag store or kind bound moved")
+    b[t:t + 3] = b"\xCD" + vc.le(S("vid_spa_tag"))
+    b[k + 1] = 4
+    return bytes(b)
+
+
+def diffs(a, b, skip=()):
+    """Offsets where pages a and b differ, outside the [lo, hi) ranges in skip."""
+    return [k for k in range(SLOT) if a[k] != b[k] and not any(lo <= k < hi for lo, hi in skip)]
+
+
+def case_open_accepted():
+    """A $33 header passes the parse with vidP_Sparse 1, vidP_Raw 1 and the direct hint. For
+    320x256 stereo, 320x192 mono and 280x224 stereo, the sparse open and the $13 open of the
+    same shape on fresh machines both reach the handoff; against the raw one the sparse one
+    differs on VID_PAGE only in vidSparse (1) and vid_decode_any.raw's operand (vid_spa_frame),
+    on VID_PAGE2 only in vidP_Sparse, in page A only in the sparse block (VID_PAGE3's template
+    at VR_SPA, vid_spa_tag at VR_SPA_TAG) and the pump's two patches, page B not at all; MMU2
+    is the entry's capture after the sparse open and untouched by the raw one."""
+    mc = machine()
+    if not parse(mc, header()) or (mc.peek("vidP_Sparse"), mc.peek("vidP_Raw"),
+                                   mc.peek("vidHdrDirectC")) != (1, 1, 2):
+        raise Fail(f"$33: vidP_Sparse {mc.peek('vidP_Sparse')}, vidP_Raw {mc.peek('vidP_Raw')}, "
+                   f"vidHdrDirectC {mc.peek('vidHdrDirectC')}")
+    p3 = read_page(S("VID_PAGE3"))
+    tmpl = p3[off("vidSpaT"):off("vidSpaT") + S("vidSpaLen")]
+    tag = p3[off("vidSpaTagT"):off("vidSpaTagT") + S("vidSpaTagLen")]
+    hot, p2 = S("VID_PAGE"), S("VID_PAGE2")
+    blk = (S("VR_SPA") - 0xC000, S("VR_SCHED_LIMIT") - 0xC000)
+    pump = S("VR_PUMP") - 0xC000
+    for w, h, ch in SHAPES:
+        what = f"{w}x{h} {'stereo' if ch == 2 else 'mono'}"
+        runs = {}
+        for flags in (0x33, 0x13):
+            m = machine()
+            v = stage(m, header(flags, ch, w, h), w, h)
+            if v is not None:
+                raise Fail(f"{what} flags ${flags:02X}: the open failed, B = {v}")
+            runs[flags] = (m, page(m, hot), page(m, p2), page(m, SCHED_PAGE),
+                           page(m, SCHED_PAGE + 1))
+        (ms, hs, s2, sa, sb), (mr, hr, r2, ra, rb) = runs[0x33], runs[0x13]
+        sp_ = off("vidSparse")
+        dec = off("vid_decode_any.raw") + 1
+        if not set(diffs(hs, hr)) <= {sp_, dec, dec + 1} or hs[sp_] != 1 or hr[sp_] != 0 \
+                or hs[dec:dec + 2] != vc.le(S("vid_spa_frame")) \
+                or hr[dec:dec + 2] != vc.le(S("vid_raw_frame")):
+            raise Fail(f"{what}: VID_PAGE differs at {[hex(k) for k in diffs(hs, hr)]}")
+        if diffs(s2, r2) != [off("vidP_Sparse")]:
+            raise Fail(f"{what}: VID_PAGE2 differs at {[hex(k) for k in diffs(s2, r2)]}")
+        pn = S("vrPumpLen")
+        if diffs(sa, ra, (blk, (pump, pump + pn))) or sb != rb \
+                or sa[pump:pump + pn] != spa_pump() or ra[pump:pump + pn] != vc.pump_template():
+            raise Fail(f"{what}: page A outside the block or the pump, or page B, differs")
+        a, t = S("VR_SPA") - 0xC000, S("VR_SPA_TAG") - 0xC000
+        if sa[a:a + len(tmpl)] != tmpl or sa[t:t + len(tag)] != tag:
+            raise Fail(f"{what}: the block or vid_spa_tag is not VID_PAGE3's template")
+        if (ms.mmu[2], ms.mmu[6], ms.mmu[7]) != (MMU2_ENTRY, hot, p2) \
+                or (mr.mmu[2], mr.mmu[6], mr.mmu[7]) != (10, hot, p2) \
+                or any(n == 0x52 for n, _ in mr.nrlog):
+            raise Fail(f"{what}: MMU2/6/7 sparse {ms.mmu[2]}/{ms.mmu[6]}/{ms.mmu[7]}, raw "
+                       f"{mr.mmu[2]}/{mr.mmu[6]}/{mr.mmu[7]}")
+
+
+def case_open_refused():
+    """Every flags byte through the parse, stereo and mono: accepted exactly $01, $03, $13 and
+    $33 stereo, $13 and $33 mono (named: $23, $31, $32 and the mono $03 and $23 reach .badu,
+    as an unknown flag does); vidP_Sparse is 1 only for $33. A sparse clip whose sound leaves
+    fewer than 3 pad bytes (real & 511 = 510, 511) fails at .fail with B = 1, nothing written to
+    page A, MMU6 back, MMU2 the entry's; 509 opens."""
+    for ch, want in ((2, {0x01, 0x03, 0x13, 0x33}), (1, {0x13, 0x33})):
+        mc = machine()
+        got = set()
+        for f in range(256):
+            if parse(mc, header(f, ch)):
+                got.add(f)
+                if mc.peek("vidP_Sparse") != (f == 0x33):
+                    raise Fail(f"flags ${f:02X}: vidP_Sparse {mc.peek('vidP_Sparse')}")
+        if got != want:
+            raise Fail(f"{ch} channels: accepted {sorted(hex(f) for f in got)}, expected "
+                       f"{sorted(hex(f) for f in want)}")
+    for real, refuse in ((1024 + 510, True), (1024 + 511, True), (1024 + 509, False)):
+        mc = machine()
+        holder = {}
+        v = stage(mc, header(real=real), 320, 256,
+                  tweak=lambda m: holder.setdefault("a", page(m, SCHED_PAGE)))
+        if refuse:
+            if v != 1 or page(mc, SCHED_PAGE) != holder["a"] \
+                    or (mc.mmu[2], mc.mmu[6]) != (MMU2_ENTRY, 12):
+                raise Fail(f"real {real}: B {v}, page A written {page(mc, SCHED_PAGE) != holder['a']}"
+                           f", MMU2 {mc.mmu[2]}, MMU6 {mc.mmu[6]}")
+        elif v is not None:
+            raise Fail(f"real {real}: the open failed, B = {v}")
+
+
+def case_open_noroom():
+    """No legal shape's classic schedule reaches the block (the worst ends 353 bytes short), so
+    vrgTail is set to VR_SPA - 6 after the build: the sparse open fails at .fail with B = 1,
+    page A unwritten, MMU6 back (data_restore), MMU2 the entry's; VR_SPA - 7 opens."""
+    for tail, refuse in ((S("VR_SPA") - 6, True), (S("VR_SPA") - 7, False)):
+        mc = machine()
+        holder = {}
+
+        def tweak(m):
+            m.map(7, S("VID_PAGE2"))
+            m.poke("vrgTail", vc.le(tail))
+            holder["a"] = page(m, SCHED_PAGE)
+        v = stage(mc, header(), 320, 256, tweak=tweak)
+        what = f"VR_TAILA ${tail:04X}"
+        if refuse:
+            if v != 1 or page(mc, SCHED_PAGE) != holder["a"] \
+                    or (mc.mmu[2], mc.mmu[6]) != (MMU2_ENTRY, 12):
+                raise Fail(f"{what}: B {v}, MMU2 {mc.mmu[2]}, MMU6 {mc.mmu[6]}")
+        elif v is not None:
+            raise Fail(f"{what}: the open failed, B = {v}")
+
+
+_STAGED = {}
+
+
+def staged(flags, ch):
+    """A machine after a 320x256 open (flags, ch channels), restored from a snapshot."""
+    key = (flags, ch)
+    if key not in _STAGED:
+        mc = machine()
+        if stage(mc, header(flags, ch), 320, 256) is not None:
+            raise Fail(f"flags ${flags:02X} {ch} channels: the open failed")
+        mc.sync()
+        _STAGED[key] = (mc, (bytes(mc.phys), list(mc.mmu), dict(mc.nr)))
+    mc, snap = _STAGED[key]
+    restore(mc, snap)
+    return mc
+
+
+def pump_ready(mc, real, nsec, section, wr):
+    """A staged machine at the pump's entry, as vidraw_contract.pump_mc stages one (MMU7 =
+    VID_PAGE, MMU6 = PUMP_PAGE, a CRC due, the ring $EE and empty, vidSpaSec $5A)."""
+    mapnr(mc, 6, vc.PUMP_PAGE)
+    mapnr(mc, 7, S("VID_PAGE"))
+    for name, v in (("vidStreaming", 0), ("vidRawTag", 0x77), ("vidDsCrcDue", 1),
+                    ("vidDsFrmBlk", 0), ("vidDsBound", 255), ("vidApadBlk", nsec),
+                    ("vidSpaSec", 0x5A)):
+        mc.poke(name, v)
+    for name, v in (("vidAudFeedRem", real), ("vidDsAudBlkRem", 0), ("vidAudWr", wr),
+                    ("vidStrmRunBlkH", 1000)):
+        mc.poke(name, vc.le(v))
+    mc.poke("vidStrmRemainBlk", (0x012345).to_bytes(3, "little"))
+    for n in ("vidRlDiv", "vidRlSpinDiv"):
+        if n in SYMS:
+            mc.poke(n, 250)
+    base = S("vidAudBuf")
+    mc.mem[base:base + 8192] = bytes([0xEE]) * 8192
+    set_alt_hl(mc.cpu, wr)
+    mc.cpu.iff = 1
+    mc.dma = vc.dma_playing(vc.Dma(), wr) if mc.peek("vidSndPath") == 2 else None
+    mc.set_card(Card(blocks(section), waits=1, crc_first=True))
+
+
+def sections(ch):
+    """(real, nsec, [(kind, count, sound area bytes)]) for ch channels at 25 fps, from
+    emit_sparse_section: kind 0 a 320x256 picture, 1 with its palette sector, 2 seven
+    sectors, 3 none; then a kind 4 (the kind byte overwritten)."""
+    _, _, real, padded = nxv2enc.audio_layout(25, ch, raw=True)
+    snd = vc.snd_section(real, padded // 512, 0)[:real]
+    pics = {0: (bytes(320 * 256), None), 1: (bytes(320 * 256), bytes(nxv2enc.PAL_BLOCK_SIZE)),
+            2: (bytes(range(256)) * 14, None), 3: (b"", None)}
+    out = []
+    for kind, (pic, pal) in pics.items():
+        sec = nxv2enc.emit_sparse_section(snd, padded, kind, picture=pic, pal=pal)
+        out.append((kind, sec[padded - 2], sec[:padded]))
+    bad = bytearray(out[2][2])
+    bad[-1] = 4
+    out.append((4, bad[-2], bytes(bad)))
+    return real, padded // 512, snd, out
+
+
+def pump_case(mc, real, nsec, area, cells):
+    """The pump over one sound area: (Stop or None, vidRawTag, vidSpaSec). Checks the ring
+    and the writes (cells: the VID_PAGE cells it may write) when it returns."""
+    wr = S("vidAudBuf") + 100
+    pump_ready(mc, real, nsec, area, wr)
+    mc.sync()
+    before = bytes(mc.phys)
+    try:
+        vc.pump_run(mc)
+    except Stop as e:
+        return e, mc.peek("vidRawTag"), mc.peek("vidSpaSec")
+    stray_writes(before, bytes(mc.phys), vc.pump_allow(mc, cells))
+    if mc.peek("vidAudFeedRem", 2) or mc.card.pos != len(mc.card.stream) \
+            or bytes(mc.mem[S("vidAudBuf"):S("vidAudBuf") + 8192]) != vc.ring_want(wr, area[:real]):
+        raise Fail(f"{real} bytes: the feed, the card or the ring is not as a raw section's")
+    return None, mc.peek("vidRawTag"), mc.peek("vidSpaSec")
+
+
+def case_pump():
+    """Sparse sessions (320x256, stereo and mono): kinds 0-3 each leave the kind in vidRawTag
+    and its sector count (160, 161, 7, 0) in vidSpaSec, the ring and the card as a raw section,
+    nothing else written; kind 4 stops at vid_dec_abort with VID_ERR_OP. A raw session: kinds 2
+    and 3 stop the same way, kinds 0 and 1 leave vidSpaSec $5A."""
+    spa_cells = vc.PUMP_CELLS + (("vidSpaSec", 1),)
+    for ch in (2, 1):
+        real, nsec, _snd, secs = sections(ch)
+        for flags in (0x33, 0x13):
+            for kind, count, area in secs:
+                what = f"{'sparse' if flags == 0x33 else 'raw'} {ch} channels kind {kind}"
+                stop, tag, cnt = pump_case(staged(flags, ch), real, nsec, area,
+                                           spa_cells if flags == 0x33 else vc.PUMP_CELLS)
+                bad = kind > 3 or (flags == 0x13 and kind > 1)
+                if bad:
+                    if stop is None or not vc.reached(stop, "vid_dec_abort") \
+                            or stop.a != S("VID_ERR_OP"):
+                        raise Fail(f"{what}: {stop or 'returned'}, expected VID_ERR_OP")
+                    continue
+                want = (kind, count if flags == 0x33 else 0x5A)
+                if stop is not None or (tag, cnt) != want:
+                    raise Fail(f"{what}: {stop}, (vidRawTag, vidSpaSec) = {(tag, cnt)}, "
+                               f"expected {want}")
+
+
+def case_raw_after_sparse():
+    """A sparse 320x256 open, then a raw 320x192 mono open on the same machine: VID_PAGE,
+    VID_PAGE2 and page B equal those after a raw 320x256 open then the same raw open on
+    another machine, page A too outside the sparse block
+    (the pump the raw template), vidSparse 0, vid_decode_any.raw's operand vid_raw_frame, no MMU2
+    write by the raw open; its pump then refuses kinds 2 and 3 and takes 1."""
+    mc, fresh = machine(), machine()
+    if stage(mc, header(), 320, 256) is not None or \
+            stage(fresh, header(0x13), 320, 256) is not None:
+        raise Fail("the first open failed")
+    for m in (mc, fresh):
+        if stage(m, header(0x13, 1, 320, 192), 320, 192) is not None:
+            raise Fail("the raw open failed")
+    hot, p2 = S("VID_PAGE"), S("VID_PAGE2")
+    blk = (S("VR_SPA") - 0xC000, S("VR_SCHED_LIMIT") - 0xC000)
+    for p, skip in ((hot, ()), (p2, ()), (SCHED_PAGE, (blk,)), (SCHED_PAGE + 1, ())):
+        d = diffs(page(mc, p), page(fresh, p), skip)
+        if d:
+            raise Fail(f"page {p} differs from a fresh raw open at {[hex(k) for k in d[:8]]}")
+    h = page(mc, hot)
+    dec = off("vid_decode_any.raw") + 1
+    if h[off("vidSparse")] or h[dec:dec + 2] != vc.le(S("vid_raw_frame")) \
+            or any(n == 0x52 for n, _ in mc.nrlog):
+        raise Fail("the raw open after a sparse one left vidSparse, the decode or MMU2 changed")
+    real, nsec, _snd, secs = sections(1)
+    mc.sync()
+    snap = (bytes(mc.phys), list(mc.mmu), dict(mc.nr))
+    for kind, _count, area in secs[1:4]:
+        restore(mc, snap)
+        stop, tag, cnt = pump_case(mc, real, nsec, area, vc.PUMP_CELLS)
+        if kind > 1:
+            if stop is None or stop.a != S("VID_ERR_OP"):
+                raise Fail(f"kind {kind}: {stop or 'returned'}, expected VID_ERR_OP")
+        elif stop is not None or (tag, cnt) != (1, 0x5A):
+            raise Fail(f"kind 1: {stop}, (vidRawTag, vidSpaSec) = {(tag, cnt)}")
+
+
 CASES = [
     (3, "installer entries", case_install),
     (3, "kq matches the reference", case_reference),
@@ -518,6 +868,11 @@ CASES = [
     (3, "kq stops at the sentinel", case_sentinel),
     (3, "sound interrupt mid-decode", case_irq),
     (3, "alternate set untouched", case_alt),
+    (3, "sparse open - accepted", case_open_accepted),
+    (3, "sparse open - refused", case_open_refused),
+    (3, "sparse open - no room refused", case_open_noroom),
+    (3, "sparse pump - kind and count", case_pump),
+    (3, "raw open - unchanged", case_raw_after_sparse),
 ]
 
 def main():

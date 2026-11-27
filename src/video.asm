@@ -11,8 +11,8 @@
 ;     nxv2_open_body, entry/l2setup/restore body, L2 snapshot + esxDOS
 ;     open clusters, cold SD streaming (pre-arm only - the armed session
 ;     runs on the hot clones), DEBUG failure/timeline.
-;   VID_PAGE3 (74, $E000-OVL_LIMIT) - COLD as VID_PAGE2: the sparse block template and
-;     its installer.
+;   VID_PAGE3 (74, $E000-OVL_LIMIT) - COLD as VID_PAGE2: the sparse block template, its
+;     installer and a sparse session's staging; DEBUG: the DS1 and RT1 bench tables.
 ;
 ; RULES:
 ;   1. MMU7 = VID_PAGE for the whole window the CTC ISR can fire (from
@@ -3485,7 +3485,7 @@ vidLoopMode:     db 0            ; 0 = play once, 1 = loop
 
 ; Header-derived parameter block - staged by vid_stage_common as ONE
 ; MMU6-translated LDIR from its cold twin on VID_PAGE2. ORDER AND SIZES
-; MUST MATCH vidP_HeightB..vidP_FileEnd exactly (VIDP_LEN asserted there).
+; MUST MATCH vidP_HeightB..vidP_Sparse exactly (VIDP_LEN asserted there).
 vidHeightB:      db 0            ; height byte (0 = 256)
 vidGapFlag:      db 0            ; 1 = mode-1 letterbox (column gaps).
                                  ; Both are STAGING cells only - the
@@ -3501,6 +3501,7 @@ vidFileEnd:      ds 3            ; file size in 512-byte BLOCKS (24-bit
                                  ; == last frame's rounded payload end;
                                  ; blocks, not bytes, for the 8GB reach
                                  ; - see CEILING LIFT above)
+vidSparse:       db 0            ; 1 = sparse session (flags $33), staged every open
 
 ; Resident ring (source): allocated pool banks, in load order. The
 ; seam walker derives page = bank*2 + parity, so only banks are
@@ -5036,10 +5037,17 @@ vidTokCalls: dw 0
 vidRaw:          db 0            ; 1 = raw frame layout session
 vidRawSec:       db 0            ; pixel sectors per frame
 vidRawCap:       db 0            ; header frame cap (pixel sectors + 1)
-vidRawTag:       db 0            ; frame tag: 1 = a palette sector follows
+vidSpaSec:       db 0            ; sparse: the section's picture sectors (vid_spa_tag)
+vidRawTag:       db 0            ; frame tag: 1 = a palette sector follows (sparse: kind 0-3)
 vidRawSchedPage: db 0            ; schedule bank page (ring bank 0 * 2)
 vidRawPage0:     db 0            ; vidP_RawX0 >> 5: surface page offset
 vidRawH0:        db 0            ; $40 + (vidP_RawX0 & 31): MMU2 dest high
+
+; Sparse frame (vid_decode_any.raw in a sparse session). Placeholder: no read, A = VOP_KFLIP
+; as vid_raw_frame returns; 3 bytes, room for a jp to the sparse frame routine.
+vid_spa_frame:
+    ld a, VOP_KFLIP
+    ret
 
 ; RAW DIRECT READER: the schedule (vid_raw_sched_build) runs at MMU6 with
 ; HL = destination, C = PORT_SPI_DAT, E = the back surface page at MMU2, B scrap
@@ -6027,9 +6035,9 @@ nxb_sess_setup:
     ld b, (hl)
     ex de, hl
     ld a, h
-    cp high OVL_ORG              ; a table on VID_PAGE2 (DS1, RT1): read through MMU2
+    cp high OVL_ORG              ; a table on VID_PAGE3 (DS1, RT1): read through MMU2
     jr c, .cpy
-    nextreg NR_MMU2, VID_PAGE2
+    nextreg NR_MMU2, VID_PAGE3
     ld de, $4000 - OVL_ORG
     add hl, de
 .cpy:
@@ -7377,13 +7385,13 @@ nxbRowNext:  dw 0               ; the walker's next row in nxbTabBuf
       ASSERT tabend - tab >= 1 && tabend - tab <= NXB_TAB_MAX
     ENDM
 nxbSessDir:
-    NXBSDIR %100, nxbSesDs1, nxbSesDs1End       ; mode 1: DS1 (table on VID_PAGE2)
+    NXBSDIR %100, nxbSesDs1, nxbSesDs1End       ; mode 1: DS1 (table on VID_PAGE3)
     NXBSDIR %011, nxbSesReal, nxbSesRealEnd     ; mode 2: REAL
     NXBSDIR %001, nxbSesSyn, nxbSesSynEnd       ; mode 3: SYN
     NXBSDIR %010, nxbSesSys, nxbSesSysEnd       ; mode 4: SYS
     NXBSDIR %100, nxbSesRw1, nxbSesRw1End       ; mode 5: RW1 (raw clips)
     NXBSDIR %100, nxbSesRd1, nxbSesRd1End       ; mode 6: RD1 (raw mono clips)
-    NXBSDIR %100, nxbSesRt1, nxbSesRt1End       ; mode 7: RT1 (raw clips, VID_PAGE2)
+    NXBSDIR %100, nxbSesRt1, nxbSesRt1End       ; mode 7: RT1 (raw clips, VID_PAGE3)
     NXBSDIR %100, nxbSesRs1, nxbSesRs1End       ; mode 8: RS1 (raw clips)
     ASSERT $ - nxbSessDir == NXB_SESS_LAST * 5
 
@@ -8408,8 +8416,17 @@ nxv2_open_body:
     ; flags first (the channel rule needs bit4): bit0 set, bit1 = the
     ; direct-serve hint, bit4 = raw (needs bit1); bits 2, 3 (retired
     ; OCOPY) and 5-7 are refused. B, C, DE, HL are dead here.
+    ; Flags $33 (bit5 sparse) opens as $13 from here, vidP_Sparse = 1.
     ld a, (DATA_WINDOW + NXV2_OFF_FLAGS)
     ld c, a
+    cp NXV2_FLAG_DELTA|NXV2_FLAG_DIRECT|NXV2_FLAG_RAW|NXV2_FLAG_SPARSE
+    ld a, 0
+    jr nz, .nsp
+    res 5, c
+    inc a
+.nsp:
+    ld (vidP_Sparse), a
+    ld a, c
     and %11101101
     cp NXV2_FLAG_DELTA
     jp nz, .badu
@@ -9072,6 +9089,7 @@ nxv2_open_body:
     ld a, (vidP_Raw)
     or a
     call nz, vid_raw_stage
+    jp c, .badu                  ; sparse: no room for the block, or too few pad bytes
  IFDEF DEBUG
     ld hl, 0                     ; vidRingMin seed (no ring)
  ENDIF
@@ -9823,7 +9841,9 @@ vrPumpT:
     call .via                    ; the pad, then the tag
     dec hl
     ld a, (hl)
+.tag:                            ; sparse: call vid_spa_tag (vid_spa_stage2)
     ld (vidRawTag), a
+.kind:                           ; sparse: cp 4
     cp 2                         ; above 1: not a tag
     jr nc, .badtag
     ld hl, 0
@@ -9883,7 +9903,8 @@ vrPumpLen equ $ - vrPumpT
     ASSERT NXV_AUD_RING == $2000 && vidAudBuf + NXV_AUD_RING == $8000
 
 ; Stage a raw session's hot cells through vid_stage_common's open
-; VID_PAGE window (rubric 3). Corrupts AF, C.
+; VID_PAGE window (rubric 3); a sparse session then vid_spa_stage2 (VID_PAGE3).
+; Out: CF = refused (sparse only). Corrupts AF, BC, DE, HL.
 vid_raw_stage:
     ld a, (vidRingBanksC)
     add a, a
@@ -9907,7 +9928,13 @@ vid_raw_stage:
     ld (vidRawTag + DATA_WINDOW - OVL_ORG), a
     ld a, (vrgVar)
     ld (vidRawVar + DATA_WINDOW - OVL_ORG), a
-    ret
+    ld a, (vidP_Sparse)
+    or a
+    ret z                        ; CF clear
+    ld hl, vid_spa_stage2
+    push hl
+    ld a, VID_PAGE3
+    jp ovl_map_page
 
 ; vid_raw_sched_build state
 vrgSec:    dw 0                  ; bytes left in the sector
@@ -10209,8 +10236,9 @@ vidP_ABytes:   dw 0
 vidP_ABytesPad: dw 0
 vidP_Frames:   dw 0
 vidP_FileEnd:  ds 3
+vidP_Sparse:   db 0              ; 1 = flags $33 (written at every parse)
 VIDP_LEN equ $ - vidP_HeightB
-    ASSERT VIDP_LEN == vidFileEnd + 3 - vidHeightB
+    ASSERT VIDP_LEN == vidSparse + 1 - vidHeightB && vidSparse == vidFileEnd + 3
 vidP_Shape:    db 0
 vidP_ClipY1:   db 0
 vidP_ClipY2:   db 0
@@ -12145,7 +12173,111 @@ vidNomAccL:       ds 3
     ASSERT vidLateArmL - vidTlFramesL == vidLateArm - vidTlFrames
     ASSERT vidUrunCntL - vidTlFramesL == vidUrunCnt - vidTlFrames
  ENDIF
+ ENDIF
 
+    DISPLAY "video2 ends at ", $, " headroom ", /D, OVL_LIMIT - $
+    ASSERT $ <= OVL_LIMIT
+
+; ---------------------------------------------------------------------
+; VID_PAGE3 - third video page, COLD like VID_PAGE2 (slot 7, pre-arm or post-disarm only):
+; the sparse block template, its installer and a sparse session's staging.
+; ---------------------------------------------------------------------
+    MMU 7, VID_PAGE3, OVL_ORG
+
+; Page A (ring bank 0's first page, vidRawSchedPage) to MMU2, then the sparse block and KQ's
+; slide into it. MMU7 = VID_PAGE3, called from outside slot 7. CF: the classic schedule
+; (VR_TAILA, at most 7 bytes) reaches VR_SPA, nothing written. Out: MMU2 = page A.
+; Corrupts AF, BC, DE, HL.
+vid_spa_install:
+    nextreg NR_MMU2, VID_PAGE2   ; its cells through MMU2: VID_PAGE is not mapped here
+    ld hl, (vrgTail - OVL_ORG + $4000)
+    ld a, (vidRingBanksC - OVL_ORG + $4000)
+    add a, a
+    nextreg NR_MMU2, a           ; page A address X is X - $8000 here
+    ld de, VR_SPA - 6
+    or a
+    sbc hl, de
+    ccf
+    ret c
+    ld hl, vidSpaT
+    ld de, VR_SPA - $8000
+    ld bc, vidSpaLen
+    ldir
+    ld hl, VR_SPA_QSLD - $8000
+    ld (hl), c                   ; BC = 0: two nops, also op 256 of a list (an end)
+    inc l
+    ld (hl), c
+    inc l
+.s:
+    ld (hl), $ED                 ; 127 x ini to the page end
+    inc l
+    ld (hl), $A2
+    inc l
+    jr nz, .s
+    inc h
+    ld (hl), $FD                 ; jp (iy)
+    inc l
+    ld (hl), $E9
+    ret
+
+; From VID_PAGE2 cold code: entered through ovl_map_page (VID_PAGE3) with the VID_PAGE2
+; return under it; vid_spa_install, then back on VID_PAGE2. Out: as vid_spa_install.
+vid_spa_install2:
+    call vid_spa_install
+    ld a, VID_PAGE2
+    jp ovl_map_page              ; F kept: nextreg
+
+; Sparse staging, from vid_raw_stage (VID_PAGE2, the open's bracket: MMU6 = VID_PAGE) through
+; ovl_map_page: the block and vid_spa_tag into page A, the pump's tag patches, the frame
+; routine. CF: refused, page A unwritten. MMU2 = the entry's capture. Back on VID_PAGE2.
+vid_spa_stage2:
+    ld hl, (vidABytes + DATA_WINDOW - OVL_ORG)
+    inc hl
+    inc hl
+    ld a, l
+    and $FE
+    jr nz, .pad
+    bit 0, h                     ; real & 511 = 510 or 511: fewer than 3 pad bytes
+    scf
+    jr z, .out
+.pad:
+    call vid_spa_install         ; MMU2 = page A
+    jr c, .out
+    ld hl, vidSpaTagT
+    ld de, VR_SPA_TAG - $8000
+    ld bc, vidSpaTagLen
+    ldir
+    ld a, $CD                    ; call
+    ld (vrPumpT.tag - $8000), a
+    ld hl, vid_spa_tag
+    ld (vrPumpT.tag + 1 - $8000), hl
+    ld a, 4                      ; kinds 0-3
+    ld (vrPumpT.kind + 1 - $8000), a
+    ld hl, vid_spa_frame
+    ld (vid_decode_any.raw + 1 + DATA_WINDOW - OVL_ORG), hl
+.out:                            ; F kept from here
+    nextreg NR_MMU2, VID_PAGE2
+    ld a, (vidSvMmu2 - OVL_ORG + $4000)
+    nextreg NR_MMU2, a
+    ld a, VID_PAGE2
+    jp ovl_map_page
+
+; The pump's tag store in a sparse session (VR_PUMP's ld (vidRawTag), a made a call): HL at
+; the kind in VR_SCRATCH, A = the kind; the byte before it is the sector count. A kept.
+vidSpaTagT:
+    DISP VR_SPA_TAG
+vid_spa_tag:
+    dec hl
+    ld l, (hl)
+    ld h, a
+    ld (vidSpaSec), hl           ; and vidRawTag
+    ret
+    ENT
+vidSpaTagLen equ $ - vidSpaTagT
+    ASSERT vidRawTag == vidSpaSec + 1 && VR_SPA_TAG + vidSpaTagLen <= VR_SCHED_LIMIT
+    ASSERT vrPumpT.kind == vrPumpT.tag + 3
+
+ IFDEF DEBUG
 ; Session tables kept here for NXB_PAGE room: nxb_sess_setup reads them through MMU2.
 ; DS1: direct-serve. DSKP reads frame 0 (and its PAL section) untimed; DSWP
 ; and ADSW sweep frames 1-16 and 17-32 (thr pins RUN 71; direct COPY has no
@@ -12192,58 +12324,6 @@ nxbSesRt1:
 nxbSesRt1End:
     ASSERT nxbSesRt1End - nxbSesRt1 == NXB_STAB_B + 1
  ENDIF
-
-    DISPLAY "video2 ends at ", $, " headroom ", /D, OVL_LIMIT - $
-    ASSERT $ <= OVL_LIMIT
-
-; ---------------------------------------------------------------------
-; VID_PAGE3 - third video page, COLD like VID_PAGE2 (slot 7, pre-arm or post-disarm only):
-; the sparse block template and its installer.
-; ---------------------------------------------------------------------
-    MMU 7, VID_PAGE3, OVL_ORG
-
-; Page A (ring bank 0's first page, vidRawSchedPage) to MMU2, then the sparse block and KQ's
-; slide into it. MMU7 = VID_PAGE3, called from outside slot 7. CF: the classic schedule
-; (VR_TAILA, at most 7 bytes) reaches VR_SPA, nothing written. Out: MMU2 = page A.
-; Corrupts AF, BC, DE, HL.
-vid_spa_install:
-    nextreg NR_MMU2, VID_PAGE2   ; its cells through MMU2: VID_PAGE is not mapped here
-    ld hl, (vrgTail - OVL_ORG + $4000)
-    ld a, (vidRingBanksC - OVL_ORG + $4000)
-    add a, a
-    nextreg NR_MMU2, a           ; page A address X is X - $8000 here
-    ld de, VR_SPA - 6
-    or a
-    sbc hl, de
-    ccf
-    ret c
-    ld hl, vidSpaT
-    ld de, VR_SPA - $8000
-    ld bc, vidSpaLen
-    ldir
-    ld hl, VR_SPA_QSLD - $8000
-    ld (hl), c                   ; BC = 0: two nops, also op 256 of a list (an end)
-    inc l
-    ld (hl), c
-    inc l
-.s:
-    ld (hl), $ED                 ; 127 x ini to the page end
-    inc l
-    ld (hl), $A2
-    inc l
-    jr nz, .s
-    inc h
-    ld (hl), $FD                 ; jp (iy)
-    inc l
-    ld (hl), $E9
-    ret
-
-; From VID_PAGE2 cold code: entered through ovl_map_page (VID_PAGE3) with the VID_PAGE2
-; return under it; vid_spa_install, then back on VID_PAGE2. Out: as vid_spa_install.
-vid_spa_install2:
-    call vid_spa_install
-    ld a, VID_PAGE2
-    jp ovl_map_page              ; F kept: nextreg
 
 ; ---------------------------------------------------------------------
 ; SPARSE FRAME DECODER - the block in schedule page A (VR_SPA..VR_SCHED_LIMIT). A frame is
