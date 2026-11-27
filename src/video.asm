@@ -8157,13 +8157,15 @@ msgVidFrag:     db "VID FRAG?", 0
 
 ; ---------------------------------------------------------------------
 ; SPARSE FRAME DECODERS - the bench block in schedule page A (VR_SPA..VR_SCHED_LIMIT).
-; A frame is chunks: a list sector of 3-byte ops (n, offset lo, hi; n = 0: control,
-; code 0 end, 1 page, 2 pixel sector, 3 chunk), then the pixel sectors its reads take.
+; A frame is chunks: a list sector of ops, then the pixel sectors its reads take. K0, K1:
+; 3-byte ops (n, offset lo, hi; n = 0: control, code 0 end, 1 page, 2 pixel sector, 3 chunk).
+; KR: 2-byte ops (skip, n; n = 0: control, code 0/3 end, 1 pixel sector, 2 chunk, c > 3 skip
+; (c - 3) * 256).
 ; ---------------------------------------------------------------------
 
-; Page A (vidRawSchedPage) to MMU2, then K2's slide, the decoders and the guard op into it.
+; Page A (vidRawSchedPage) to MMU2, then the decoders and the rel sentinel op into it.
 ; CF: the classic schedule (VR_TAILA, at most 7 bytes) reaches VR_SPA, nothing written.
-; Out: MMU2 = page A. Corrupts AF, BC, DE, HL.
+; Out: MMU2 = page A, left for the caller to remap. Corrupts AF, BC, DE, HL.
 nxb_spa_install:
     nextreg NR_MMU2, VID_PAGE2
     ld hl, (vrgTail - OVL_ORG + $4000)
@@ -8174,29 +8176,20 @@ nxb_spa_install:
     sbc hl, de
     ccf
     ret c
-    ld hl, VR_SPA - $8000
-    ld b, 255
-.s:
-    ld (hl), $ED                 ; ini
-    inc hl
-    ld (hl), $A2
-    inc hl
-    djnz .s
-    ex de, hl                    ; the code follows: the slide's pop hl / ret first
     ld hl, nxbSpaT
+    ld de, VR_SPA - $8000
     ld bc, nxbSpaLen
     ldir
-    ld hl, $FF00                 ; guard op: n 0, code $FF
-    ld (VR_SPA_THR_TOP - $8000), hl
+    ld h, b                      ; BC = 0: op 256 of a rel list is an end
+    ld l, c
+    ld (VR_SPA_RBUF + 512 - $8000), hl
     ret
 
 ; Decoder entry: the next sector is the frame's first list sector (vr_sector_n opens it);
 ; MMU6 = page A; E = the first surface page, at MMU2; C = PORT_SPI_DAT. Out: the frame
 ; applied, the last pixel sector drained to VR_SCRATCH. Corrupts AF, BC, DE, HL, never AF'-HL'.
 nxbSpaT:
-    DISP VR_SPA_SLD_END
-    pop hl                       ; K2's slide ends here
-    ret
+    DISP VR_SPA
 
 ; K0: the list read straight with no checks. An unchecked floor, DEBUG bench only.
 vid_spa_k0:
@@ -8277,228 +8270,138 @@ vid_spa_k1:
     call VR_SLIDE_END - 512
     jp .lp
 .edge:
-    call spa_edge
-    jp c, spa_stop
+    jr nz, spa_stop              ; hi above $1F
+    ld h, $5F
+    push de
+    dec de
+    dec de
+    dec de
+    ld a, (de)                   ; n
+    pop de
+    call spa_fit
+    jr c, spa_stop
     cp 129
     jr c, .c
     jr .cb
 
-; K2: a checked pre-pass turns the list into a thread run by ret, 4 bytes an op, pushed
-; from the last op down: a read is its HL then its entry in the private slide (which
-; ends pop hl / ret); a control op or a bad read is the op's address then a routine.
-vid_spa_k2:
+; KR: the relative list ("rel"): 2-byte ops (skip, n) into VR_SPA_RBUF. HL is one linear
+; position from $4000 of the first page; a read adds skip to it, then reads n there. H past
+; $5F is folded into the next page only before a read (spa_nrm), with K1's checks.
+vid_spa_kr:
     call spa_enter
-    ld (spaSp), sp
-.chunk:
-    call spa_ldl
-    ld sp, VR_SPA_THR_TOP
-    ld b, high (VR_SPA_SLD_END - 256)
-    ld hl, VR_SPA_BUF + 169 * 3 + 1
-.z:                              ; skip the end ops at the top (n and code 0)
-    ld a, (hl)
-    dec l
-    or (hl)
-    jr nz, .zf
-    dec hl
-    dec hl
-    jr .z
-.zf:
-    inc hl
-    inc hl
-    jr .bad                      ; the end op above this one
-.pp:                             ; HL = hi of the op
-    ld a, (hl)
-    dec hl                       ; the guard op crosses a page here
-    cp $1F
-    jr nc, .edge
-    or $40
-    ld d, a
-    ld e, (hl)
-    dec l
-    ld a, (hl)
-    dec hl
-.pn:
-    add a, a
+    ld hl, VID_DST_WIN
+    call spa_ldr
+    jr .lp
+.cy:
+    inc h
+    jr .n
+.ctl:
+    call spa_ctlr
+.lp:
+    ld a, (de)
+    inc e                        ; ops do not cross a page
+    add a, l
+    ld l, a
+    jr c, .cy
+.n:
+    ld a, (de)
+    inc de
+    add a, a                     ; CF: n > 127; Z: n = 0 or 128
     jr c, .big
     jr z, .ctl
+.sm:
     neg
-    ld c, a
-.pu:
-    push bc                      ; the slide entry
-.pd:
-    push de                      ; its HL
-    jp .pp
+    ld (.c + 1), a
+    ld a, h
+    cp $5F                       ; H < $5F: the read stays inside the page
+    jr nc, .edge
+.c:
+    call VR_SLIDE_END - 256
+    jp .lp
 .big:
+    jr z, .sm                    ; n = 128
     neg
-    ld c, a
-    jr z, .pu                    ; n = 128
-    dec b
-    push bc
-    inc b
-    jr .pd
+    ld (.cb + 1), a
+    ld a, h
+    cp $5F
+    jr nc, .edge
+.cb:
+    call VR_SLIDE_END - 512
+    jp .lp
 .edge:
-    ld d, a
-    ld e, (hl)
-    dec l
-    ld a, (hl)
-    dec hl
-    or a
-    jr z, .ctl
-    ld c, a
-    ld a, d
-    cp $1F
-    jr nz, .bad
-    ld a, c
-    dec a
-    add a, e
-    jr c, .bad                   ; lo + n > 256
-    ld d, $5F
-    ld a, c
-    jr .pn
-.ctl:                            ; E = code, HL = the op - 1
-    ld a, e
-    inc a
-    jr nz, .cop
-    ld a, l
-    cp low (VR_SPA_BUF - 4)
-    jr z, .fin                   ; the guard op below op 0
-.cop:
-    ld de, k2_ctl
-.cpos:
-    push de
-    inc hl
-    push hl                      ; the op
-    dec hl
-    jp .pp
-.bad:
-    ld de, k2_end
-    jr .cpos
-.fin:
-    ld c, PORT_SPI_DAT
-    call vr_sector_n             ; the chunk's first pixel sector
-    pop hl
-    ret                          ; into the thread
-; Thread routines, HL = the op.
-k2_ctl:
-    inc hl
-    ld a, (hl)
-    dec hl
-    dec a
-    jr z, .pg
-    dec a
-    jr z, .sec
-    dec a
-    jr nz, k2_end                ; end or unknown
-    ld sp, (spaSp)
-    jp vid_spa_k2.chunk
-.pg:
-    call spa_pgc
-    jr z, k2_end
-.nx:
-    pop hl
-    ret
-.sec:
-    call vr_sector_n
-    jr .nx
-k2_end:
-    ld sp, (spaSp)
-    ex de, hl
-    jr spa_drain
+    call spa_nrm
+    jr z, spa_stopr              ; past the picture's last page
+    dec de
+    ld a, (de)                   ; n
+    inc de
+    call spa_fit
+    jr c, spa_stopr
+    cp 129
+    jr c, .c
+    jr .cb
 
-; DE past the stop op (spa_stop) or at it (spa_drain): 512 less the reads since the last
-; pixel sector open (the list start or a sector op) drained to VR_SCRATCH, through the slide.
+; DE past the stop op: 512 less the reads since the last pixel sector open (the list start
+; or a sector op) drained to VR_SCRATCH, through the slide.
 spa_stop:
     dec de
     dec de
     dec de
-spa_drain:
     ld hl, 0
-    jr .b
-.r:
-    add hl, a
 .b:
     ld a, e
     cp low VR_SPA_BUF            ; ops sit at VR_SPA_BUF + 3i: low bytes differ
-    jr z, .d
+    jr z, spa_tail
     dec de
     dec de
     dec de
     ld a, (de)
+    add hl, a
     or a
-    jr nz, .r
+    jr nz, .b
     inc de
     ld a, (de)
     dec de
     cp 2
     jr nz, .b
-.d:
-    ex de, hl
-    ld hl, 512
-    or a
-    sbc hl, de
+spa_tail:                        ; HL = bytes read in the open pixel sector
+    ld de, -513
+    add hl, de
     ret c                        ; more than 512 read: nothing left
-    ex de, hl
-    ld hl, VR_SLIDE_END
-    sbc hl, de
-    sbc hl, de
+    add hl, hl
+    ld de, VR_SLIDE + 1026
+    add hl, de                   ; VR_SLIDE_END - 2 x (512 - read)
     push hl
     ld hl, VR_SCRATCH
     ret                          ; into the slide, its ret ours
 
-; E = the first page: the current page, the limit first + 9 (K0: A, never met).
-spa_enter:
-    ld a, e
-    add a, 9
-spa_enter0:
-    ld (spa_pgc.lim + 1), a
-    ld a, e
-    ld (spaPg), a
-    ret
-
-; The list sector to VR_SPA_BUF, its first pixel sector opened. Out: DE = VR_SPA_BUF.
-spa_ldo:
-    call spa_ldl
-    call vr_sector_n
-    ld de, VR_SPA_BUF
-    ret
-; The list sector alone; op 170 reads as an end whatever the last two bytes hold.
-spa_ldl:
-    ld hl, VR_SPA_BUF
-    call vr_sector_n
-    call VR_SLIDE
-    xor a
-    dec hl
-    ld (hl), a
-    dec hl
-    ld (hl), a
-    ret
-
-; Past n at DE: L = lo, A = hi, DE at the next op.
-spa_op:
-    inc e
-    ld a, (de)
-    ld l, a
-    inc e
-    ld a, (de)
-    inc de
-    ret
-
-; After cp $1F with hi >= $1F, L = lo, DE past the op. CF: offset + n passes $2000; else
-; H = $5F, A = n.
-spa_edge:
-    scf
-    ret nz
-    push de
+; DE past the stop op (KR): as spa_stop over 2-byte ops; the guard op below VR_SPA_RBUF is
+; a pixel sector op.
+spa_stopr:
     dec de
     dec de
+    ld hl, 0
+.b:
     dec de
+    ld a, (de)                   ; n
+    dec de
+    add hl, a
+    or a
+    jr nz, .b
     ld a, (de)
-    pop de
-    ld h, a
+    dec a
+    jr nz, .b
+    jr spa_tail
+
+; HL = a read's start, A = n. CF: the read passes $5FFF. Keeps A. Corrupts B.
+spa_fit:
+    ld b, a
     dec a
     add a, l
     ld a, h
-    ld h, $5F
+    adc a, 0
+    cp $60
+    ccf
+    ld a, b
     ret
 
 ; Control op at DE (K0, K1): DE to the next op; page, pixel sector and chunk done here. An end,
@@ -8538,12 +8441,108 @@ spa_pgc:
     nextreg NR_MMU2, a
     ret
 
-spaSp:  dw 0
+; H folded into $40-$5F, a page stepped for each $20. Z: past the picture's last page.
+spa_nrm:
+    ld a, h
+    cp $60
+    ret c                        ; NZ
+    sub $20
+    ld h, a
+    call spa_pgc
+    jr nz, spa_nrm
+    ret
+
+; Rel control op, DE past it, its code already added to HL: undone, then end (0, 3), pixel
+; sector (1), chunk (2) or HL + (code - 3) * 256. An end or a refused page leaves via spa_stopr.
+spa_ctlr:
+    dec de
+    dec de
+    ld a, (de)
+    inc de
+    inc de
+    ld b, a
+    ld a, l
+    sub b
+    ld l, a
+    jr nc, .u
+    dec h
+.u:
+    ld a, b
+    or a
+    jr z, .x
+    dec a
+    jr z, spa_ctl.sec
+    dec a
+    jr z, spa_ldr                ; chunk
+    dec a
+    jr z, .x
+.k:
+    cp 32
+    jr c, .kr
+    sub 32
+    ld b, a
+    call spa_pgc
+    jr z, .x
+    ld a, b
+    jr .k
+.kr:
+    add a, h
+    ld h, a
+    ret
+.x:
+    pop af
+    jp spa_stopr
+
+; E = the first page: the current page, the limit first + 9 (K0: A, never met).
+spa_enter:
+    ld a, e
+    add a, 9
+spa_enter0:
+    ld (spa_pgc.lim + 1), a
+    ld a, e
+    ld (spaPg), a
+    ret
+
+; The abs list sector to VR_SPA_BUF, op 170 made an end, the first pixel sector opened.
+; Out: DE = VR_SPA_BUF.
+spa_ldo:
+    ld hl, VR_SPA_BUF
+    call spa_ld
+    xor a
+    ld (VR_SPA_BUF + 510), a
+    ld (VR_SPA_BUF + 511), a
+    ld de, VR_SPA_BUF
+    ret
+; The rel list sector to VR_SPA_RBUF (op 256 after it is an end), the first pixel sector
+; opened. Keeps HL. Out: DE = VR_SPA_RBUF.
+spa_ldr:
+    push hl
+    ld hl, VR_SPA_RBUF
+    call spa_ld
+    pop hl
+    ld de, VR_SPA_RBUF
+    ret
+spa_ld:
+    call vr_sector_n
+    call VR_SLIDE
+    jp vr_sector_n
+
+; Past n at DE: L = lo, A = hi, DE at the next op.
+spa_op:
+    inc e
+    ld a, (de)
+    ld l, a
+    inc e
+    ld a, (de)
+    inc de
+    ret
+
 spaPg:  db 0
+    db 1, 0                      ; guard op below VR_SPA_RBUF: a pixel sector op
     ENT
 nxbSpaLen equ $ - nxbSpaT
-    ASSERT VR_SPA_SLD_END + nxbSpaLen + VR_SPA_ROOM <= VR_SPA_THR_TOP - VR_SPA_THR_LEN
-    ASSERT low VR_SPA_SLD_END == 0 && low VR_SLIDE_END == 0 && low VR_SPA_BUF == 1
+    ASSERT VR_SPA + nxbSpaLen == VR_SPA_RBUF && VR_SPA_RBUF + 514 <= VR_SPA_BUF
+    ASSERT low VR_SPA_RBUF == 0 && low VR_SLIDE_END == 0 && low VR_SPA_BUF == 1
     ASSERT VR_SPA_LEN <= 3072 && VR_SPA_BUF + 515 <= VR_SCHED_LIMIT && PORT_SPI_DAT == $EB
 
     DISPLAY "nxb page ends at ", $, " headroom ", /D, DATA_WINDOW + $2000 - $

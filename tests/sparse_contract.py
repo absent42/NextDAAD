@@ -3,8 +3,8 @@
 
 Runs the EMITTED bytes of build\\nextdaad.nex on the tests\\vidraw_contract.py machine: the raw
 schedule page A built for a 320x256 clip (vid_raw_sched_build), the bench block copied into it
-by nxb_spa_install, then vid_spa_k0 / vid_spa_k1 / vid_spa_k2 against port $EB serving a sparse
-frame from tests\\sparse_proto.py. Checks the surface against apply_frame, the card position,
+by nxb_spa_install, then vid_spa_k0 / vid_spa_k1 (abs lists) and vid_spa_kr (rel lists) against
+port $EB serving a sparse frame from tests\\sparse_proto.py. Checks the surface against apply_frame, the card position,
 confinement of writes and MMU2 pages under fuzzed lists, the sentinel, the raw stereo sound
 handler fired at every instruction boundary, and the alternate register set.
 
@@ -24,8 +24,9 @@ from vidraw_contract import (SYMS, S, SLOT, SCHED_PAGE, BACK_BANK, STACK, RET, P
                              nxb_machine, stray_writes, set_alt_hl, alt_hl)
 
 FIRST = BACK_BANK * 2               # the surface's first page: pages FIRST..FIRST+9
-DECODERS = ("vid_spa_k0", "vid_spa_k1", "vid_spa_k2")
-CHECKED = ("vid_spa_k1", "vid_spa_k2")
+DECODERS = ("vid_spa_k0", "vid_spa_k1", "vid_spa_kr")
+CHECKED = ("vid_spa_k1", "vid_spa_kr")
+FORM = {"vid_spa_k0": "abs", "vid_spa_k1": "abs", "vid_spa_kr": "rel"}
 ALT = {"b": 0x11, "c": 0x22, "d": 0x33, "e": 0x44, "h": 0x55, "l": 0x66, "a": 0x77}
 ALT_F = (1, 0, 1)
 
@@ -45,7 +46,8 @@ def base():
     if "dbgNoBank" not in SYMS:
         raise Skip("Release image: the sparse bench is DEBUG-only")
     if "snap" not in _BASE:
-        for n in DECODERS + ("nxb_spa_install", "VR_SPA", "VR_SPA_LEN", "VR_SPA_BUF"):
+        for n in DECODERS + ("nxb_spa_install", "VR_SPA", "VR_SPA_LEN", "VR_SPA_BUF",
+                             "VR_SPA_RBUF"):
             S(n)
         mc = nxb_machine()
         if build_sched(mc, 1, 320, 256).fc:
@@ -176,15 +178,17 @@ def decode_frame(name, prev, fb, what):
 # --------------------------------------------------------------------------- cases
 
 def case_reference():
-    """Both synthetic frames through each decoder: the surface apply_frame gives, the card at
-    the frame's end. The installer refuses a classic schedule reaching VR_SPA."""
+    """Both synthetic frames through each decoder in its list form: the surface apply_frame
+    gives, the card at the frame's end. The installer refuses a classic schedule reaching
+    VR_SPA."""
     for kind in ("tiny", "big"):
         prev, tgt = sp.synthetic(kind)
-        fb = sp.frame_bytes(sp.plan_frame(prev, tgt))
-        want = sp.apply_frame(prev, fb)
-        if not np.array_equal(want, tgt):
-            raise Fail(f"{kind}: the reference does not round trip")
         for name in DECODERS:
+            form = FORM[name]
+            fb = sp.frame_bytes(sp.plan_frame(prev, tgt, form=form))
+            want = sp.apply_frame(prev, fb, form=form)
+            if not np.array_equal(want, tgt):
+                raise Fail(f"{kind} {form}: the reference does not round trip")
             _, got = decode_frame(name, prev, fb, f"{name} {kind}")
             if not np.array_equal(got, want):
                 bad = np.argwhere(got != want)[0]
@@ -229,6 +233,7 @@ class FuzzCard:
 
 
 def fuzz_list(rng, i):
+    """An abs list sector: no terminator, 12 page ops, reads at offset 8191 n 255, junk."""
     ops = []
     shape = i % 4
     count = 170 if shape == 0 else rng.randint(1, 170)
@@ -269,19 +274,57 @@ def fuzz_list(rng, i):
     return bytes(lst)
 
 
+def skip_to(pos):
+    """skip256 control ops (code k + 3) that advance a position by pos rounded down to 256."""
+    ops, k = [], pos // 256
+    while k:
+        step = min(252, k)
+        ops.append((step + 3, 0))
+        k -= step
+    return ops
+
+
+def fuzz_rel(rng, i):
+    """A rel list sector: 256 ops and no terminator, skips that carry out of L at H = $5F,
+    reads at L = $FF n 255 on the last page, skip256 runs past the last page, junk."""
+    shape = i % 5
+    ops = []
+    if shape == 1:                              # near a page end: skips carry at H = $5F
+        ops += skip_to(rng.randrange(8) * 8192 + 7936)
+    elif shape == 2:                            # the last page's last 256 bytes
+        ops += skip_to(9 * 8192 + 7936)
+        ops += [(rng.choice((255, 254, 200)), rng.choice((1, 2, 255))) for _ in range(3)]
+    elif shape == 3:                            # skip256 runs past the last page
+        ops += [(255, 0)] * rng.randint(1, 6) + [(rng.randint(4, 255), 0)] * rng.randint(0, 3)
+    count = 256 if shape == 0 else rng.randint(len(ops) + 1, 256)
+    while len(ops) < count:
+        r = rng.random()
+        if shape in (0, 1, 2) and r < 0.8 or r < 0.55:
+            skip = rng.choice((0, rng.randint(0, 255), 255, rng.randint(150, 255)))
+            ops.append((skip, rng.choice((rng.randint(1, 8), rng.randint(1, 255), 255))))
+        elif r < 0.9 or shape == 0:
+            ops.append(rng.choice(((1, 0), (rng.randint(4, 40), 0), (rng.randint(4, 255), 0))))
+        elif r < 0.93:
+            ops.append((2, 0))
+        elif r < 0.96:
+            ops.append((rng.choice((0, 3)), 0))
+        else:
+            ops.append((rng.randint(0, 255), rng.randint(0, 255)))
+    lst = b"".join(bytes(op) for op in ops[:256])
+    return lst + bytes(512 - len(lst))
+
+
 def case_fuzz():
-    """200 seeded random list sectors (reads at offset 8191 n 255, no terminator, 12 page ops,
-    unknown codes, junk bytes) through K1 and K2: no write outside the surface pages (and the
-    allowed cells), no MMU2 page past the picture's last, the routine returns, K1 and K2
-    agree."""
+    """200 seeded random abs list sectors through K1 and 200 rel ones through KR: no write
+    outside the surface pages (and the allowed cells), no MMU2 page past the picture's last,
+    the routine returns."""
     rng = random.Random(0x5A5A)
-    for i in range(200):
-        lst = fuzz_list(rng, i)
-        pix = bytes(rng.randint(0, 255) for _ in range(512 * 3))
-        prev = np.frombuffer(bytes(rng.randint(0, 255) for _ in range(256)) * 320,
-                             np.uint8).reshape(320, 256)
-        got = {}
-        for name in CHECKED:
+    for name, make in (("vid_spa_k1", fuzz_list), ("vid_spa_kr", fuzz_rel)):
+        for i in range(200):
+            lst = make(rng, i)
+            pix = bytes(rng.randint(0, 255) for _ in range(512 * 3))
+            prev = np.frombuffer(bytes(rng.randint(0, 255) for _ in range(256)) * 320,
+                                 np.uint8).reshape(320, 256)
             mc = base()
             put_surface(mc, prev)
             mc.sync()
@@ -293,29 +336,27 @@ def case_fuzz():
                 raise Fail(f"fuzz {i} {name}: {e}") from None
             stray_writes(before, bytes(mc.phys), allow())
             check_pages(mc, f"fuzz {i} {name}")
-            got[name] = (get_surface(mc).tobytes(), card.data_reads)
-        if got[CHECKED[0]] != got[CHECKED[1]]:
-            raise Fail(f"fuzz {i}: K1 and K2 differ (data reads {got[CHECKED[0]][1]} / "
-                       f"{got[CHECKED[1]][1]})")
 
 
 def case_sentinel():
-    """170 read ops and no terminator, the list's last two bytes and the bytes after the
-    buffer poisoned with read ops: the frame ends at the sentinel, exactly the list and one
-    pixel sector read, the 170 reads applied."""
+    """A full list sector with no terminator (K1: 170 read ops, the last two bytes poisoned;
+    KR: 256 read ops), the bytes after the buffer poisoned with read ops: the frame ends at
+    the sentinel, exactly the list and one pixel sector read, the reads applied."""
     rng = random.Random(7)
-    ops = [(3, (k * 40) & 255, (k * 40) >> 8) for k in range(170)]
-    lst = b"".join(bytes(op) for op in ops) + b"\x07\x01"
     pix = bytes(rng.randint(0, 255) for _ in range(512))
     prev = np.zeros((320, 256), np.uint8)
-    want = prev.copy().reshape(-1)
-    for k in range(170):
-        want[k * 40:k * 40 + 3] = np.frombuffer(pix, np.uint8, 3, 3 * k)
-    want = want.reshape(320, 256)
-    buf = S("VR_SPA_BUF")
-    for name in CHECKED:
+    abs_lst = b"".join(bytes((3, (k * 40) & 255, (k * 40) >> 8)) for k in range(170)) + b"\x07\x01"
+    rel_lst = bytes((3, 2)) * 256
+    cases = (("vid_spa_k1", abs_lst, S("VR_SPA_BUF") + 512, [(k * 40, 3) for k in range(170)]),
+             ("vid_spa_kr", rel_lst, S("VR_SPA_RBUF") + 514, [(k * 5 + 3, 2) for k in range(256)]))
+    for name, lst, poison, reads in cases:
+        want = prev.copy().reshape(-1)
+        at = 0
+        for a, n in reads:
+            want[a:a + n] = np.frombuffer(pix, np.uint8, n, at)
+            at += n
         mc = base()
-        mc.mem[buf + 512:buf + 518] = b"\x05\x10\x00\x05\x20\x00"
+        mc.mem[poison:poison + 6] = b"\x05\x10\x00\x05\x20\x00"
         put_surface(mc, prev)
         mc.sync()
         before = bytes(mc.phys)
@@ -324,32 +365,32 @@ def case_sentinel():
         if card.pos != len(card.stream):
             raise Fail(f"{name}: card at {card.pos} of {len(card.stream)}")
         stray_writes(before, bytes(mc.phys), allow())
-        if not np.array_equal(get_surface(mc), want):
-            raise Fail(f"{name}: surface is not the 170 reads")
+        if not np.array_equal(get_surface(mc), want.reshape(320, 256)):
+            raise Fail(f"{name}: surface is not the {len(reads)} reads")
 
 
-def short_frame():
-    """One chunk: five reads across a page step, then the end; one pixel sector."""
+def short_frame(form):
+    """One chunk: five reads across a page end, then the end; one pixel sector."""
     rng = np.random.default_rng(3)
     prev = rng.integers(0, 256, (320, 256), dtype=np.uint8)
     tgt = prev.copy()
     flat = tgt.reshape(-1)
     for a, n in ((10, 4), (100, 3), (8100, 20), (8192 + 5, 6), (8192 + 300, 2)):
         flat[a:a + n] ^= 0xA5
-    plan = sp.plan_frame(prev, tgt)
+    plan = sp.plan_frame(prev, tgt, form=form)
     fb = sp.frame_bytes(plan)
-    if plan.list_sectors != 1 or not any(op[0] == "page" for op in plan.chunks[0].ops):
-        raise Fail("short frame: not one chunk with a page step")
-    return prev, fb, sp.apply_frame(prev, fb)
+    if plan.list_sectors != 1 or plan.entries != 5:
+        raise Fail(f"short {form} frame: not one chunk of five reads")
+    return prev, fb, sp.apply_frame(prev, fb, form=form)
 
 
 def case_irq():
-    """video_ctc_isr_raw_st entered after every instruction boundary of a short frame in turn,
-    HL' in the ring: the surface and the card position never change, HL' advances by 2, the
-    other alternate registers come back."""
-    prev, fb, want = short_frame()
+    """video_ctc_isr_raw_st entered after every instruction boundary of a short frame in turn
+    (K1 and KR), HL' in the ring: the surface and the card position never change, HL' advances
+    by 2, BC' and DE' come back."""
     base_hl = S("vidAudBuf") + 0x40
-    for name in DECODERS:
+    for name in CHECKED:
+        prev, fb, want = short_frame(FORM[name])
         mc = base()
         put_surface(mc, prev)
         mc.sync()
@@ -378,8 +419,8 @@ def case_irq():
 
 def case_alt():
     """AF', BC', DE', HL' hold sentinels before each decoder (no interrupts) and after."""
-    prev, fb, want = short_frame()
     for name in DECODERS:
+        prev, fb, want = short_frame(FORM[name])
         mc = base()
         put_surface(mc, prev)
         mc.sync()
@@ -392,9 +433,9 @@ def case_alt():
 
 
 CASES = [
-    (3, "k0 k1 k2 match the reference", case_reference),
-    (3, "k1 k2 confined (fuzz)", case_fuzz),
-    (3, "k1 k2 stop at the sentinel", case_sentinel),
+    (3, "k0 k1 kr match the reference", case_reference),
+    (3, "k1 kr confined (fuzz)", case_fuzz),
+    (3, "k1 kr stop at the sentinel", case_sentinel),
     (3, "sound interrupt mid-decode", case_irq),
     (3, "alternate set untouched", case_alt),
 ]

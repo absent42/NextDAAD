@@ -1,8 +1,15 @@
 """Host reference for sparse video frames: plan, encode and decode.
 
 Surface: numpy uint8 (320, 256) indexed [x][y], address x*256 + y, 10 pages
-of 8192 bytes. Frame = chunks of one 512-byte list sector (3-byte ops, at
-most 170) followed by the whole pixel sectors its reads consume.
+of 8192 bytes. Frame = chunks of one 512-byte list sector followed by the
+whole pixel sectors its reads consume. Two list forms:
+  abs: 3-byte ops (n, offset lo, hi), at most 170; n = 0: control code in lo,
+       0 end, 1 page step, 2 pixel sector, 3 chunk.
+  rel: 2-byte ops (skip, n), at most 256; n >= 1: the position advances by
+       skip, then n bytes are read there; n = 0: control code in skip, 0 end,
+       1 pixel sector, 2 chunk, 3 end, c >= 4 the position advances by
+       (c - 3) * 256. The position is linear over the 10 pages from 0 at the
+       frame start; a read never crosses a page end.
 """
 import pathlib
 import sys
@@ -14,9 +21,13 @@ PAGE = 8192
 PAGES = 10
 SECTOR = 512
 MAX_OPS = 170
+MAX_OPS_REL = 256           # a list sector of 2-byte ops, terminator included
+SECTOR_OPS_REL = 254        # ops one pixel sector may take before gap widening
+SKIP256_MAX = 252
 SURFACE = PAGE * PAGES
 
 CODES = {"end": 0, "page": 1, "sector": 2, "chunk": 3}
+CODES_REL = {"end": 0, "sector": 1, "chunk": 2}
 
 
 @dataclass
@@ -33,6 +44,7 @@ class Plan:
     list_sectors: int = 0
     pixel_sectors: int = 0
     widened: int = 0
+    form: str = "abs"
 
 
 def _runs(pos, start, gap):
@@ -53,45 +65,59 @@ def _runs(pos, start, gap):
             a += n
 
 
-def _fill_sector(pos, flat, cursor, page, gap):
-    """One pixel sector from `cursor`: (ops, data, cursor, page)."""
+def _fill_sector(pos, flat, cursor, state, gap, form):
+    """One pixel sector from `cursor`: (ops, data, cursor, state). state: the page (abs) or
+    the linear position after the last read (rel)."""
     ops, data, budget = [], bytearray(), SECTOR
     for a, n in _runs(pos, cursor, gap):
-        while page < a // PAGE:
-            ops.append(("page",))
-            page += 1
         take = min(n, budget)
-        ops.append(("read", a % PAGE, take))
+        if form == "abs":
+            while state < a // PAGE:
+                ops.append(("page",))
+                state += 1
+            ops.append(("read", a % PAGE, take))
+        else:
+            delta = a - state
+            while delta >= 256:
+                k = min(SKIP256_MAX, delta // 256)
+                ops.append(("skip256", k))
+                delta -= k * 256
+            ops.append(("read", delta, take))
+            state = a + take
         data += flat[a:a + take].tobytes()
         budget -= take
         if budget == 0:
-            return ops, bytes(data), a + take, page
-    return ops, bytes(data), SURFACE, page
+            return ops, bytes(data), a + take, state
+    return ops, bytes(data), SURFACE, state
 
 
-def plan_frame(prev, tgt, gap=8):
+def plan_frame(prev, tgt, gap=8, form="abs"):
+    if form not in ("abs", "rel"):
+        raise ValueError(form)
+    sector_cap, list_cap = (MAX_OPS - 1, MAX_OPS) if form == "abs" else \
+        (SECTOR_OPS_REL, MAX_OPS_REL)
     prev = np.ascontiguousarray(prev, np.uint8).reshape(-1)
     flat = np.ascontiguousarray(tgt, np.uint8).reshape(-1)
     pos = np.flatnonzero(prev != flat)
-    plan = Plan()
+    plan = Plan(form=form)
     sectors = []                                # (ops, data) per pixel sector
-    cursor, page = 0, 0
+    cursor, state = 0, 0
     while cursor < SURFACE and np.searchsorted(pos, cursor) < len(pos):
         g = gap
-        ops, data, nxt, npage = _fill_sector(pos, flat, cursor, page, g)
-        if len(ops) > MAX_OPS - 1:              # cap: widen gap closing for this sector
+        ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, form)
+        if len(ops) > sector_cap:               # cap: widen gap closing for this sector
             plan.widened += 1
-            while len(ops) > MAX_OPS - 1:
+            while len(ops) > sector_cap:
                 g = g * 2 + 1
-                ops, data, nxt, npage = _fill_sector(pos, flat, cursor, page, g)
+                ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, form)
         sectors.append((ops, data))
-        cursor, page = nxt, npage
+        cursor, state = nxt, nstate
     if not sectors:
         sectors.append(([], b""))
     cur_ops, cur_pix = [], bytearray()
     for ops, data in sectors:
         extra = 1 if cur_pix else 0             # "sector" op before a later sector
-        if cur_pix and len(cur_ops) + extra + len(ops) + 1 > MAX_OPS:
+        if cur_pix and len(cur_ops) + extra + len(ops) + 1 > list_cap:
             plan.chunks.append(Chunk(cur_ops + [("chunk",)], bytes(cur_pix)))
             cur_ops, cur_pix, extra = [], bytearray(), 0
         if extra:
@@ -108,24 +134,40 @@ def plan_frame(prev, tgt, gap=8):
     return plan
 
 
-def encode_chunk(ops):
-    if len(ops) > MAX_OPS:
-        raise ValueError(f"{len(ops)} ops in one list sector")
+def encode_chunk(ops, form="abs"):
     out = bytearray()
-    for op in ops:
-        if op[0] == "read":
-            _, off, n = op
-            out += bytes((n, off & 255, off >> 8))
-        else:
-            out += bytes((0, CODES[op[0]], 0))
+    if form == "abs":
+        if len(ops) > MAX_OPS:
+            raise ValueError(f"{len(ops)} ops in one list sector")
+        for op in ops:
+            if op[0] == "read":
+                _, off, n = op
+                out += bytes((n, off & 255, off >> 8))
+            else:
+                out += bytes((0, CODES[op[0]], 0))
+    else:
+        if len(ops) > MAX_OPS_REL:
+            raise ValueError(f"{len(ops)} ops in one list sector")
+        for op in ops:
+            if op[0] == "read":
+                _, skip, n = op
+                if not (0 <= skip <= 255 and 1 <= n <= 255):
+                    raise ValueError(f"bad read {op}")
+                out += bytes((skip, n))
+            elif op[0] == "skip256":
+                if not 1 <= op[1] <= SKIP256_MAX:
+                    raise ValueError(f"bad skip {op}")
+                out += bytes((op[1] + 3, 0))
+            else:
+                out += bytes((CODES_REL[op[0]], 0))
     return bytes(out) + bytes(SECTOR - len(out))
 
 
 def frame_bytes(plan):
-    return b"".join(encode_chunk(ch.ops) + ch.pixels for ch in plan.chunks)
+    return b"".join(encode_chunk(ch.ops, plan.form) + ch.pixels for ch in plan.chunks)
 
 
-def apply_frame(surface, fb):
+def apply_frame(surface, fb, form="abs"):
     """Reference decoder from the card bytes alone."""
     out = np.array(surface, np.uint8, copy=True)
     flat = out.reshape(-1)
@@ -139,6 +181,8 @@ def apply_frame(surface, fb):
         pos += n
         return fb[pos - n:pos]
 
+    if form == "rel":
+        return _apply_rel(out, take)
     while True:
         lst = take(SECTOR)
         sec, sp = take(SECTOR), 0
@@ -169,6 +213,41 @@ def apply_frame(surface, fb):
                 break
             else:
                 raise ValueError(f"unknown control code {lo}")
+        else:
+            raise ValueError("list sector has no chunk or end op")
+
+
+def _apply_rel(out, take):
+    flat = out.reshape(-1)
+    dst = 0                                     # linear position, never reset
+    while True:
+        lst = take(SECTOR)
+        sec, sp = take(SECTOR), 0
+        for i in range(MAX_OPS_REL):
+            skip, n = lst[2 * i], lst[2 * i + 1]
+            if n:
+                dst += skip
+                if dst + n > SURFACE:
+                    raise ValueError(f"read at {dst} past the last page")
+                if dst % PAGE + n > PAGE:
+                    raise ValueError(f"read {dst}+{n} crosses a page end")
+                if sp + n > SECTOR:
+                    raise ValueError("read runs past its pixel sector")
+                flat[dst:dst + n] = np.frombuffer(sec, np.uint8, n, sp)
+                dst += n
+                sp += n
+            elif skip in (0, 3):
+                return out                      # unread tail is drained
+            elif skip == 1:
+                if sp != SECTOR:
+                    raise ValueError("next sector opened before this one is read")
+                sec, sp = take(SECTOR), 0
+            elif skip == 2:
+                if sp != SECTOR:
+                    raise ValueError("chunk ends before its sector is read")
+                break
+            else:
+                dst += (skip - 3) * 256
         else:
             raise ValueError("list sector has no chunk or end op")
 
