@@ -283,8 +283,9 @@ def skip_to(pos):
 def fuzz_list(rng, i, q):
     """A rel (q: relq) list sector: 256 ops and no terminator, skips that carry out of L at
     H = $5F, reads at L = $FF on the last page (n 255; relq: j 2, $FE and odd), skip256 runs
-    past the last page, every odd j (relq), junk."""
-    shape = i % 6
+    past the last page, every odd j (relq), skip256 controls chained with large k then
+    carrying skips, junk."""
+    shape = i % 7
 
     def rd(skip):
         if q:
@@ -303,6 +304,14 @@ def fuzz_list(rng, i, q):
         ops += [(255, 0)] * rng.randint(1, 6) + [(rng.randint(4, 255), 0)] * rng.randint(0, 3)
     elif shape == 5 and q:                      # every odd j
         ops += [(rng.randint(0, 40), j) for j in range(1, 256, 2)]
+    elif shape == 6:                            # chained skip256 with large k lift H from
+        ops.append(rd(rng.randint(1, 40)))      # $40 to near $FF, then skips that carry
+        left = rng.choice((0xFF, 0xFF, 0xFE, 0xF0)) - 0x40
+        while left:
+            k = min(left, rng.randint(17, 31))
+            ops.append((k + 3, 0))
+            left -= k
+        ops += [rd(rng.randint(200, 255)) for _ in range(rng.randint(1, 4))]
     count = 256 if shape == 0 else rng.randint(min(256, len(ops) + 1), 256)
     while len(ops) < count:
         r = rng.random()
@@ -326,8 +335,10 @@ def case_fuzz():
     the routine returns, KQ gives IX and IY back."""
     rng = random.Random(0x5A5A)
     for name in DECODERS:
-        for i in range(200):
-            lst = fuzz_list(rng, i, FORM[name] == "relq")
+        one = 0xFE if FORM[name] == "relq" else 1                 # a 1-byte read
+        review = bytes((5, one) + (34, 0) * 6 + (8, 0, 255, one))   # H to $FF, then a carry
+        for i in range(-1, 200):
+            lst = review + bytes(512 - len(review)) if i < 0 else                 fuzz_list(rng, i, FORM[name] == "relq")
             pix = bytes(rng.randint(0, 255) for _ in range(512 * 3))
             prev = np.frombuffer(bytes(rng.randint(0, 255) for _ in range(256)) * 320,
                                  np.uint8).reshape(320, 256)

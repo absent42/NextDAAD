@@ -8310,6 +8310,8 @@ nxbSpaT:
 ; KR: the rel list: 2-byte ops (skip, n) into VR_SPA_RBUF. HL is one linear position from
 ; $4000 of the first page; a read adds skip to it, then reads n there. H past $5F is folded
 ; into the next page only before a read (spa_fit), which checks the page and its end.
+; H <= $60 on entry to every op (a read ends at most at the page end; spa_ctlr folds after a
+; skip256), so .cy's inc h reaches at most $61 and never wraps (KR and KQ).
 vid_spa_kr:
     call spa_startr
     jr .lp
@@ -8408,7 +8410,7 @@ spa_tail:
 ; KQ: the relq list. As KR, but the second byte is the low byte of the read's entry into
 ; KQ's slide (VR_SPA_QSLD, IXH for the whole frame): jp (ix), and the slide ends jp (iy).
 ; IXH is never from the file, so any j lands in the slide page: an odd j runs a nop or and d
-; before the inis, so at most (256 - j) / 2 bytes go to HL, the n spa_fit checks.
+; before the inis, so at most (256 - j) / 2 bytes go to HL; spa_fit checks (257 - j) / 2.
 vid_spa_kq:
     push ix
     push iy
@@ -8441,7 +8443,8 @@ vid_spa_kq:
 .edge:
     ld a, ixl
     neg
-    srl a                        ; n = (256 - j) / 2, at least the bytes the slide reads
+    inc a
+    srl a                        ; n = (257 - j) / 2, at least the bytes the slide reads
     call spa_fit
     jr c, spa_stopq
     jp (ix)
@@ -8519,8 +8522,11 @@ spa_ctlr:
     ld a, b
     jr .k
 .kr:
-    add a, h                     ; NC: H stays below $80
+    add a, h                     ; H <= $60 on entry: at most $7F, no carry
     ld h, a
+    call spa_nrm                 ; H back to $40-$5F
+    jr z, .x                     ; past the picture's last page
+    or a                         ; NC
     ret
 .x:
     scf
