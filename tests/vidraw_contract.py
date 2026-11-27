@@ -5776,7 +5776,8 @@ def no_esx():
 PLAY_ROWS = {23: "VID FMT?", 24: " FRM=00FA/00FA ERR=00 OP=00 POS=000000 PASS=01",
              25: "RING   =0000/0000/00 FILL=0001 SNAP=00",
              26: "PLAY   =01EE NOM=01F4 CHK=0051D039",
-             27: "LATE   =0000 MAXL=0000 URUN=0000 RUNS=01"}
+             27: "LATE   =0000 MAXL=0000 URUN=0000 RUNS=01",
+             28: "SPA    =0004/0001/0002 SLIP=00"}
 
 
 def play_machine(rows=None):
@@ -5806,8 +5807,8 @@ def test_play_log():
     """Mode 16 through nxb_entry: NXPLAY.TXT opened twice (append, read back), the capture
     appended after what the file held - "#PLAY ccc pp ffff s v" (flag 140 in decimal,
     vidPoolAtOpen, frameCounter, S/C/D by vidSndPath 0/1/2 or - above, T/I by vidRawVar with
-    vidRaw set or -), rows 23-27 trimmed, CRLF ends, nothing from rows 0-22 or
-    28-31, no #HIST line with nxbHistN 2 - every handle closed, rows 0-30 unchanged, LOG OK on
+    vidRaw set or -), rows 23-28 trimmed, CRLF ends, nothing from rows 0-22 or
+    29-31, no #HIST line with nxbHistN 2 - every handle closed, rows 0-30 unchanged, LOG OK on
     row 31. Then mode 15 on the same screen writes NXBENCH.TXT: every row, both #HIST lines."""
     bench_only()
     fl = S("flags")
@@ -5831,7 +5832,7 @@ def test_play_log():
         mc.mem[fl + 250] = S("NXB_MODE_PLAY")
         mc.run("nxb_entry", traps=esx.traps())
         want = prior + (want_hdr + "\r\n").encode() + b"".join(
-            PLAY_ROWS[r].rstrip(" ").encode() + b"\r\n" for r in range(23, 28))
+            PLAY_ROWS[r].rstrip(" ").encode() + b"\r\n" for r in range(23, 29))
         got = bytes(esx.files.get("NXPLAY.TXT", b""))
         opens = [x for x in esx.calls if x[0] == "fopen"]
         if got != want or set(esx.files) != {"NXPLAY.TXT"}:
@@ -5862,8 +5863,8 @@ def test_play_log():
 
 
 def test_play_clr():
-    """Mode 17 through nxb_entry: rows 23-27 and 31 blank (spaces at TM_ATTR_DEFAULT over
-    tmCols), every other tilemap byte unchanged (rows 22 and 28 hold text), no esxDOS call;
+    """Mode 17 through nxb_entry: rows 23-28 and 31 blank (spaces at TM_ATTR_DEFAULT over
+    tmCols), every other tilemap byte unchanged (rows 22 and 29 hold text), no esxDOS call;
     vidSndPath reads $FF, vidMonoDma is unchanged."""
     bench_only()
     fl = S("flags")
@@ -5875,7 +5876,7 @@ def test_play_clr():
     mc.run("nxb_entry", traps=no_esx())
     blank = bytes([S("GLYPH_SPACE"), S("TM_ATTR_DEFAULT")]) * 80
     for r in range(32):
-        want = blank if r in (23, 24, 25, 26, 27, 31) else before[r]
+        want = blank if r in (23, 24, 25, 26, 27, 28, 31) else before[r]
         if tm_bytes(mc, r) != want:
             raise Fail(f"mode 17: row {r} reads {tm_text(mc, r)!r} "
                        f"{'not blank' if want == blank else 'changed'}")

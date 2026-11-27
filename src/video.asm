@@ -2454,6 +2454,7 @@ vid_run:
                                  ; (2*NXV_AUD_FRAME_MAX <= ring-guard)
  IFDEF DEBUG
   IFNDEF NXB_QUIET
+.uruncall equ $+1                ; sparse session: spa_urun (vid_spa_stage2)
     call vid_dbg_urun            ; URUN=: a further poll; arms LATE=
   ENDIF
  ENDIF
@@ -3652,6 +3653,10 @@ vidLateArm:      db 0            ; 1 = the next .pace poll is a frame's first
 vidLateCnt:      dw 0            ; LATE=: late frames (vid_dbg_late)
 vidLateMax:      dw 0            ; MAXL=: longest lateness, bytes of sound
 vidUrunCnt:      dw 0            ; URUN=: sound under-runs (vid_dbg_urun)
+vidSpaPic:       dw 0            ; SPA=: sparse pictures switched (vid_spa_go)
+vidSpaLate:      dw 0            ; pictures whose paint ended at or after the due point
+vidSpaNone:      dw 0            ; kind 3 sections
+vidSpaSlip:      db 0            ; SLIP=: pacing deficit drops seen by spa_slip
  ENDIF
 vidLoopPass:     db 0            ; live loop-pass counter (0 = pass 1);
                                  ; reported as PASS= on EVERY exit
@@ -5043,11 +5048,11 @@ vidRawSchedPage: db 0            ; schedule bank page (ring bank 0 * 2)
 vidRawPage0:     db 0            ; vidP_RawX0 >> 5: surface page offset
 vidRawH0:        db 0            ; $40 + (vidP_RawX0 & 31): MMU2 dest high
 
-; Sparse frame (vid_decode_any.raw in a sparse session). Placeholder: no read, A = VOP_KFLIP
-; as vid_raw_frame returns; 3 bytes, room for a jp to the sparse frame routine.
+; Sparse frame (vid_decode_any.raw in a sparse session): page A at MMU6, then its routine.
 vid_spa_frame:
-    ld a, VOP_KFLIP
-    ret
+    ld a, (vidRawSchedPage)
+    nextreg NR_MMU6, a
+    jp vid_spa_go
 
 ; RAW DIRECT READER: the schedule (vid_raw_sched_build) runs at MMU6 with
 ; HL = destination, C = PORT_SPI_DAT, E = the back surface page at MMU2, B scrap
@@ -5326,13 +5331,15 @@ vid_dbg_late:
     ret
 
 ; URUN=, at vid_run .qnext after the stage and pump: a further poll that
-; leaves vidPaceRem <= 0 counts. Arms vid_dbg_late for the next frame.
+; leaves vidPaceRem <= 0 counts (a sparse session calls spa_urun instead). Arms
+; vid_dbg_late for the next frame.
 ; Corrupts AF, DE, HL. Preserves BC, IX.
 vid_dbg_urun:
     call vid_pace_poll
     ld a, 1
     ld (vidLateArm), a
     ld hl, (vidPaceRem)
+.r:                              ; spa_urun: HL = its count's test value
     ld a, h
     or l
     jr z, .u                     ; rem = 0
@@ -7624,7 +7631,7 @@ nxbSesSysEnd:
 
 ; ---------------------------------------------------------------------
 ; LOG STEP by nxbMode (via nxb_hop6, untimed, corrupts everything): 15 "#NXB ffff", rows 0-31,
-; #HIST to NXBENCH.TXT; 16 "#PLAY ccc pp ffff s v", rows 23-27 to NXPLAY.TXT; read back, then
+; #HIST to NXBENCH.TXT; 16 "#PLAY ccc pp ffff s v", rows 23-28 to NXPLAY.TXT; read back, then
 ; LOG OK / ERR xx on row 31. 17 blanks; 18/19 set vidMonoDma (MONO CTC/DMA); above: LOG ERR 01.
 ; ---------------------------------------------------------------------
 NXB_LOG_WMODE    equ $0B     ; F_OPEN open_creat + read/write: the API append (.extract -a)
@@ -7637,15 +7644,15 @@ NXB_LOG_CLW      equ $80     ; close after writing
 NXB_LOG_REOP     equ $A0     ; drive, reopen for read, size, seek back
 NXB_LOG_RD       equ $C0     ; read
 NXB_LOG_CMP      equ $E0     ; compare, final close
-NXB_PLAY_ROW0    equ 23      ; vid_fail_puts' refusal row, then the report's four
-NXB_PLAY_ROWS    equ 5
+NXB_PLAY_ROW0    equ 23      ; vid_fail_puts' refusal row, then the report's five
+NXB_PLAY_ROWS    equ 6
 NXB_POOL_NONE    equ $FF     ; vidPoolAtOpen until an open writes it: above any pool count
 NXB_SND_PATHS    equ 3       ; vidSndPath 0-2; mode 17 leaves NXB_POOL_NONE until .vec writes it
     ASSERT NXB_PLAY_ROW0 == VID_FAIL_ROW && VID_TL_ROW0 == NXB_PLAY_ROW0 + 1
     ASSERT NXB_PLAY_ROW0 + NXB_PLAY_ROWS < TM_ROWS - 1
     ASSERT NXB_POOL_NONE >= NXB_SND_PATHS
 
-; Mode 17: blank rows 23-27 and row 31, so a capture and LOG OK are the next step's own;
+; Mode 17: blank rows 23-28 and row 31, so a capture and LOG OK are the next step's own;
 ; the pool figure and the sound path read NXB_POOL_NONE unless the play's open writes them
 ; (nxv2_open_body, vid_stage_common.vec).
 nxb_log_clr:
@@ -10068,7 +10075,13 @@ vid_stage_common:
     ld bc, vidPtrRaw
 .rawv:
     ld (vid_decode_any.raw + 1 + DATA_WINDOW - OVL_ORG), hl
-    ld hl, VR_ENT_FAST           ; reset: a session ended mid-crossing left VR_ENT_CROSS
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    ld hl, vid_dbg_urun          ; reset: a sparse session left spa_urun
+    ld (vid_run.uruncall + DATA_WINDOW - OVL_ORG), hl
+  ENDIF
+ ENDIF
+    ld hl, VR_ENT_FAST          ; reset: a session ended mid-crossing left VR_ENT_CROSS
     ld (vr_sector_n + DATA_WINDOW - OVL_ORG), hl
     ld h, b
     ld l, c
@@ -12087,6 +12100,27 @@ vid_tl_report_body:
     ld a, (vidEntCntC)
 .runs:
     call dbg_hex8
+    ; SPA row: sparse pictures switched / painted past the due point / kind 3 sections,
+    ; pacing deficit drops (vid_spa_go; zero for other sessions)
+    ld b, VID_TL_ROW0+4
+    ld c, 0
+    call dbg_at
+    ld hl, msgTlSpa
+    call dbg_puts
+    ld hl, (vidSpaPicL)
+    call dbg_hex16
+    ld hl, msgTlSlash
+    call dbg_puts
+    ld hl, (vidSpaLateL)
+    call dbg_hex16
+    ld hl, msgTlSlash
+    call dbg_puts
+    ld hl, (vidSpaNoneL)
+    call dbg_hex16
+    ld hl, msgTlSlip
+    call dbg_puts
+    ld a, (vidSpaSlipL)
+    call dbg_hex8
  ENDIF
     jr .done
 .done:
@@ -12136,6 +12170,8 @@ msgTlLate: db "LATE   =", 0
 msgTlMaxl: db " MAXL=", 0
 msgTlUrun: db " URUN=", 0
 msgTlRuns: db " RUNS=", 0
+msgTlSpa:  db "SPA    =", 0
+msgTlSlip: db " SLIP=", 0
  ENDIF
 vidSnapCntL: db 0                ; SNAP= mirror - written at open (the
                                  ; live vidSnapCnt is zeroed by the
@@ -12154,6 +12190,10 @@ vidLateArmL:      db 0
 vidLateCntL:      dw 0
 vidLateMaxL:      dw 0
 vidUrunCntL:      dw 0
+vidSpaPicL:       dw 0
+vidSpaLateL:      dw 0
+vidSpaNoneL:      dw 0
+vidSpaSlipL:      db 0
  ENDIF
 vidLoopPassL:     db 0
 vidRingMinL:      dw 0
@@ -12172,6 +12212,7 @@ vidNomAccL:       ds 3
  IFNDEF NXB_QUIET
     ASSERT vidLateArmL - vidTlFramesL == vidLateArm - vidTlFrames
     ASSERT vidUrunCntL - vidTlFramesL == vidUrunCnt - vidTlFrames
+    ASSERT vidSpaSlipL - vidTlFramesL == vidSpaSlip - vidTlFrames
  ENDIF
  ENDIF
 
@@ -12229,7 +12270,8 @@ vid_spa_install2:
 
 ; Sparse staging, from vid_raw_stage (VID_PAGE2, the open's bracket: MMU6 = VID_PAGE) through
 ; ovl_map_page: the block and vid_spa_tag into page A, the pump's tag patches, the frame
-; routine. CF: refused, page A unwritten. MMU2 = the entry's capture. Back on VID_PAGE2.
+; routine, vidFrames + 1. CF: refused, page A unwritten. MMU2 = the entry's capture. Back on
+; VID_PAGE2.
 vid_spa_stage2:
     ld hl, (vidABytes + DATA_WINDOW - OVL_ORG)
     inc hl
@@ -12255,6 +12297,15 @@ vid_spa_stage2:
     ld (vrPumpT.kind + 1 - $8000), a
     ld hl, vid_spa_frame
     ld (vid_decode_any.raw + 1 + DATA_WINDOW - OVL_ORG), hl
+    ld hl, (vidFrames + DATA_WINDOW - OVL_ORG)
+    inc hl                       ; the header counts the sections after the opening one;
+    ld (vidFrames + DATA_WINDOW - OVL_ORG), hl   ; 65536 wraps to 0, which the loop runs as 65536
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    ld hl, spa_urun
+    ld (vid_run.uruncall + DATA_WINDOW - OVL_ORG), hl
+  ENDIF
+ ENDIF
 .out:                            ; F kept from here
     nextreg NR_MMU2, VID_PAGE2
     ld a, (vidSvMmu2 - OVL_ORG + $4000)
@@ -12326,18 +12377,239 @@ nxbSesRt1End:
  ENDIF
 
 ; ---------------------------------------------------------------------
-; SPARSE FRAME DECODER - the block in schedule page A (VR_SPA..VR_SCHED_LIMIT). A frame is
-; chunks: a list sector of 2-byte ops, then the pixel sectors its reads take. Read (skip, j),
-; j = (256 - 2n) & 255, n <= 127; control (code, 0): 0/3 end, 1 pixel sector, 2 chunk,
-; c > 3 skip (c - 3) * 256.
+; SPARSE FRAME ROUTINE AND DECODER - the block in schedule page A (VR_SPA..VR_SCHED_LIMIT).
+; A frame is chunks: a list sector of 2-byte ops, then the pixel sectors its reads take. Read
+; (skip, j), j = (256 - 2n) & 255, n <= 127; control (code, 0): 0/3 end, 1 pixel sector,
+; 2 chunk, c > 3 skip (c - 3) * 256.
 ; ---------------------------------------------------------------------
 
-; Decoder entry: the next sector is the frame's first list sector (vr_sector_n opens it);
-; MMU6 = page A; E = the first surface page, at MMU2; C = PORT_SPI_DAT. Out: the frame
-; applied, the last pixel sector drained to VR_SCRATCH. Corrupts AF, BC, DE, HL; never
-; AF'-HL'; keeps IX, IY.
 vidSpaT:
     DISP VR_SPA
+
+; Sparse frame, from vid_spa_frame (MMU6 = page A). Releases run one period early from the
+; session's first section on (I1); the section's count charged once before any read, the
+; picture painted to the hidden surface, then held to the pacing's next release point (I2).
+; Out: A = VOP_KFLIP, or VOP_FEND for kind 3. Faults abort via vid_dec_abort_pos.
+; Corrupts all but IX.
+vid_spa_go:
+.first equ $ + 1
+    ld a, 1                      ; 1 until the first section: every install resets it
+    or a
+    jr nz, .lead
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    call spa_slip
+  ENDIF
+ ENDIF
+.kind:
+    ld a, (vidRawCap)            ; the next sound blocks and a loop header block
+    ld (vidDsFrmBlk), a          ; stay inside vidDsBound, as vid_raw_frame
+    ld hl, (vidSpaSec)           ; L = sectors, H = kind
+    ld a, h
+    cp 2
+    jr z, .sparse
+    jr nc, .none
+    ld a, (vidRawSec)            ; kinds 0, 1: a raw picture, charged by vid_raw_frame
+    add a, h
+    cp l
+    jr nz, spa_bad
+    call vid_raw_frame           ; the schedule ends on page A
+    jr spa_hold
+.none:
+    ld a, l
+    or a                         ; A = 0 = VOP_FEND
+    jr nz, spa_bad
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    ld hl, (vidSpaNone)
+    inc hl
+    ld (vidSpaNone), hl
+  ENDIF
+ ENDIF
+    jp spa_end
+.lead:                           ; the next release point one period earlier, once
+    xor a
+    ld (.first), a
+    ld hl, (vidPaceRem)
+    ld de, (vidABytes)
+    sbc hl, de                   ; CF clear: xor
+    ld (vidPaceRem), hl
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    ld de, (vidAudRdPrev)
+    add hl, de
+    ld (spaDue), hl              ; the due point spa_slip follows
+  ENDIF
+ ENDIF
+    jr .kind
+.sparse:
+    ld e, l
+    ld d, 0
+    ld a, l
+    or a                         ; CF clear
+    jr z, spa_bad
+    ld hl, (vidStrmRemainBlk)
+    sbc hl, de
+    ld a, (vidStrmRemainBlk+2)
+    sbc a, d
+    jr c, .ovr                   ; past the file: no read made
+    ld (vidStrmRemainBlk), hl
+    ld (vidStrmRemainBlk+2), a
+    ld hl, (vidStrmRunBlkH)      ; CF clear: no borrow above
+    sbc hl, de
+    jr c, .cross                 ; the picture crosses the run's end
+    ld (vidStrmRunBlkH), hl
+    ld hl, VR_ENT_FAST
+.ent:
+    ld (vr_sector_n), hl
+    ld a, e
+    ld (spaLeft), a              ; the opens the decoder may make
+    ld a, (l2BackBank)
+    add a, a
+    ld e, a
+    nextreg NR_MMU2, a
+    ld c, PORT_SPI_DAT
+    call vid_spa_kqn
+    ld a, (spaLeft)
+    or a
+    jr z, spa_hold               ; every charged sector read
+    jr spa_bad
+.cross:
+    ld hl, VR_ENT_CROSS          ; per-sector count (vr_sector_c), run left
+    jr .ent
+.ovr:
+    ld a, VID_ERR_SRCOVR
+    jp vid_dec_abort_pos
+spa_bad:                         ; a count the kind does not allow, or left unread
+    ld a, VID_ERR_OP
+    jp vid_dec_abort_pos
+
+; I2: hold until the play pointer reaches the pacing's next release point, vidAudRdPrev +
+; vidPaceRem (read only, so the frame loop's own pace poll then releases at once). The stop
+; key ends the hold; the frame loop stops after the present.
+spa_hold:
+    ld bc, (vidPaceRem)
+    ld de, (vidAudRdPrev)
+    bit 7, b
+    jr nz, .late                 ; already past it
+    call spa_left
+    jr nc, .late                 ; reached by the time the paint ended
+.poll:
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    ld a, (vidRlSpinDiv)         ; PLAY= clock, the spin loops' divider
+    dec a
+    ld (vidRlSpinDiv), a
+    call z, vid_rl_poll
+  ENDIF
+ ENDIF
+    call vid_key_any
+    jr nz, .flip
+    call spa_left
+    jr c, .poll
+    jr .flip
+.late:
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    ld hl, (vidSpaLate)
+    inc hl
+    ld (vidSpaLate), hl
+  ENDIF
+ ENDIF
+.flip:
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+    ld hl, (vidSpaPic)
+    inc hl
+    ld (vidSpaPic), hl
+  ENDIF
+ ENDIF
+    ld a, VOP_KFLIP
+; The play-once clip's last section: the drain waits for its own sound, not the section
+; before (the period the releases run early). Keeps A.
+spa_end:
+    ld hl, (vidFramesLeft)
+    dec hl
+    ld c, a
+    ld a, h
+    or l
+    ld a, (vidLoopMode)
+    jr nz, .r
+    or a
+    jr nz, .r
+    ld hl, (vidPaceRem)
+    ld de, (vidABytes)
+    add hl, de
+    ld (vidPaceRem), hl
+.r:
+    ld a, c
+    ret
+; CF: the play pointer short of DE + BC, BC 0..32767. Keeps BC, DE.
+spa_left:
+    call vid_raw_rdv
+    or a
+    sbc hl, de
+    ld a, h
+    and high (NXV_AUD_RING - 1)
+    ld h, a                      ; bytes played since vidAudRdPrev
+    sbc hl, bc                   ; CF clear: and
+    ret
+
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+; SLIP=: the due point (vidAudRdPrev + vidPaceRem) moves by vidABytes a section unless
+; vid_run.paced dropped a deficit. Corrupts AF, BC, DE, HL.
+spa_slip:
+    ld hl, (vidAudRdPrev)
+    ld de, (vidPaceRem)
+    add hl, de
+    ld de, (spaDue)
+    ld (spaDue), hl
+    ex de, hl
+    ld bc, (vidABytes)
+    add hl, bc
+    or a
+    sbc hl, de
+    ld a, h
+    and high (NXV_AUD_RING - 1)
+    or l
+    ret z
+    ld hl, vidSpaSlip
+    inc (hl)
+    ret
+
+; URUN= in a sparse session (vid_run.uruncall; MMU6 = page A after the pump): releases run a
+; period early, so the ring ran dry when vidPaceRem + vidABytes <= 0. As vid_dbg_urun.
+spa_urun:
+    call vid_pace_poll
+    ld a, 1
+    ld (vidLateArm), a
+    ld hl, (vidPaceRem)
+    ld de, (vidABytes)
+    add hl, de
+    jp vid_dbg_urun.r
+  ENDIF
+ ENDIF
+
+; The decoder's sector open: one of spaLeft; none left is a fault (the picture reads past
+; its count), the sector unopened. As vr_sector_n.
+spa_sec:
+    ld a, (spaLeft)
+    sub 1
+    jr c, .over
+    ld (spaLeft), a
+    jp vr_sector_n
+.over:
+    ld a, VID_ERR_SRCOVR
+    jp vid_dec_abort_pos
+
+; Decoder entry: the next sector is the frame's first list sector (spa_sec opens it);
+; MMU6 = page A; E = the first surface page, at MMU2; C = PORT_SPI_DAT. vid_spa_kq allows
+; 255 opens (the bench); vid_spa_kqn, spaLeft. Out: the frame applied, the last pixel sector
+; drained to VR_SCRATCH. Corrupts AF, BC, DE, HL; never AF'-HL'; keeps IX, IY.
+vid_spa_kq:
+    ld a, 255
+    ld (spaLeft), a
 
 ; KQ: the relq list in VR_SPA_RBUF. HL is one linear position from $4000 of the first page; a
 ; read adds skip, then jumps to the slide entry whose low byte is j (VR_SPA_QSLD, IXH for the
@@ -12345,7 +12617,7 @@ vidSpaT:
 ; before a read (spa_fit). H <= $60 on entry to every op, so .cy's inc h reaches at most $61.
 ; IXH is never from the file, so any j lands in the slide page: an odd j runs a nop or and d
 ; before the inis, so at most (256 - j) / 2 bytes go to HL; spa_fit checks (257 - j) / 2.
-vid_spa_kq:
+vid_spa_kqn:
     push ix
     push iy
     ld ix, VR_SPA_QSLD
@@ -12509,7 +12781,7 @@ spa_ctlr:
     ret
 .sec:
     push de
-    call vr_sector_n
+    call spa_sec
     pop de
     ret                          ; NC: vr_sector_n ends on cp $FE or cp $FF
 
@@ -12535,17 +12807,25 @@ spa_ldr:
     ld de, VR_SPA_RBUF
     ret
 spa_ld:
-    call vr_sector_n
+    call spa_sec
     call VR_SLIDE
-    jp vr_sector_n
+    jp spa_sec
 
 spaPg:  db 0
+spaLeft: db 0                    ; sector opens left (spa_sec)
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+spaDue: dw 0                     ; spa_slip's last due point
+  ENDIF
+ ENDIF
     db 1, 0                      ; guard op below VR_SPA_RBUF: a pixel sector op
     ENT
 vidSpaLen equ $ - vidSpaT
     ASSERT VR_SPA + vidSpaLen == VR_SPA_RBUF && VR_SPA_RBUF + 512 == VR_SPA_QSLD
     ASSERT VR_SPA_QSLD + 258 <= VR_SCHED_LIMIT && low VR_SPA_QSLD == 0 && low VR_SPA_RBUF == 0
     ASSERT low VR_SLIDE_END == 0 && VR_SPA_LEN <= 3072 && PORT_SPI_DAT == $EB
+    ; the worst legal classic schedule (vid_raw_sched_build's bound) leaves the installer room
+    ASSERT VR_CLASSIC + 320*6 + 160*6 + 10*7 + 16 <= VR_SPA - 6 && VOP_FEND == 0
 
     DISPLAY "video3 ends at ", $, " headroom ", /D, OVL_LIMIT - $
     ASSERT $ <= OVL_LIMIT

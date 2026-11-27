@@ -10,7 +10,12 @@ card position, confinement of writes and MMU2 pages under fuzzed lists, the sent
 stereo sound handler fired at every instruction boundary, the alternate set, IX and IY. The
 open of a sparse clip (flags $33): nxv2_open_body's parse and its raw staging from .nosched
 against a raw open of the same shape, the refusals, the pump's kinds and sector count, and a
-raw open after a sparse one. The vidraw_contract Z80 model gains the IX/IY opcodes KQ uses.
+raw open after a sparse one. The frame routine (vid_spa_frame, vid_spa_go in page A): alone
+against a staged session (counts, the hold against a served play pointer, the stop key), and
+the emitted vid_run from the preload through whole clips with CTC 0's handler modelled (the
+two screens against nxv2dec, the switch and paint times against the sound played, under-runs,
+loop mode with vid_loop_rewind modelled). The vidraw_contract Z80 model gains the IX/IY
+opcodes KQ uses.
 
     .\\build.ps1   then   python .superpowers\\run_named.py sparse_contract "*"
 """
@@ -86,12 +91,12 @@ def bench_image():
     return "dbgNoBank" in SYMS
 
 
-def machine():
+def machine(cls=None):
     """The vidraw_contract machine (DEBUG: with NXB_PAGE) plus VID_PAGE3 in physical RAM."""
     if bench_image():
-        mc = nxb_machine()
+        mc = nxb_machine(cls)
     else:
-        mc = RawMachine(SYMS)
+        mc = (cls or RawMachine)(SYMS)
         for s in range(8):
             mc.nr[0x50 + s] = mc.mmu[s]
     p3 = S("VID_PAGE3")
@@ -621,7 +626,9 @@ def case_open_accepted():
     """A $33 header passes the parse with vidP_Sparse 1, vidP_Raw 1 and the direct hint. For
     320x256 stereo, 320x192 mono and 280x224 stereo, the sparse open and the $13 open of the
     same shape on fresh machines both reach the handoff; against the raw one the sparse one
-    differs on VID_PAGE only in vidSparse (1) and vid_decode_any.raw's operand (vid_spa_frame),
+    differs on VID_PAGE only in vidSparse (1), vid_decode_any.raw's operand (vid_spa_frame),
+    vidFrames (the header's 10, plus the opening section) and in DEBUG vid_run.uruncall's
+    operand (spa_urun),
     on VID_PAGE2 only in vidP_Sparse, in page A only in the sparse block (VID_PAGE3's template
     at VR_SPA, vid_spa_tag at VR_SPA_TAG) and the pump's two patches, page B not at all; MMU2
     is the entry's capture after the sparse open and untouched by the raw one."""
@@ -649,9 +656,18 @@ def case_open_accepted():
         (ms, hs, s2, sa, sb), (mr, hr, r2, ra, rb) = runs[0x33], runs[0x13]
         sp_ = off("vidSparse")
         dec = off("vid_decode_any.raw") + 1
-        if not set(diffs(hs, hr)) <= {sp_, dec, dec + 1} or hs[sp_] != 1 or hr[sp_] != 0 \
-                or hs[dec:dec + 2] != vc.le(S("vid_spa_frame")) \
-                or hr[dec:dec + 2] != vc.le(S("vid_raw_frame")):
+        fr = off("vidFrames")
+        nfr = int.from_bytes(hr[fr:fr + 2], "little")
+        ok = {sp_, dec, dec + 1, fr, fr + 1}
+        if "vid_run.uruncall" in SYMS:          # DEBUG: URUN= through spa_urun
+            u = off("vid_run.uruncall")
+            ok |= {u, u + 1}
+            if hs[u:u + 2] != vc.le(S("spa_urun")) or hr[u:u + 2] != vc.le(S("vid_dbg_urun")):
+                raise Fail(f"{what}: vid_run.uruncall {hs[u:u + 2].hex()}/{hr[u:u + 2].hex()}")
+        if not set(diffs(hs, hr)) <= ok or hs[sp_] != 1 \
+                or hr[sp_] != 0 or hs[dec:dec + 2] != vc.le(S("vid_spa_frame")) \
+                or hr[dec:dec + 2] != vc.le(S("vid_raw_frame")) or nfr != 10 \
+                or hs[fr:fr + 2] != vc.le(nfr + 1):
             raise Fail(f"{what}: VID_PAGE differs at {[hex(k) for k in diffs(hs, hr)]}")
         if diffs(s2, r2) != [off("vidP_Sparse")]:
             raise Fail(f"{what}: VID_PAGE2 differs at {[hex(k) for k in diffs(s2, r2)]}")
@@ -861,6 +877,673 @@ def case_raw_after_sparse():
             raise Fail(f"kind 1: {stop}, (vidRawTag, vidSpaSec) = {(tag, cnt)}")
 
 
+# --------------------------------------------------------------------------- the frame routine
+
+import nxv2dec                                                  # noqa: E402
+import nxv2sparse as sps                                        # noqa: E402
+
+TICK = 1792                 # T per CTC 0 tick: a stereo pair or a mono byte (15625 Hz, 28 MHz)
+T_DDX = {0x21: 14, 0x2A: 20, 0xE9: 8, 0x6F: 8, 0x7D: 8, 0xE5: 15, 0xE1: 14}
+T_FDX = {0x21: 14, 0xE9: 8, 0xE5: 15, 0xE1: 14}
+PAL_NRS = (0x40, 0x41, 0x43, 0x44)
+NR_L2_BANK = 0x12
+
+
+def tstep(mc):
+    """vidraw_contract.tstep plus the IX and IY opcodes KQ runs."""
+    m, pc = mc.mem, mc.cpu.pc
+    op = m[pc]
+    if op in (0xDD, 0xFD):
+        t = (T_DDX if op == 0xDD else T_FDX).get(m[(pc + 1) & 0xFFFF])
+        if t is None:
+            raise Fail(f"tstep: {op:02X} {m[(pc + 1) & 0xFFFF]:02X} at ${pc:04X} has no T entry")
+        mc.cpu.step()
+        return t
+    return vc.tstep(mc)
+
+
+class SpaMachine(vc.LoopMachine):
+    """LoopMachine whose port $FE reads a key down while key(machine) is true, logging every
+    next register write with the sound consumed then and the section being decoded."""
+
+    def __init__(self, syms):
+        super().__init__(syms)
+        self.key, self.consumed, self.section, self.wlog = None, 0, -1, []
+
+    def port_in(self, port):
+        if port & 0xFF == 0xFE:
+            return 0xFE if self.key and self.key(self) else 0xFF
+        return super().port_in(port)
+
+    def nextreg(self, n, v):
+        self.wlog.append((n, v, self.consumed, self.section))
+        super().nextreg(n, v)
+
+
+def spa_clip(w, h, ch, kinds, seed=1, pal_seed=None):
+    """A sparse clip of the kinds (header and sections, as nxv2_selftest builds one): kind 1
+    and 0 random full pictures (kind 1 with a palette sector), kind 2 a change of the screen
+    it is painted on, kind 3 none; each section's sound distinct. -> (bytes, padded)."""
+    rng = np.random.default_rng(seed)
+    _r, _n, real, padded = nxv2enc.audio_layout(25, ch, raw=True)
+    shown = np.zeros((320, 256), np.uint8)
+    hidden = shown.copy()
+    secs = []
+    for i, k in enumerate(kinds):
+        if k == 3:
+            secs.append((k, b"", None))
+            continue
+        if k in (0, 1):
+            pic = rng.integers(0, 256, (w, h), dtype=np.uint8)
+            pal = bytes(rng.integers(0, 256, 512, dtype=np.uint8)) if k == 1 else None
+            secs.append((k, pic.tobytes(), pal))
+            new = sps.to_memory(pic, w, h, base=hidden)
+        else:
+            area = np.array(sps.from_memory(hidden, w, h)).reshape(w, h).copy()
+            x, y = int(rng.integers(0, w - 40)), int(rng.integers(0, h - 24))
+            area[x:x + 40, y:y + 24] ^= 0x5A
+            area[int(rng.integers(0, w)), :] ^= 0x33
+            area[::7, int(rng.integers(0, h))] = 7
+            new = sps.to_memory(area, w, h, base=hidden)
+            secs.append((k, sps.picture_bytes(sps.plan_picture(hidden, new)), None))
+        hidden, shown = shown, new
+    cap = nxv2enc.raw_layout(w, h, 320)["cap_blocks"]
+    hdr = nxv2enc.pack_header(width=320, height=h, fps=25, channels=ch, arate=15625,
+                              frame_count=len(kinds) - 1, audio_bytes_per_frame=real,
+                              ring_start_margin_blocks=cap, per_frame_cap_blocks=cap,
+                              raw_width=w, flags=0x13, sparse=True)
+    body = b"".join(nxv2enc.emit_sparse_section(
+        bytes((i * 37 + j * 11 + 1) & 0x7F for j in range(real)), padded, k, p, pal)
+        for i, (k, p, pal) in enumerate(secs))
+    return hdr + body, padded
+
+
+def ref_screens(buf, passes=1):
+    """[(front, back, switched)] after each section, picture areas in memory form, both
+    screens kept as nxv2dec._iter_sparse_frames keeps them, passes times in a row."""
+    hdr = nxv2enc.unpack_header(buf)
+    w, h = hdr["raw_width"], hdr["height"] or 256
+    got = list(nxv2dec._iter_sparse_frames(buf, hdr))
+    front = back = sps.to_memory(np.zeros((w, h), np.uint8), w, h)
+    out = []
+    for _ in range(passes):
+        for _pal, surf, sw, _s, _u in got:
+            if sw:
+                front, back = sps.to_memory(surf.reshape(w, h), w, h), front
+            out.append((front, back, sw))
+    return out
+
+
+def surface(mc, bank):
+    mc.sync()
+    return np.frombuffer(bytes(mc.phys[bank * 0x4000:bank * 0x4000 + 0x14000]),
+                         np.uint8).reshape(320, 256)
+
+
+def spa_session(buf, w, h, ch, loop=False, passes=1):
+    """A SpaMachine after the sparse open of buf's header (stage: the parse, the schedule, the
+    raw and sparse staging), the session cells as the orchestrator and l2setup leave them, both
+    surfaces zero, the card serving the sections (loop: then a header block and the sections,
+    passes more times). MMU7 VID_PAGE, MMU6 page 12. -> (mc, card, info)."""
+    mc = machine(SpaMachine)
+
+    def tweak(m):
+        m.map(7, S("VID_PAGE"))
+        m.poke("vidMonoDma", 0)                 # mono from CTC 0's handler: HL' is the pointer
+        m.map(7, S("VID_PAGE2"))
+    if stage(mc, buf[:512], w, h, tweak=tweak) is not None:
+        raise Fail(f"{w}x{h}: the sparse open failed")
+    mapnr(mc, 6, 12)
+    mapnr(mc, 7, S("VID_PAGE"))
+    hdr = nxv2enc.unpack_header(buf)
+    nsec = hdr["frame_count"] + 1
+    if mc.peek("vidFrames", 2) != nsec:
+        raise Fail(f"vidFrames {mc.peek('vidFrames', 2)} after the open, expected {nsec}")
+    sectors = blocks(buf[512:])
+    one = len(sectors)
+    if loop:
+        for _ in range(passes):
+            sectors += [buf[:512]] + blocks(buf[512:])
+    _r, _n, real, padded = nxv2enc.audio_layout(25, ch, raw=True)
+    sec = -(-w * h // 512)
+    for name, v in (("l2BackBank", BACK_BANK), ("l2FrontBank", vc.FRONT_BANK),
+                    ("vidStreaming", 0), ("vidDsCrcDue", 0), ("vidDsFrmBlk", 0),
+                    ("vidDsBound", sec + 1 + padded // 512 + 1), ("vidApadBlk", padded // 512),
+                    ("vidLoopMode", int(loop)), ("vidStrmEntryCnt", 1), ("vidStrmEntryIdx", 1),
+                    ("vidWinOpenH", 1), ("vidPalCtrl", 0), ("vidPalPending", 0),
+                    ("vidInSpan", 0), ("vidCtcTc", 112)):
+        mc.poke(name, v)
+    for name, v in (("vidAudFeedRem", 0), ("vidDsAudBlkRem", 0), ("vidStrmRunBlkH", one),
+                    ("vidFramesLeft", nsec)):
+        mc.poke16(name, v)
+    mc.poke("vidStrmRemainBlk", one.to_bytes(3, "little"))
+    for n in ("vidRlDiv", "vidRlSpinDiv"):
+        if n in SYMS:
+            mc.poke(n, 250)
+    base, ring = S("vidAudBuf"), S("NXV_AUD_RING")
+    mc.mem[base:base + ring] = bytes([0xEE]) * ring
+    for bank in (BACK_BANK, vc.FRONT_BANK):
+        mc.load_phys(bank * 0x4000, bytes(0x14000))
+    card = Card(sectors, waits=1)
+    mc.set_card(card)
+    return mc, card, {"real": real, "nsec": nsec, "one": one, "w": w, "h": h, "ch": ch}
+
+
+def spa_run(mc, card, info, stop_loops, delays=None, budget=40_000_000):
+    """vid_run from ld (vidDecSp),sp before .ixp1 (the preload, the CTC arm at the field tick)
+    through the frame loop until its stop_loops-th return to .frameloop, vid_run.restore or an
+    abort. CTC 0's raw handler is modelled: HL' += 2 (stereo) or 1 per 1792 T while interrupts
+    are on, counting an under-run when it reads a byte the pump has not written. delays:
+    {section: T} spent once, interrupts on, at that section's paint entry (vid_spa_kqn or
+    vid_raw_frame). Snapshots at every .frameloop entry. -> dict."""
+    cpu = mc.cpu
+    start = S("vid_run.ixp1") - 4
+    cpu.sp = STACK
+    cpu.push(RET)
+    cpu.pc, cpu.iff = start, 1
+    base, ring = S("vidAudBuf"), S("NXV_AUD_RING")
+    bpt = 2 if info["ch"] == 2 else 1
+    delays = dict(delays or {})
+    loop, phase = S("vid_run.frameloop"), S("vid_run.phase")
+    go, hold, paint = S("vid_spa_go"), S("spa_hold"), {S("vid_spa_kqn"), S("vid_raw_frame")}
+    stops = {S("vid_dec_abort"): "vid_dec_abort", S("vid_dec_abort_pos"): "vid_dec_abort_pos",
+             S("vid_run.restore"): "vid_run.restore"}
+    rl = S("vid_rl_poll") if "vid_rl_poll" in SYMS else None
+    rewind = S("vid_loop_rewind")
+    r = {"snaps": [], "events": [], "urun": 0, "why": None}
+    acc, loops, written, last_wr, consumed = 0, 0, 0, base, 0
+
+    def snap():
+        mc.sync()
+        fb, bb = mc.peek("l2FrontBank"), mc.peek("l2BackBank")
+        r["snaps"].append({"consumed": consumed, "now": mc.now, "wlog": len(mc.wlog),
+                           "front": fb, "back": bb, "phys_f": surface(mc, fb),
+                           "phys_b": surface(mc, bb)})
+    while True:
+        pc = cpu.pc
+        if pc in stops:
+            r["why"] = (stops[pc], cpu.a)
+            if pc == S("vid_run.restore"):
+                snap()
+            break
+        if pc == rl:
+            cpu.pc = cpu.pop()
+            continue
+        if pc == rewind:                        # the direct rewind, modelled (see case_loop)
+            card.pos += 2 + 1 + 1 + 512             # CRC, wait, token, the header block
+            mc.poke("vidDsCrcDue", 1)
+            mc.poke16("vidStrmRunBlkH", info["one"])
+            mc.poke("vidStrmRemainBlk", info["one"].to_bytes(3, "little"))
+            mc.poke("vidDsFrmBlk", mc.peek("vidDsFrmBlk") + 1)
+            mc.poke("vidInSpan", 0)
+            r["events"].append(("rewind", mc.section, mc.now, consumed))
+            cpu.pc = cpu.pop()
+            continue
+        if pc == loop:
+            snap()
+            if loops >= stop_loops:
+                break
+            mc.section = loops
+            loops += 1
+        elif mc.mmu[6] != SCHED_PAGE and 0xC000 <= pc < 0xE000:
+            pass                                # page B's program at page A's addresses
+        elif pc == go:
+            r["events"].append(("start", mc.section, mc.now, consumed))
+        elif pc == hold:
+            r["events"].append(("end", mc.section, mc.now, consumed))
+        elif pc in paint and mc.section in delays:
+            acc += delays.pop(mc.section)
+            r["events"].append(("delay", mc.section, mc.now, consumed))
+        if pc == phase:
+            fc = S("frameCounter")
+            mc.mem[fc] = (mc.mem[fc] + 1) & 0xFF
+        t = tstep(mc)
+        mc.now += t
+        if mc.armed:
+            acc += t
+            while acc >= TICK and cpu.iff:
+                acc -= TICK
+                wr = mc.peek("vidAudWr", 2)
+                written += (wr - last_wr) % ring
+                last_wr = wr
+                if consumed + bpt > written:
+                    r["urun"] += 1
+                hl = vc.alt_hl(cpu) + bpt
+                vc.set_alt_hl(cpu, base if hl >= base + ring else hl)
+                consumed += bpt
+                mc.consumed = consumed
+        budget -= 1
+        if budget <= 0:
+            r["why"] = ("budget", 0)
+            break
+    r["consumed"] = consumed
+    return r
+
+
+def by_section(r, kind):
+    """{section: consumed} at the first event of the kind in each section."""
+    out = {}
+    for k, s, _now, c in r["events"]:
+        if k == kind and s not in out:
+            out[s] = c
+    return out
+
+
+def switches(mc, r, i):
+    """The NR $12 and palette writes made while section i was decoded and presented."""
+    lo = r["snaps"][i]["wlog"]
+    hi = r["snaps"][i + 1]["wlog"] if i + 1 < len(r["snaps"]) else len(mc.wlog)
+    w = mc.wlog[lo:hi]
+    return [x for x in w if x[0] == NR_L2_BANK], [x for x in w if x[0] in PAL_NRS]
+
+
+def dbg(mc, name, n=2):
+    return mc.peek(name, n) if name in SYMS else None
+
+
+def check_session(mc, r, info, want, kinds, what):
+    """Every section of a run against ref_screens: both surfaces, a switch exactly where the
+    reference switches (the NR $12 value the new front bank), no palette write but at a kind 1
+    section; paint start no earlier than (g-1) periods of sound and the switch no earlier than
+    g periods (g the section's place in the run), each within a few ticks of the later of its
+    due point and the previous switch or the paint's end. -> (starts, ends, switch points)."""
+    a, bpt = info["real"], 2 if info["ch"] == 2 else 1
+    n = len(want)
+    if len(r["snaps"]) < n + 1:
+        raise Fail(f"{what}: stopped after {len(r['snaps']) - 1} sections: {r['why']}")
+    starts, ends = by_section(r, "start"), by_section(r, "end")
+    sw_at, prev_sw = {}, 0
+    slack_start, slack_sw = 80 * bpt, 3 * bpt
+    for g in range(n):
+        front, back, sw = want[g]
+        k = kinds[g % len(kinds)]
+        s = r["snaps"][g + 1]
+        if not np.array_equal(s["phys_f"], front) or not np.array_equal(s["phys_b"], back):
+            f = "front" if not np.array_equal(s["phys_f"], front) else "back"
+            raise Fail(f"{what} section {g} (kind {k}): the {f} surface differs")
+        l2, pal = switches(mc, r, g)
+        if len(l2) != int(sw) or (sw and l2[0][1] != r["snaps"][g + 1]["front"]):
+            raise Fail(f"{what} section {g} (kind {k}): NR $12 writes {l2}, switched {sw}")
+        if pal and k != 1:
+            raise Fail(f"{what} section {g} (kind {k}): palette writes {pal[:3]}")
+        if g == 0:
+            continue
+        st = starts[g]
+        if st < (g - 1) * a or st > max((g - 1) * a, prev_sw) + slack_start:
+            raise Fail(f"{what} section {g}: paint started at {st} bytes, due {(g - 1) * a}, "
+                       f"previous switch {prev_sw}")
+        if sw:
+            c = l2[0][2]
+            if c < g * a or c > max(g * a, ends[g]) + slack_sw:
+                raise Fail(f"{what} section {g}: switched at {c} bytes, due {g * a}, paint "
+                           f"ended {ends[g]}")
+            sw_at[g] = prev_sw = c
+        else:
+            prev_sw = max(prev_sw, starts[g])
+    return starts, ends, sw_at
+
+
+def check_counts(mc, r, kinds, ends, n, what, slip=0):
+    """DEBUG: SPA= pictures, late paints (when no paint ended within 4 bytes of its due
+    point), kind 3 sections, SLIP= and URUN= against the run."""
+    if "vidSpaPic" not in SYMS:
+        return
+    a = r["a"]
+    ks = [kinds[g % len(kinds)] for g in range(n)]
+    pics = sum(1 for k in ks if k != 3)
+    late = [g for g in range(1, n) if ks[g] != 3 and ends[g] >= g * a]
+    near = [g for g in range(1, n) if ks[g] != 3 and abs(ends[g] - g * a) <= 4]
+    got = (dbg(mc, "vidSpaPic"), dbg(mc, "vidSpaNone"), dbg(mc, "vidSpaSlip", 1),
+           dbg(mc, "vidUrunCnt"))
+    if got[:3] != (pics, ks.count(3), slip) or (not slip and got[3]):
+        raise Fail(f"{what}: SPA pictures/none/SLIP/URUN {got}, expected {pics}/{ks.count(3)}/"
+                   f"{slip}/0")
+    if not near and dbg(mc, "vidSpaLate") != len(late):
+        raise Fail(f"{what}: late paints {dbg(mc, 'vidSpaLate')}, expected {late}")
+
+
+KINDS6 = (3, 1, 0, 2, 3, 2)
+
+
+def case_frame_kinds():
+    """The six-section clip of the format tests (kinds 3, 1, 0, 2, 3, 2) at 320x256 stereo
+    and 280x224 mono (letterboxed), through the emitted vid_run from the preload: after every
+    section both surfaces are nxv2dec's two screens and the switches fall where it switches;
+    no palette write but at kind 1; each paint starts once the sound up to two sections back
+    has played and each switch waits for the sound up to the section before (the routine's
+    hold) or the paint's end; no under-run; the play-once drain waits out the last section's
+    own sound; DEBUG: the SPA= counters."""
+    for w, h, ch in ((320, 256, 2), (280, 224, 1)):
+        what = f"{w}x{h} {'stereo' if ch == 2 else 'mono'}"
+        buf, _ = spa_clip(w, h, ch, KINDS6, seed=w + h)
+        mc, card, info = spa_session(buf, w, h, ch)
+        r = spa_run(mc, card, info, stop_loops=99)
+        r["a"] = info["real"]
+        if r["why"] is None or r["why"][0] != "vid_run.restore":
+            raise Fail(f"{what}: ended with {r['why']}")
+        if card.pos != len(card.stream):
+            raise Fail(f"{what}: card at {card.pos} of {len(card.stream)}")
+        want = ref_screens(buf)
+        _st, ends, _sw = check_session(mc, r, info, want, KINDS6, what)
+        n = info["nsec"]
+        if not n * info["real"] <= r["consumed"] <= n * info["real"] + 8:
+            raise Fail(f"{what}: the drain ended at {r['consumed']} bytes, the last section's "
+                       f"sound ends at {n * info['real']}")
+        if r["urun"]:
+            raise Fail(f"{what}: {r['urun']} under-run ticks")
+        check_counts(mc, r, KINDS6, ends, n, what)
+
+
+def spa_staged():
+    """A SpaMachine after a 320x256 stereo sparse open (flags $33), from a snapshot, MMU6
+    page 12 and MMU7 VID_PAGE."""
+    key = ("spa", 0x33, 2)
+    if key not in _STAGED:
+        mc = machine(SpaMachine)
+        if stage(mc, header(0x33, 2), 320, 256) is not None:
+            raise Fail("the 320x256 sparse open failed")
+        mapnr(mc, 6, 12)
+        mapnr(mc, 7, S("VID_PAGE"))
+        mc.sync()
+        _STAGED[key] = (mc, (bytes(mc.phys), list(mc.mmu), dict(mc.nr)))
+    mc, snap = _STAGED[key]
+    restore(mc, snap)
+    mc.wlog, mc.key = [], None
+    return mc
+
+
+def unit_frame(kind, count, data, rem=-1, prev=None, run=1000, remain=0x12345, rd=None,
+               key=None, first=0, left=5, loop=0, walk=None, rdprev=0):
+    """vid_spa_frame alone on a staged 320x256 stereo session: vidSpaSec / vidRawTag the
+    count and kind, a CRC pending, the card serving data, the back surface prev, the play
+    pointer at vidAudBuf with vidAudRdPrev there and vidPaceRem rem; first: the first-section
+    flag; rd: positions vid_raw_rdv returns in turn (it is trapped); key(mc): a key down;
+    walk: HL vid_run_walk_h returns (trapped). -> (mc, card, A or Stop, rd calls)."""
+    mc = spa_staged()
+    base = S("vidAudBuf")
+    for name, v in (("vidSpaSec", count), ("vidRawTag", kind), ("l2BackBank", BACK_BANK),
+                    ("l2FrontBank", vc.FRONT_BANK), ("vidDsCrcDue", 1), ("vidPalCtrl", 0),
+                    ("vidPalPending", 0), ("vidLoopMode", loop)):
+        mc.poke(name, v)
+    for name, v in (("vidStrmRunBlkH", run), ("vidPaceRem", rem & 0xFFFF),
+                    ("vidAudRdPrev", base + rdprev), ("vidFramesLeft", left)):
+        mc.poke16(name, v)
+    mc.poke("vidStrmRemainBlk", remain.to_bytes(3, "little"))
+    mc.phys[SCHED_PAGE * SLOT + S("vid_spa_go.first") - 0xC000] = first
+    mc.load_phys(BACK_BANK * 0x4000, np.ascontiguousarray(
+        prev if prev is not None else np.zeros((320, 256), np.uint8)).tobytes())
+    mc.load_phys(vc.FRONT_BANK * 0x4000, bytes(0x14000))
+    vc.set_alt_hl(mc.cpu, base)
+    card = Card(blocks(data), waits=1, crc_first=True) if data else Card([], crc_first=True)
+    mc.set_card(card)
+    mc.key = key
+    calls = [0]
+    traps = dict(aborts())
+    if "vid_rl_poll" in SYMS:
+        traps[S("vid_rl_poll")] = vc.ret_trap(lambda c: None)
+    if rd is not None:
+        def rdv(cpu):
+            cpu.hl = rd(calls[0])
+            calls[0] += 1
+            cpu.pc = cpu.pop()
+        traps[S("vid_raw_rdv")] = rdv
+    walks = []
+    if walk is not None:
+        def wk(cpu):
+            walks.append(cpu.hl)
+            cpu.hl, cpu.fc = walk, 0
+            cpu.pc = cpu.pop()
+        traps[S("vid_run_walk_h")] = wk
+    mc.sync()
+    mc.before = bytes(mc.phys)
+    mc.walks = walks
+    try:
+        cpu = mc.run("vid_spa_frame", traps=traps, budget=6_000_000)
+        out = cpu.a
+    except Stop as e:
+        out = e
+    mc.sync()
+    return mc, card, out, calls[0]
+
+
+def frame_allow(extra=()):
+    """Writes vid_spa_frame may make: the back surface, page A's block and VR_SCRATCH, the hot
+    cells a frame owns, the DEBUG counters, the stack."""
+    blk, lim = S("VR_SPA") - 0xC000, S("VR_SCHED_LIMIT") - 0xC000
+    scr = S("VR_SCRATCH") - 0xC000
+    hot = set(hot_cells())
+    for name, n in (("vidPaceRem", 2), ("vidSpaPic", 2), ("vidSpaLate", 2), ("vidSpaNone", 2),
+                    ("vidSpaSlip", 1), ("vidPalCtrl", 1)) + tuple(extra):
+        if name in SYMS:
+            hot |= {off(name) + k for k in range(n)}
+    a = {SCHED_PAGE: lambda k: blk <= k < lim or scr <= k < scr + 512,
+         5: lambda k: (STACK - 0x100) - 0xA000 <= k < STACK - 0xA000,
+         S("VID_PAGE"): lambda k: k in hot}
+    for p in range(BACK_BANK * 2, BACK_BANK * 2 + 10):
+        a[p] = True
+    return a
+
+
+def light_picture(seed=5):
+    """(prev, picture bytes, the surface after, sectors) for a small kind 2 change."""
+    rng = np.random.default_rng(seed)
+    prev = rng.integers(0, 256, (320, 256), dtype=np.uint8)
+    tgt = prev.copy()
+    tgt[30:70, 10:40] ^= 0x5A
+    tgt[200, :] ^= 0x11
+    data = sps.picture_bytes(sps.plan_picture(prev, tgt))
+    return prev, data, sps.apply_picture(prev, data), len(data) // 512
+
+
+def case_frame_never_early():
+    """A light kind 2 picture, vid_raw_rdv serving the play pointer in steps of 7 bytes from
+    vidAudBuf + 8000 (across the ring end) with vidPaceRem 300: the routine keeps polling
+    until 301 bytes have played and returns VOP_KFLIP at that poll (44 reads), the pacing
+    cells unchanged, the picture on the back surface. vidPaceRem -5: no read, at once; 0, or
+    the first read past the point: one read. DEBUG: SPA= pictures 1, late 0 or 1. The frame
+    loop runs (sparse frame - kinds, heavy picture) check every switch against its due point."""
+    prev, data, after, n = light_picture()
+    base = S("vidAudBuf")
+    for rem, step, first_at, want_calls, late in ((300, 7, 0, 44, 0), (-5, 7, 0, 0, 1),
+                                                  (0, 7, 0, 1, 1), (300, 7, 400, 1, 1)):
+        what = f"vidPaceRem {rem}, first read +{first_at}"
+
+        def rd(i, first_at=first_at, step=step):
+            return base + (8000 + first_at + i * step) % 8192
+        mc, card, out, calls = unit_frame(2, n, data, rem=rem, prev=prev, rd=rd, rdprev=8000)
+        if out != S("VOP_KFLIP") or calls != want_calls:
+            raise Fail(f"{what}: {out}, {calls} pointer reads, expected VOP_KFLIP after "
+                       f"{want_calls}")
+        if not np.array_equal(surface(mc, BACK_BANK), after) or card.pos != len(card.stream):
+            raise Fail(f"{what}: the picture or the card")
+        if (mc.peek("vidPaceRem", 2), mc.peek("vidAudRdPrev", 2)) != (rem & 0xFFFF, base + 8000):
+            raise Fail(f"{what}: the pacing cells written")
+        if "vidSpaPic" in SYMS and (dbg(mc, "vidSpaPic"), dbg(mc, "vidSpaLate")) != (1, late):
+            raise Fail(f"{what}: SPA pictures/late {dbg(mc, 'vidSpaPic')}/"
+                       f"{dbg(mc, 'vidSpaLate')}")
+        stray_writes(mc.before, bytes(mc.phys), frame_allow())
+
+
+def case_frame_heavy():
+    """Kinds 3, 1, 0, 2, 2, 2, 2 at 320x256 stereo through vid_run, section 3's paint made
+    1.3 periods long: it switches when its paint ends, section 4's paint starts at once and
+    switches no earlier than its due point (a light picture after a heavy one), and with the
+    modelled handler consuming the sound the ring never runs dry (no under-run tick; DEBUG
+    URUN= 0). Then a paint of 2.3 periods (section 2 of kinds 3, 1, 2, 2, 2, 2): a whole
+    period late, so the pacing drops the deficit; the session plays to its end with every
+    picture right, the next switch a period after the late one; the ring ran dry (the model
+    and DEBUG URUN= see it) and DEBUG SLIP= 1."""
+    kinds = (3, 1, 0, 2, 2, 2, 2)
+    buf, _ = spa_clip(320, 256, 2, kinds, seed=9)
+    mc, card, info = spa_session(buf, 320, 256, 2)
+    a = info["real"]
+    r = spa_run(mc, card, info, stop_loops=99, delays={3: (13 * a // 20 + 1) * TICK})
+    r["a"] = a
+    if r["why"] is None or r["why"][0] != "vid_run.restore":
+        raise Fail(f"heavy: ended with {r['why']}")
+    starts, ends, sw = check_session(mc, r, info, ref_screens(buf), kinds, "heavy")
+    if ends[3] - starts[3] < 1.3 * a or sw[3] <= 3 * a:
+        raise Fail(f"heavy: section 3 painted {starts[3]}..{ends[3]}, switched {sw[3]}")
+    if starts[4] > sw[3] + 80 * 2 or sw[4] < 4 * a:
+        raise Fail(f"heavy: section 4 started {starts[4]} (section 3 switched {sw[3]}), "
+                   f"switched {sw[4]}")
+    if r["urun"]:
+        raise Fail(f"heavy: {r['urun']} under-run ticks")
+    check_counts(mc, r, kinds, ends, info["nsec"], "heavy")
+    # a whole period late: the deficit dropped, picture and sound a period later
+    kinds = (3, 1, 2, 2, 2, 2)
+    buf, _ = spa_clip(320, 256, 2, kinds, seed=11)
+    mc, card, info = spa_session(buf, 320, 256, 2)
+    r = spa_run(mc, card, info, stop_loops=99, delays={2: (23 * a // 20 + 1) * TICK})
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or card.pos != len(card.stream):
+        raise Fail(f"slip: ended with {r['why']}, card at {card.pos} of {len(card.stream)}")
+    want = ref_screens(buf)
+    for g in range(1, info["nsec"]):
+        s = r["snaps"][g + 1] if g + 1 < len(r["snaps"]) else None
+        if s is not None and not np.array_equal(s["phys_f"], want[g][0]):
+            raise Fail(f"slip: section {g} front surface differs")
+    sw = {g: switches(mc, r, g)[0][0][2] for g in range(1, info["nsec"])}
+    if sw[3] < sw[2] + a or abs(sw[4] - sw[3] - a) > 4:
+        raise Fail(f"slip: switches {sw}, expected section 3 a period after section 2")
+    if "vidSpaSlip" in SYMS and (dbg(mc, "vidSpaSlip", 1) != 1 or not dbg(mc, "vidUrunCnt")):
+        raise Fail(f"slip: SLIP= {dbg(mc, 'vidSpaSlip', 1)}, URUN= {dbg(mc, 'vidUrunCnt')}, "
+                   f"expected 1 and the under-run counted")
+    if not r["urun"]:
+        raise Fail("slip: the model saw no under-run past the one-period margin")
+
+
+def case_frame_none():
+    """Kinds 3, 1, 3, 3, 3, 0 at 320x256 stereo: the three kind 3 sections in a row write no
+    NR $12 and no palette register and leave both surfaces as they were; the sound runs on
+    (no under-run) and section 5 still switches at its due point; DEBUG: 4 kind 3 sections."""
+    kinds = (3, 1, 3, 3, 3, 0)
+    buf, _ = spa_clip(320, 256, 2, kinds, seed=3)
+    mc, card, info = spa_session(buf, 320, 256, 2)
+    r = spa_run(mc, card, info, stop_loops=99)
+    r["a"] = info["real"]
+    if r["why"] is None or r["why"][0] != "vid_run.restore":
+        raise Fail(f"no picture: ended with {r['why']}")
+    _st, ends, _sw = check_session(mc, r, info, ref_screens(buf), kinds, "no picture")
+    for g in (2, 3, 4):
+        l2, pal = switches(mc, r, g)
+        same = all(np.array_equal(r["snaps"][g + 1][k], r["snaps"][2][k])
+                   for k in ("phys_f", "phys_b"))
+        if l2 or pal or not same:
+            raise Fail(f"no picture: section {g}: NR $12 {l2}, palette {pal[:3]}, surfaces "
+                       f"kept {same}")
+    if r["urun"]:
+        raise Fail(f"no picture: {r['urun']} under-run ticks")
+    check_counts(mc, r, kinds, ends, info["nsec"], "no picture")
+
+
+def case_frame_bad_count():
+    """vid_spa_frame on a staged session, the count charged against the kind: kind 2 with
+    count 0 (no read), one less than the picture uses (stops at the open past the count, that
+    sector unread), one more (the decoder ends with a sector left unread); kind 0 at 159 and
+    161, kind 1 at 160, kind 3 at 1 (no read); kind 2 past vidStrmRemainBlk (no read): each a
+    stop through vid_dec_abort_pos, no write outside the back surface and the cells a frame
+    owns. Controls: the right count returns VOP_KFLIP with the picture applied, card at its
+    end, the fast open; a run shorter than the picture takes the counted open (one walk);
+    kind 1 at 161 is the raw picture and its palette sector."""
+    prev, data, after, n = light_picture(seed=8)
+    op, ovr = S("VID_ERR_OP"), S("VID_ERR_SRCOVR")
+    pad = data + bytes(512)
+    rows = (("kind 2 count 0", 2, 0, data, op, 0),
+            ("kind 2 one short", 2, n - 1, data, ovr, (n - 1) * 516),
+            ("kind 2 one over", 2, n + 1, pad, op, n * 516),
+            ("kind 0 count 159", 0, 159, bytes(160 * 512), op, 0),
+            ("kind 0 count 161", 0, 161, bytes(160 * 512), op, 0),
+            ("kind 1 count 160", 1, 160, bytes(161 * 512), op, 0),
+            ("kind 3 count 1", 3, 1, bytes(512), op, 0))
+    for what, kind, count, d, code, pos in rows:
+        mc, card, out, _ = unit_frame(kind, count, d, prev=prev)
+        if not isinstance(out, Stop) or not vc.reached(out, "vid_dec_abort_pos") or out.a != code:
+            raise Fail(f"{what}: {out}, expected vid_dec_abort_pos with ${code:02X}")
+        if card.pos != pos:
+            raise Fail(f"{what}: card at {card.pos}, expected {pos}")
+        stray_writes(mc.before, bytes(mc.phys), frame_allow())
+    mc, card, out, _ = unit_frame(2, n, data, prev=prev, remain=n - 1)
+    if not isinstance(out, Stop) or out.a != ovr or card.pos:
+        raise Fail(f"kind 2 past the file: {out}, card at {card.pos}")
+    for run, walks in ((1000, 0), (n - 1, 1)):
+        mc, card, out, _ = unit_frame(2, n, data, prev=prev, run=run, walk=500)
+        entry = mc.peek("vr_sector_n", 2)
+        want_e = S("VR_ENT_FAST") if not walks else S("VR_ENT_CROSS")
+        if out != S("VOP_KFLIP") or card.pos != len(card.stream) or len(mc.walks) != walks \
+                or entry != want_e or not np.array_equal(surface(mc, BACK_BANK), after):
+            raise Fail(f"kind 2 run {run}: {out}, card {card.pos}/{len(card.stream)}, walks "
+                       f"{len(mc.walks)}, entry ${entry:04X}")
+        stray_writes(mc.before, bytes(mc.phys), frame_allow())
+    px = bytes((i * 7 + 3) & 255 for i in range(320 * 256))
+    mc, card, out, _ = unit_frame(1, 161, bytes(range(256)) * 2 + px, prev=prev)
+    if out != S("VOP_KFLIP") or card.pos != len(card.stream) or mc.peek("vidPalPending") != 1 \
+            or not np.array_equal(surface(mc, BACK_BANK), sps.to_memory(px, 320, 256)):
+        raise Fail(f"kind 1 count 161: {out}, card {card.pos}/{len(card.stream)}, pending "
+                   f"{mc.peek('vidPalPending')}")
+
+
+def case_frame_stop_key():
+    """The stop key in the hold: vid_spa_frame with the play pointer never reaching the point
+    returns VOP_KFLIP at the first poll that sees a key down. Through vid_run (kinds 3, 1, 0,
+    2, 2, 2 at 320x256 stereo), a key down from part way into section 3's hold: section 3
+    switches before its due point, at once, and the frame loop then stops at vid_run.restore
+    without decoding another section."""
+    prev, data, _after, n = light_picture()
+    base = S("vidAudBuf")
+    seen = []
+    mc, card, out, calls = unit_frame(2, n, data, rem=300, prev=prev, rd=lambda i: base + 10,
+                                      key=lambda m: seen.append(1) or len(seen) > 6)
+    if out != S("VOP_KFLIP") or len(seen) != 7 or calls != 7:
+        raise Fail(f"unit: {out}, {len(seen)} key reads, {calls} pointer reads, expected 7, 7")
+    kinds = (3, 1, 2, 2, 2, 2)
+    buf, _ = spa_clip(320, 256, 2, kinds, seed=4)
+    mc, card, info = spa_session(buf, 320, 256, 2)
+    a = info["real"]
+    hold3 = {}
+
+    def key(m):
+        if m.section == 3 and m.consumed >= 3 * a - 300 and "at" not in hold3:
+            hold3["at"] = m.consumed
+        return "at" in hold3
+    mc.key = key
+    r = spa_run(mc, card, info, stop_loops=99)
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or "at" not in hold3:
+        raise Fail(f"loop: ended with {r['why']}, key at {hold3}")
+    l2, _ = switches(mc, r, 3)
+    starts = by_section(r, "start")
+    if len(l2) != 1 or not hold3["at"] <= l2[0][2] < 3 * a or max(starts) != 3:
+        raise Fail(f"loop: key at {hold3['at']}, section 3 switched {l2}, due {3 * a}, "
+                   f"sections started {sorted(starts)}")
+
+
+def case_frame_loop():
+    """Loop mode, kinds 3, 1, 0, 2, 3, 2 at 320x256 stereo, two passes and the next pass's
+    first section through vid_run; vid_loop_rewind is modelled (its direct path: the card past
+    the pass header block, a CRC pending, the run and the whole-pass remain reset, the frame
+    bound charged the block): every section of both passes leaves the surfaces the reference
+    keeps across the pass and switches where it does; the timing runs on across the pass -
+    section g's paint starts once (g - 1) periods have played and it switches at g periods or
+    its paint's end, so the first section's lead is taken once, not per pass; no under-run;
+    DEBUG: PASS 2, the counters over both passes."""
+    buf, _ = spa_clip(320, 256, 2, KINDS6, seed=21)
+    mc, card, info = spa_session(buf, 320, 256, 2, loop=True, passes=2)
+    n = info["nsec"]
+    r = spa_run(mc, card, info, stop_loops=2 * n)
+    r["a"] = info["real"]
+    if r["why"] is not None:
+        raise Fail(f"loop: stopped with {r['why']}")
+    rw = [e for e in r["events"] if e[0] == "rewind"]
+    if [e[1] for e in rw] != [n - 1, 2 * n - 1]:
+        raise Fail(f"loop: rewinds at sections {[e[1] for e in rw]}")
+    want = ref_screens(buf, passes=2)
+    _st, ends, _sw = check_session(mc, r, info, want, KINDS6, "loop")
+    if r["urun"]:
+        raise Fail(f"loop: {r['urun']} under-run ticks")
+    check_counts(mc, r, KINDS6, ends, 2 * n, "loop")
+    if "vidLoopPass" in SYMS and mc.peek("vidLoopPass") != 2:
+        raise Fail(f"loop: vidLoopPass {mc.peek('vidLoopPass')}")
+
+
 CASES = [
     (3, "installer entries", case_install),
     (3, "kq matches the reference", case_reference),
@@ -873,6 +1556,13 @@ CASES = [
     (3, "sparse open - no room refused", case_open_noroom),
     (3, "sparse pump - kind and count", case_pump),
     (3, "raw open - unchanged", case_raw_after_sparse),
+    (4, "sparse frame - kinds", case_frame_kinds),
+    (4, "sparse frame - never early", case_frame_never_early),
+    (4, "sparse frame - heavy picture", case_frame_heavy),
+    (4, "sparse frame - no picture", case_frame_none),
+    (4, "sparse frame - bad count", case_frame_bad_count),
+    (4, "sparse frame - stop key in the wait", case_frame_stop_key),
+    (4, "sparse frame - loop pass", case_frame_loop),
 ]
 
 def main():

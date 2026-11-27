@@ -8,9 +8,10 @@ A capture is the header "#PLAY ccc pp ffff s v" (ccc = flag 140 in decimal, the 
 pp = vidPoolAtOpen, the free pool banks before that open, FF = no open ran; ffff =
 frameCounter; s = the sound path, S stereo or non-raw, C mono from CTC 0, D mono from the
 zxnDMA, - when no open staged a session; v = the raw reader, T column train, I inline, - on a
-non-raw session) and the non-empty screen rows 23-27: the open-refusal row, then the timeline
-report rows (FRM, RING, PLAY, LATE). A header without s and v (an older image) gives "-" for
-both. The table's Step is the capture number; raw_fit.read_playback reads its Step, Clip, SND,
+non-raw session) and the non-empty screen rows 23-28: the open-refusal row, then the timeline
+report rows (FRM, RING, PLAY, LATE, SPA: sparse pictures switched / painted past the due point /
+kind 3 sections, SLIP the pacing deficit drops). A header without s and v (an older image)
+gives "-" for both. The table's Step is the capture number; raw_fit.read_playback reads its Step, Clip, SND,
 VAR, PLAY, FRM, LATE and URUN columns. Absent fields print "-".
 
 A capture cut short (a line without its end, a field of the wrong width, a header cut, or the
@@ -24,18 +25,20 @@ import sys
 from pathlib import Path
 
 COLUMNS = ["Step", "Clip", "Pool", "SND", "VAR", "Row 23", "FRM", "ERR", "OP", "POS", "PASS",
-           "RING", "FILL", "SNAP", "PLAY", "NOM", "CHK", "LATE", "MAXL", "URUN", "RUNS"]
+           "RING", "FILL", "SNAP", "PLAY", "NOM", "CHK", "LATE", "MAXL", "URUN", "RUNS",
+           "SPA", "SLIP"]
 FIELDS = COLUMNS[6:]
 # hex digits per part, from vid_tl_report_body (src/video.asm)
 WIDTHS = {"FRM": (4, 4), "ERR": (2,), "OP": (2,), "POS": (6,), "PASS": (2,),
           "RING": (4, 4, 2), "FILL": (4,), "SNAP": (2,), "PLAY": (4,), "NOM": (4,),
-          "CHK": (8,), "LATE": (4,), "MAXL": (4,), "URUN": (4,), "RUNS": (2,)}
+          "CHK": (8,), "LATE": (4,), "MAXL": (4,), "URUN": (4,), "RUNS": (2,),
+          "SPA": (4, 4, 4), "SLIP": (2,)}
 assert list(WIDTHS) == FIELDS
 POOL_NONE = "FF"
 
 HEADER = "#PLAY "
 HEADER_RE = re.compile(r"#PLAY (\d{3}) ([0-9A-F]{2}) ([0-9A-F]{4})(?: ([SCD-]) ([TI-]))?")
-REPORT_ROW = re.compile(r"\s*(FRM|RING|PLAY|LATE)\s*=")
+REPORT_ROW = re.compile(r"\s*(FRM|RING|PLAY|LATE|SPA)\s*=")
 PAIR = re.compile(r"([A-Z]+)\s*=([0-9A-F/]*)")
 
 

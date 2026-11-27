@@ -674,7 +674,8 @@ def test_parse_playlog(tmp_path):
     assert {k: caps[0][k] for k in playlog.FIELDS} == {
         "FRM": "00FA/00FA", "ERR": "00", "OP": "00", "POS": "000000", "PASS": "01",
         "RING": "0000/0000/00", "FILL": "0001", "SNAP": "00", "PLAY": "01EE", "NOM": "01F4",
-        "CHK": "0051D039", "LATE": "0000", "MAXL": "0000", "URUN": "0000", "RUNS": "01"}
+        "CHK": "0051D039", "LATE": "0000", "MAXL": "0000", "URUN": "0000", "RUNS": "01",
+        "SPA": "-", "SLIP": "-"}
     assert all(caps[1][k] == "-" for k in playlog.FIELDS)
     assert (caps[2]["FRM"], caps[2]["PLAY"], caps[2]["NOM"], caps[2]["RUNS"]) == (
         "0001/0001", "0002", "0002", "00")
@@ -711,6 +712,29 @@ GOOD = "#PLAY 060 50 1A2B\r\n" + "".join(s + "\r\n" for s in PLAY_REPORT)
 
 def _cut(cap):
     return cap["Row 23"].startswith("TRUNCATED") and all(cap[k] == "-" for k in _playlog().FIELDS)
+
+
+def test_playlog_sparse_row(tmp_path):
+    """play log - sparse row: "SPA    =pppp/llll/nnnn SLIP=ss" (vid_tl_report_body's sixth row)
+    fills SPA and SLIP; a capture without it gives "-" for both; a short field or a row cut
+    without its end makes the capture TRUNCATED; SPA and SLIP are the table's last columns."""
+    playlog = _playlog()
+    spa = "SPA    =0123/0004/0010 SLIP=02"
+    caps = _caps(tmp_path, "#PLAY 060 50 1A2B S T\r\n" + "".join(s + "\r\n" for s in PLAY_REPORT)
+                 + spa + "\r\n" + GOOD)
+    assert [(c["SPA"], c["SLIP"], c["PLAY"]) for c in caps] == [
+        ("0123/0004/0010", "02", "01EE"), ("-", "-", "01EE")]
+    assert playlog.COLUMNS[-2:] == ["SPA", "SLIP"]
+    for bad in ("SPA    =0123/0004 SLIP=02\r\n", "SPA    =0123/0004/0010 SLIP=2\r\n",
+                "SPA    =0123/0004/0010 SLI"):
+        caps = _caps(tmp_path, GOOD + "#PLAY 061 4F 0100\r\n"
+                     + "".join(s + "\r\n" for s in PLAY_REPORT) + bad)
+        assert caps[0]["PLAY"] == "01EE" and _cut(caps[1]), (bad, caps[1])
+    out = tmp_path / "p.md"
+    p = tmp_path / "NXPLAY.TXT"
+    p.write_bytes((GOOD + spa + "\r\n").encode("ascii"))
+    assert playlog.main([str(p), "--out", str(out)]) == 0
+    assert "| 0123/0004/0010 | 02 |" in out.read_text(encoding="utf-8")
 
 
 def test_playlog_pool_ff(tmp_path):
