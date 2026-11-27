@@ -1,0 +1,142 @@
+## Per clip (gap: cheapest of 4, 6, 8, 10, 12, 16 per picture)
+
+fps = average shown frames a second; on time = share of shown pictures switched at their due time; worst = worst lateness in periods; out = source frames left out (of the clip's frames); full = forced full pictures.
+
+### Dither 0.5
+
+| Clip | frames | scenes | stereo fps | on time | worst | out | mono fps | on time | worst | out | full |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 12 Monkeys machines | 250 | 4 | 25.0 | 97% | 0.60 | 0 | 25.0 | 97% | 0.44 | 0 | 7 |
+| Big Buck Bunny | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| boat | 250 | 1 | 25.0 | 99% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Caprica bomb | 213 | 7 | 20.4 | 1% | 0.99 | 39 | 21.8 | 3% | 1.00 | 27 | 12 |
+| Caprica crowd | 210 | 6 | 24.3 | 66% | 0.94 | 6 | 24.8 | 75% | 0.89 | 2 | 8 |
+| Caprica light | 222 | 6 | 24.0 | 64% | 0.98 | 9 | 24.4 | 66% | 0.96 | 5 | 9 |
+| church | 247 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| dracula-carriage | 250 | 1 | 25.0 | 99% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| fringe car chase | 250 | 10 | 19.6 | 0% | 1.00 | 54 | 20.9 | 0% | 1.00 | 41 | 16 |
+| fringe corridor | 250 | 2 | 25.0 | 98% | 0.60 | 0 | 25.0 | 99% | 0.44 | 0 | 3 |
+| Fringe plane | 166 | 7 | 24.5 | 85% | 0.91 | 3 | 25.0 | 85% | 0.88 | 0 | 11 |
+| fringe plane strobe | 250 | 26 | 24.1 | 65% | 0.99 | 9 | 24.7 | 64% | 0.98 | 3 | 39 |
+| fringe snow | 250 | 1 | 21.9 | 0% | 0.99 | 31 | 23.5 | 0% | 0.99 | 15 | 1 |
+| From car | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| From car 2 | 250 | 2 | 23.5 | 50% | 1.00 | 15 | 24.4 | 49% | 0.99 | 6 | 3 |
+| From car 3 | 250 | 11 | 24.0 | 53% | 0.99 | 10 | 24.4 | 64% | 0.98 | 6 | 19 |
+| From diner | 250 | 2 | 22.9 | 60% | 0.99 | 21 | 23.6 | 57% | 1.00 | 14 | 3 |
+| Jellyfish | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Knight Rider bombs | 250 | 9 | 24.7 | 62% | 0.98 | 3 | 25.0 | 78% | 0.88 | 0 | 17 |
+| Knight Rider Opening | 250 | 10 | 24.9 | 86% | 0.91 | 1 | 24.9 | 90% | 0.89 | 1 | 18 |
+| Knight Rider Van | 226 | 4 | 24.4 | 76% | 0.99 | 5 | 24.8 | 77% | 0.97 | 2 | 7 |
+| Law Order Mic | 250 | 3 | 24.9 | 81% | 0.78 | 1 | 25.0 | 91% | 0.69 | 0 | 5 |
+| Law Order Studio | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Law Order Titles | 250 | 7 | 23.7 | 67% | 0.97 | 13 | 24.2 | 67% | 0.99 | 8 | 12 |
+| Miami Vice drive | 246 | 1 | 24.2 | 62% | 0.98 | 8 | 24.5 | 80% | 1.00 | 5 | 1 |
+| Miami Vice talk | 250 | 4 | 24.8 | 79% | 0.97 | 2 | 25.0 | 87% | 0.62 | 0 | 7 |
+| Miami Vice workout | 250 | 3 | 23.9 | 52% | 1.00 | 11 | 24.5 | 63% | 0.98 | 5 | 5 |
+| Pam Am Airport | 250 | 1 | 24.7 | 48% | 0.99 | 3 | 25.0 | 84% | 0.37 | 0 | 1 |
+| police car | 148 | 1 | 24.8 | 79% | 0.89 | 1 | 25.0 | 85% | 0.29 | 0 | 1 |
+| Rollercoaster 001 | 128 | 2 | 25.0 | 98% | 0.60 | 0 | 25.0 | 98% | 0.44 | 0 | 3 |
+| Rollercoaster 007 | 187 | 1 | 25.0 | 99% | 0.29 | 0 | 25.0 | 99% | 0.21 | 0 | 1 |
+| Rollercoaster 008 | 98 | 2 | 25.0 | 90% | 0.60 | 0 | 25.0 | 96% | 0.44 | 0 | 3 |
+| Rollercoaster 012 | 216 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Rollercoaster 013 | 152 | 1 | 25.0 | 99% | 0.29 | 0 | 25.0 | 99% | 0.21 | 0 | 1 |
+| Rollercoaster 020 | 250 | 1 | 23.7 | 69% | 0.99 | 13 | 24.2 | 69% | 0.97 | 8 | 1 |
+| Rollercoaster 021 | 250 | 1 | 25.0 | 88% | 0.29 | 0 | 25.0 | 98% | 0.21 | 0 | 1 |
+| Rollercoaster 022 | 179 | 3 | 25.0 | 97% | 0.60 | 0 | 25.0 | 97% | 0.44 | 0 | 5 |
+| Rollercoaster 023 | 83 | 2 | 25.0 | 96% | 0.60 | 0 | 25.0 | 96% | 0.44 | 0 | 3 |
+| Rollercoaster 024 | 250 | 14 | 23.9 | 67% | 0.96 | 11 | 24.3 | 71% | 0.95 | 7 | 26 |
+| Rollercoaster 025 | 90 | 9 | 21.1 | 3% | 0.97 | 14 | 22.5 | 2% | 0.95 | 9 | 15 |
+| Rollercoaster 026 | 47 | 2 | 25.0 | 87% | 0.65 | 0 | 25.0 | 89% | 0.44 | 0 | 3 |
+| Rollercoaster 027 | 213 | 9 | 22.1 | 17% | 1.00 | 25 | 23.1 | 29% | 1.00 | 16 | 15 |
+| Rollercoaster 028 | 250 | 3 | 24.9 | 91% | 0.92 | 1 | 25.0 | 92% | 0.59 | 0 | 5 |
+| Sintel | 250 | 11 | 24.8 | 72% | 0.91 | 2 | 25.0 | 78% | 0.75 | 0 | 20 |
+| Urban Upstart 151 | 164 | 1 | 23.8 | 29% | 0.97 | 8 | 24.7 | 42% | 0.99 | 2 | 1 |
+| Urban Upstart 152 | 148 | 1 | 24.8 | 82% | 0.98 | 1 | 25.0 | 87% | 0.21 | 0 | 1 |
+
+### Dither 0.0
+
+| Clip | frames | scenes | stereo fps | on time | worst | out | mono fps | on time | worst | out | full |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 12 Monkeys machines | 250 | 4 | 25.0 | 97% | 0.60 | 0 | 25.0 | 97% | 0.44 | 0 | 7 |
+| Big Buck Bunny | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| boat | 250 | 1 | 25.0 | 99% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Caprica bomb | 213 | 7 | 21.4 | 0% | 0.99 | 31 | 22.9 | 1% | 1.00 | 18 | 12 |
+| Caprica crowd | 210 | 6 | 24.8 | 79% | 0.92 | 2 | 24.9 | 87% | 0.89 | 1 | 8 |
+| Caprica light | 222 | 6 | 24.5 | 74% | 0.99 | 4 | 24.8 | 78% | 0.93 | 2 | 9 |
+| church | 247 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| dracula-carriage | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| fringe car chase | 250 | 10 | 20.6 | 0% | 0.99 | 44 | 22.0 | 2% | 0.98 | 30 | 16 |
+| fringe corridor | 250 | 2 | 25.0 | 98% | 0.60 | 0 | 25.0 | 99% | 0.44 | 0 | 3 |
+| Fringe plane | 166 | 7 | 24.8 | 90% | 0.91 | 1 | 25.0 | 90% | 0.88 | 0 | 11 |
+| fringe plane strobe | 250 | 26 | 24.3 | 65% | 0.94 | 7 | 24.7 | 66% | 0.98 | 3 | 39 |
+| fringe snow | 250 | 1 | 22.7 | 0% | 1.00 | 23 | 24.3 | 7% | 0.98 | 7 | 1 |
+| From car | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| From car 2 | 250 | 2 | 25.0 | 78% | 0.73 | 0 | 25.0 | 98% | 0.44 | 0 | 3 |
+| From car 3 | 250 | 11 | 24.3 | 74% | 0.98 | 7 | 24.5 | 78% | 0.99 | 5 | 19 |
+| From diner | 250 | 2 | 23.5 | 58% | 0.99 | 15 | 24.0 | 64% | 0.98 | 10 | 3 |
+| Jellyfish | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Knight Rider bombs | 250 | 9 | 24.9 | 88% | 0.91 | 1 | 25.0 | 90% | 0.88 | 0 | 17 |
+| Knight Rider Opening | 250 | 10 | 24.9 | 90% | 0.91 | 1 | 24.9 | 92% | 0.89 | 1 | 18 |
+| Knight Rider Van | 226 | 4 | 24.8 | 77% | 0.99 | 2 | 25.0 | 81% | 0.51 | 0 | 7 |
+| Law Order Mic | 250 | 3 | 25.0 | 96% | 0.70 | 0 | 25.0 | 98% | 0.46 | 0 | 5 |
+| Law Order Studio | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Law Order Titles | 250 | 7 | 24.1 | 66% | 1.00 | 9 | 24.5 | 68% | 0.99 | 5 | 12 |
+| Miami Vice drive | 246 | 1 | 24.7 | 85% | 0.99 | 3 | 24.8 | 91% | 0.90 | 2 | 1 |
+| Miami Vice talk | 250 | 4 | 25.0 | 90% | 0.60 | 0 | 25.0 | 97% | 0.44 | 0 | 7 |
+| Miami Vice workout | 250 | 3 | 24.8 | 79% | 0.98 | 2 | 25.0 | 84% | 0.75 | 0 | 5 |
+| Pam Am Airport | 250 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| police car | 148 | 1 | 25.0 | 90% | 0.29 | 0 | 25.0 | 99% | 0.21 | 0 | 1 |
+| Rollercoaster 001 | 128 | 2 | 25.0 | 98% | 0.60 | 0 | 25.0 | 98% | 0.44 | 0 | 3 |
+| Rollercoaster 007 | 187 | 1 | 25.0 | 99% | 0.29 | 0 | 25.0 | 99% | 0.21 | 0 | 1 |
+| Rollercoaster 008 | 98 | 2 | 25.0 | 96% | 0.60 | 0 | 25.0 | 97% | 0.44 | 0 | 3 |
+| Rollercoaster 012 | 216 | 1 | 25.0 | 100% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Rollercoaster 013 | 152 | 1 | 25.0 | 99% | 0.29 | 0 | 25.0 | 99% | 0.21 | 0 | 1 |
+| Rollercoaster 020 | 250 | 1 | 24.9 | 76% | 0.96 | 1 | 25.0 | 94% | 0.29 | 0 | 1 |
+| Rollercoaster 021 | 250 | 1 | 25.0 | 98% | 0.29 | 0 | 25.0 | 100% | 0.21 | 0 | 1 |
+| Rollercoaster 022 | 179 | 3 | 25.0 | 97% | 0.60 | 0 | 25.0 | 97% | 0.44 | 0 | 5 |
+| Rollercoaster 023 | 83 | 2 | 25.0 | 96% | 0.60 | 0 | 25.0 | 96% | 0.44 | 0 | 3 |
+| Rollercoaster 024 | 250 | 14 | 24.0 | 71% | 0.95 | 10 | 24.4 | 74% | 0.99 | 6 | 26 |
+| Rollercoaster 025 | 90 | 9 | 23.1 | 30% | 1.00 | 7 | 24.2 | 37% | 1.00 | 3 | 15 |
+| Rollercoaster 026 | 47 | 2 | 25.0 | 89% | 0.61 | 0 | 25.0 | 89% | 0.44 | 0 | 3 |
+| Rollercoaster 027 | 213 | 9 | 22.9 | 23% | 0.99 | 18 | 23.7 | 38% | 1.00 | 11 | 15 |
+| Rollercoaster 028 | 250 | 3 | 25.0 | 92% | 0.60 | 0 | 25.0 | 95% | 0.44 | 0 | 5 |
+| Sintel | 250 | 11 | 24.9 | 83% | 0.87 | 1 | 25.0 | 86% | 0.72 | 0 | 20 |
+| Urban Upstart 151 | 164 | 1 | 25.0 | 65% | 0.49 | 0 | 25.0 | 99% | 0.21 | 0 | 1 |
+| Urban Upstart 152 | 148 | 1 | 25.0 | 90% | 0.29 | 0 | 25.0 | 99% | 0.21 | 0 | 1 |
+
+## Spread over the corpus
+
+| Setting | clips | avg >= 24 | >= 22 | >= 20 | on time >= 90% | >= 50% | median fps | slowest |
+|---|---|---|---|---|---|---|---|---|
+| sparse stereo, dither 0.5 | 46 | 33 | 42 | 45 | 16 | 39 | 24.8 | 19.6 (fringe car chase) |
+| sparse mono, dither 0.5 | 46 | 40 | 44 | 46 | 19 | 39 | 25.0 | 20.9 (fringe car chase) |
+| sparse stereo, dither 0.0 | 46 | 40 | 44 | 46 | 23 | 41 | 25.0 | 20.6 (fringe car chase) |
+| sparse mono, dither 0.0 | 46 | 43 | 46 | 46 | 29 | 41 | 25.0 | 22.0 (fringe car chase) |
+| uncompressed stereo, any dither | 46 | 0 | 0 | 0 | 0 | 0 | 19.3 | 19.3 (every clip) |
+| uncompressed mono, any dither | 46 | 0 | 0 | 46 | 0 | 0 | 20.6 | 20.6 (every clip) |
+
+## Ten weakest clips (sparse stereo, dither 0.5, by average fps)
+
+| Clip | stereo 0.5 | mono 0.5 | stereo 0.0 | mono 0.0 |
+|---|---|---|---|---|
+| fringe car chase | 19.6 fps, 0% on time | 20.9 fps, 0% on time | 20.6 fps, 0% on time | 22.0 fps, 2% on time |
+| Caprica bomb | 20.4 fps, 1% on time | 21.8 fps, 3% on time | 21.4 fps, 0% on time | 22.9 fps, 1% on time |
+| Rollercoaster 025 | 21.1 fps, 3% on time | 22.5 fps, 2% on time | 23.1 fps, 30% on time | 24.2 fps, 37% on time |
+| fringe snow | 21.9 fps, 0% on time | 23.5 fps, 0% on time | 22.7 fps, 0% on time | 24.3 fps, 7% on time |
+| Rollercoaster 027 | 22.1 fps, 17% on time | 23.1 fps, 29% on time | 22.9 fps, 23% on time | 23.7 fps, 38% on time |
+| From diner | 22.9 fps, 60% on time | 23.6 fps, 57% on time | 23.5 fps, 58% on time | 24.0 fps, 64% on time |
+| From car 2 | 23.5 fps, 50% on time | 24.4 fps, 49% on time | 25.0 fps, 78% on time | 25.0 fps, 98% on time |
+| Law Order Titles | 23.7 fps, 67% on time | 24.2 fps, 67% on time | 24.1 fps, 66% on time | 24.5 fps, 68% on time |
+| Rollercoaster 020 | 23.7 fps, 69% on time | 24.2 fps, 69% on time | 24.9 fps, 76% on time | 25.0 fps, 94% on time |
+| Urban Upstart 151 | 23.8 fps, 29% on time | 24.7 fps, 42% on time | 25.0 fps, 65% on time | 25.0 fps, 99% on time |
+
+## Gap setting
+
+| Setting | cheapest gap a picture, mean fps | gap 4 fixed | gap 6 fixed | gap 8 fixed | gap 10 fixed | gap 12 fixed | gap 16 fixed | pictures won by 4 / 6 / 8 / 10 / 12 / 16 |
+|---|---|---|---|---|---|---|---|---|
+| stereo, dither 0.5 | 24.20 | 23.85 | 24.16 | 24.20 | 24.16 | 24.11 | 23.94 | 147 / 536 / 5412 / 2215 / 423 / 64 |
+| mono, dither 0.5 | 24.55 | 24.31 | 24.52 | 24.55 | 24.52 | 24.47 | 24.36 | 145 / 560 / 5527 / 2234 / 421 / 64 |
+| stereo, dither 0.0 | 24.54 | 24.37 | 24.53 | 24.54 | 24.53 | 24.50 | 24.39 | 175 / 839 / 5089 / 2510 / 505 / 67 |
+| mono, dither 0.0 | 24.75 | 24.66 | 24.74 | 24.75 | 24.73 | 24.71 | 24.67 | 176 / 865 / 5143 / 2517 / 508 / 67 |
+
+plan_frame: 124834 calls, 22.6 ms a call; clip wall time (extraction, quantising, pricing) 9570 s in total

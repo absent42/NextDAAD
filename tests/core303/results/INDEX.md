@@ -17,3 +17,4 @@
 | 2026-11-23 | ks3 | legRAW1B | raw gate refit after the reader trims: residuals within 1.0% (max 0.081%), sound term PASS | 2026-11-23-ks3-legRAW1B |
 | 2026-11-25 | ks3 | legRAW1C | DMA mono sound rows R1-R6 GO; STOP for the owner: pitch -0.425%, mono_dma sound-term d -3.52 T (limit 3.0); gate refit, three forms: residuals within 1.0% (max 0.112%) | 2026-11-25-ks3-legRAW1C |
 | 2026-11-25 | ks3 | legRAW2 | raw playback: 30 captures, every scored one agrees with the DEBUG model; fragmented RUNS 04, long RUNS 05; Release leg passed, no exception; no re-run | 2026-11-25-ks3-legRAW2 |
+| 2026-11-27 | ks3 | legSPA1 | sparse bench RS1: 24 sum rows equal, RT1 control agrees; KQ 92.8 T an entry, 16.54 T a byte (fit within 0.40%), armed 1.06177 / 1.00747; 46 clips priced, decision with the owner | 2026-11-27-ks3-legSPA1 |
