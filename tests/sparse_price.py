@@ -1,27 +1,21 @@
 #!/usr/bin/env python3
-"""tests/sparse_price.py - price clips on the sparse two-screen timeline with fitted costs.
+"""tests/sparse_price.py - price clips on the encoder's sparse timeline.
 
-Each picture is painted to the hidden screen, which holds the picture shown two switches
-ago. Painting starts at the previous switch; the source frame is the one due when the paint
-lands; the switch is at the later of landing and due; a source frame is left out when
-lateness reaches a period. The clip's first picture is painted before sound starts (switch at
-0). A picture is full (raw model) when it is one of the first two of the clip or of a scene,
-or when a full picture is cheaper; else sparse (sparse_proto.plan_frame, relq, gap per policy).
+Each clip's first 10 seconds are extracted at 320x256, 25 fps; scenes and
+palettes are the encoder's (nxv2enc.sparse_scenes) at each dither, and the
+timeline is nxv2enc.sparse_timeline in stereo and mono: the encoder's cost
+model (SPARSE_K and the raw model's terms), its quantiser hold rule and its
+sound bound. FIT.json (tests/sparse_fit.py --json) is checked against
+SPARSE_K, which carries the same fit rounded.
 
-Work of a sparse picture (T, armed) = a x (picture_t fast open + RAW_FRAME_OV_T) + RAW_K tf
-+ glue_t; a full picture: raw_frame_t total less its sound term. The sound term is charged as
-a share of elapsed time (RAW_K tsnd x padded sectors a period over the period), so landing =
-start + work / (1 - share). The period is 625 samples x RAW_SAMPLE_T.
-
-Usage: python tests/sparse_price.py --fit FIT.json --cache DIR --out RESULTS.json
-           [--jobs N] [--dither 0.5,0] [--gaps 4,8,12,16] CLIP...
+Usage: python tests/sparse_price.py --fit FIT.json [--out RESULTS.json]
+           [--jobs N] [--dither 0.5,0] [--hold hidden] CLIP...
        python tests/sparse_price.py --fit FIT.json --summary RESULTS.json
 """
 import argparse
 import contextlib
 import io
 import json
-import math
 import pathlib
 import sys
 import time
@@ -30,86 +24,42 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import numpy as np
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-for _p in (REPO / "authoring-kit" / "lib", REPO / "tests"):
-    sys.path.insert(0, str(_p))
+sys.path.insert(0, str(REPO / "authoring-kit" / "lib"))
 
 import nxv2enc as E          # noqa: E402
-import sparse_fit as sf      # noqa: E402
-import sparse_proto as sp    # noqa: E402
 
 FPS = 25
 SECONDS = "10"
 FORMS = ("stereo", "mono")
-CHANNELS = {"stereo": 2, "mono": 1}
-GAPS = (4, 6, 8, 10, 12, 16)
-EPS = 1e-6
 
 
-def period_t(form):
-    return E.audio_layout(FPS, CHANNELS[form], raw=True)[1] * E.RAW_SAMPLE_T[form]
+def fit_check(fit):
+    """Lines naming any SPARSE_K term that is not the fit's, rounded."""
+    q, k, bad = fit["fit"]["QA"], E.SPARSE_K, []
+    for name, tol in (("te", 0.01), ("tb", 0.001), ("tf", 1.0)):
+        if abs(q[name] - k[name]) > tol:
+            bad.append(f"SPARSE_K {name} {k[name]} against the fit's {q[name]:.4f}")
+    for form in FORMS:
+        if abs(fit["armed"][form] - k["armed"][form]) > 1e-5:
+            bad.append(f"SPARSE_K armed {form} {k['armed'][form]} against {fit['armed'][form]:.6f}")
+    return bad
 
 
-def costs(fit, form):
-    """Per-form constants: period, sound share, full picture work (palette, none), sparse
-    picture overhead terms."""
-    p = period_t(form)
-    full = {pal: E.raw_frame_t(320, 256, 320, FPS, form, palette=pal) for pal in (True, False)}
-    snd = full[False]["snd_t"]
-    k = E.RAW_K[form]
-    return dict(period=p, share=snd / p, snd_t=snd,
-                full={pal: full[pal]["total_t"] - snd for pal in full},
-                a=fit["armed"][form], frame_ov=E.RAW_FRAME_OV_T, tf=k["tf"],
-                glue=full[False]["glue_t"])
+def uncompressed_fps(form):
+    """Constant rate of plain raw 320x256: one full picture a frame."""
+    c = E.sparse_costs(320, 256, FPS, form)
+    return min(FPS, FPS * c["period"] * (1 - c["share"]) / c["full"][False])
 
 
-def sparse_work(c, fq, cf):
-    return cf["a"] * (sf.picture_t(c, fq) + cf["frame_ov"]) + cf["tf"] + cf["glue"]
-
-
-def uncompressed_fps(cf):
-    """Constant rate of plain raw 320x256: one full picture a frame, sound by elapsed time."""
-    return min(FPS, FPS * cf["period"] * (1 - cf["share"]) / cf["full"][False])
-
-
-# ---------------------------------------------------------------------------
-# Frames
-# ---------------------------------------------------------------------------
-
-def extract(src):
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        ex = E._extract_source(src, 320, 256, FPS, "00:00:00", SECONDS, None, None)
-    return ex
-
-
-def quantise(ex, amp):
-    """(surfaces (N, 320, 256) uint8, scene id a frame) as sparse_proto.clip_frames
-    quantises, at dither amplitude amp (palette and dither)."""
-    orig = ex["orig"]
-    n = len(orig)
-    starts = [0] + [c for c in E.detect_scene_cuts(ex["chg"]) if 0 < c < n]
-    bounds = starts + [n]
-    scene = np.zeros(n, np.int32)
-    surf = np.empty((n, 320, 256), np.uint8)
-    for s, (a, b) in enumerate(zip(bounds, bounds[1:])):
-        scene[a:b] = s
-        pal = E.scene_palette(orig, a, b, amplitude=amp)
-        prev = None
-        for f in range(a, b):
-            idx, _ = E.dither_quantize(orig[f], pal, amplitude=amp, prev_idx=prev,
-                                       hysteresis_eps=E.HYSTERESIS_EPS if prev is not None
-                                       else None)
-            prev = idx
-            surf[f] = idx.T
-    return surf, scene
-
-
-def frames(src, amp, cache):
-    """Cached quantised frames of one clip at one dither."""
-    key = pathlib.Path(cache) / ("%s_d%s.npz" % (_slug(src), amp))
+def extract(src, cache):
+    key = pathlib.Path(cache) / ("%s_ex.npz" % _slug(src))
     if key.exists():
         z = np.load(key)
-        return z["surf"], z["scene"]
-    return None
+        return dict(orig=z["orig"], chg=z["chg"], nframes=len(z["orig"]))
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        ex = E._extract_source(src, 320, 256, FPS, "00:00:00", SECONDS, None, None)
+    np.savez(key, orig=ex["orig"], chg=ex["chg"])
+    return ex
 
 
 def _slug(src):
@@ -117,122 +67,30 @@ def _slug(src):
     return "%s_%s" % (p.parent.name, p.stem.replace(" ", "_"))
 
 
-# ---------------------------------------------------------------------------
-# Timeline
-# ---------------------------------------------------------------------------
-
-class Planner:
-    """plan_frame counts cached by (hidden frame, target frame, gap)."""
-
-    def __init__(self, surf):
-        self.surf = surf
-        self.memo = {}
-        self.calls = 0
-        self.secs = 0.0
-
-    def counts(self, a, f, g):
-        key = (a, f, g)
-        if key not in self.memo:
-            t0 = time.perf_counter()
-            p = sp.plan_frame(self.surf[a], self.surf[f], gap=g, form="relq")
-            self.secs += time.perf_counter() - t0
-            self.calls += 1
-            self.memo[key] = dict(entries=p.entries, list_sectors=p.list_sectors,
-                                  pixel_sectors=p.pixel_sectors, carry=0)
-        return self.memo[key]
+def run_of(tl):
+    pics = [s for s in tl.sections if s.kind != 3]
+    return dict(frames=tl.frames, shown=tl.shown, fps=tl.avg_fps, on_time=tl.on_time,
+                worst=tl.worst_late, left_out=tl.left_out, forced=tl.forced_full,
+                chosen_full=sum(s.kind in (0, 1) and not s.forced for s in pics),
+                sparse=sum(s.kind == 2 for s in pics))
 
 
-def timeline(planner, scene, cf, fq, gaps):
-    """-> dict of the run: shown frames, fps, on-time share, worst lateness (periods), left
-    out, full pictures (forced, chosen), gap wins."""
-    n = len(scene)
-    P = cf["period"]
-    tax = 1.0 / (1.0 - cf["share"])
-    shown, sw = [0], 0.0
-    on_time = forced = chosen_full = 0
-    worst = 0.0
-    wins = {g: 0 for g in gaps}
-    lates = []
-
-    def work(k, f):
-        if k < 2 or scene[f] != scene[shown[k - 2]]:
-            return cf["full"][bool(scene[f] != scene[shown[k - 1]])], "forced", None
-        full = cf["full"][bool(scene[f] != scene[shown[k - 1]])]
-        best, bg = None, None
-        for g in gaps:
-            w = sparse_work(planner.counts(shown[k - 2], f, g), fq, cf)
-            if best is None or w < best:
-                best, bg = w, g
-        return (full, "full", None) if full < best else (best, "sparse", bg)
-
-    while True:
-        k, last = len(shown), shown[-1]
-        f = last + 1
-        if f >= n:
-            break
-        for _ in range(8):
-            w, kind, g = work(k, f)
-            land = sw + w * tax
-            fd = max(last + 1, int(math.floor(land / P + EPS)))
-            if fd <= f or fd >= n:
-                break
-            f = fd
-        if f >= n or (fd >= n and land >= n * P):
-            break
-        due = f * P
-        switch = max(land, due)
-        late = (switch - due) / P
-        lates.append(late)
-        worst = max(worst, late)
-        on_time += land <= due + EPS
-        forced += kind == "forced"
-        chosen_full += kind == "full"
-        if g is not None:
-            wins[g] += 1
-        shown.append(f)
-        sw = switch
-    span = shown[-1] + 1
-    pics = len(shown) - 1                       # the opening picture is not timed
-    return dict(frames=n, shown=len(shown), fps=FPS * len(shown) / n,
-                on_time=on_time / pics if pics else 1.0, worst=worst,
-                left_out=n - len(shown), forced=forced, chosen_full=chosen_full,
-                wins={str(g): v for g, v in wins.items()}, span=span)
-
-
-def price_clip(src, fit, cache, dithers, gaps):
-    """Every run of one clip: {dither: {form: {policy: run}}}, plus plan timing."""
+def price_clip(src, cache, dithers, hold):
+    """{dither: {form: run}} of one clip."""
     cache = pathlib.Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
-    fq = fit["fit"]["QA"]
-    cfs = {f: costs(fit, f) for f in FORMS}
-    out = dict(src=str(src), runs={}, plan_calls=0, plan_secs=0.0)
-    ex = None
     t0 = time.time()
+    ex = extract(src, cache)
+    out = dict(src=str(src), runs={}, hold=hold)
     for amp in dithers:
-        got = frames(src, amp, cache)
-        if got is None:
-            if ex is None:
-                ex = extract(src)
-            got = quantise(ex, amp)
-            np.savez(cache / ("%s_d%s.npz" % (_slug(src), amp)), surf=got[0], scene=got[1])
-        surf, scene = got
-        pl = Planner(surf)
-        runs = {}
-        for form in FORMS:
-            runs[form] = {"best": timeline(pl, scene, cfs[form], fq, gaps)}
-            for g in gaps:
-                runs[form][str(g)] = timeline(pl, scene, cfs[form], fq, (g,))
-        out["runs"][str(amp)] = runs
-        out["scenes_%s" % amp] = int(scene.max()) + 1
-        out["plan_calls"] += pl.calls
-        out["plan_secs"] += pl.secs
+        scene_of, pals, _cuts = E.sparse_scenes(ex, amp)
+        out["runs"][str(amp)] = {
+            form: run_of(E.sparse_timeline(ex["orig"], scene_of, form, amp, hold, palettes=pals))
+            for form in FORMS}
+        out["scenes_%s" % amp] = int(scene_of.max()) + 1
     out["wall"] = time.time() - t0
     return out
 
-
-# ---------------------------------------------------------------------------
-# Summary
-# ---------------------------------------------------------------------------
 
 def name_of(src):
     p = pathlib.Path(src)
@@ -246,15 +104,23 @@ def name_of(src):
     return p.stem.split("_1080")[0].replace("_", " ")
 
 
-def summary(results, fit, out=print):
-    cfs = {f: costs(fit, f) for f in FORMS}
+def clip_line(r, d):
+    cells = []
+    for form in FORMS:
+        x = r["runs"][d][form]
+        cells.append("%s %.1f fps %.0f%% on time, %d left out, %d forced full, worst %.2f" % (
+            form, x["fps"], 100 * x["on_time"], x["left_out"], x["forced"], x["worst"]))
+    return "%s, dither %s: %s" % (name_of(r["src"]), d, "; ".join(cells))
+
+
+def summary(results, out=print):
     clips = sorted(results, key=lambda r: name_of(r["src"]).lower())
     dithers = sorted({d for r in clips for d in r["runs"]}, key=lambda d: -float(d))
-    out("## Per clip (gap: cheapest of %s per picture)" % ", ".join(str(g) for g in GAPS))
+    out("## Per clip (encoder timeline, hold %s)" % (clips[0].get("hold", "?") if clips else "?"))
     out("")
-    out("fps = average shown frames a second; on time = share of shown pictures switched at "
-        "their due time; worst = worst lateness in periods; out = source frames left out "
-        "(of the clip's frames); full = forced full pictures.")
+    out("fps = average shown frames a second; on time = share of shown pictures, forced full "
+        "ones apart, painted by their due time; worst = worst lateness in periods; out = source "
+        "frames left out; full = forced full pictures.")
     for d in dithers:
         out("")
         out("### Dither %s" % d)
@@ -265,7 +131,7 @@ def summary(results, fit, out=print):
         for r in clips:
             if d not in r["runs"]:
                 continue
-            s, m = r["runs"][d]["stereo"]["best"], r["runs"][d]["mono"]["best"]
+            s, m = r["runs"][d]["stereo"], r["runs"][d]["mono"]
             out("| %s | %d | %d | %.1f | %.0f%% | %.2f | %d | %.1f | %.0f%% | %.2f | %d | %d |" % (
                 name_of(r["src"]), s["frames"], r.get("scenes_%s" % d, 0), s["fps"],
                 100 * s["on_time"], s["worst"], s["left_out"], m["fps"], 100 * m["on_time"],
@@ -278,8 +144,7 @@ def summary(results, fit, out=print):
     out("|---|---|---|---|---|---|---|---|---|")
     for d in dithers:
         for form in FORMS:
-            rs = [(name_of(r["src"]), r["runs"][d][form]["best"]) for r in clips
-                  if d in r["runs"]]
+            rs = [(name_of(r["src"]), r["runs"][d][form]) for r in clips if d in r["runs"]]
             fps = sorted(x["fps"] for _, x in rs)
             slow = min(rs, key=lambda t: t[1]["fps"])
             out("| sparse %s, dither %s | %d | %d | %d | %d | %d | %d | %.1f | %.1f (%s) |" % (
@@ -288,48 +153,11 @@ def summary(results, fit, out=print):
                 sum(x["on_time"] >= 0.5 for _, x in rs), float(np.median(fps)), slow[1]["fps"],
                 slow[0]))
     for form in FORMS:
-        u = uncompressed_fps(cfs[form])
-        n = len(clips)
-        out("| uncompressed %s, any dither | %d | %d | %d | %d | %d | %d | %.1f | %.1f (every "
-            "clip) |" % (form, n, n * (u >= 24), n * (u >= 22), n * (u >= 20),
-                         n * (u >= 24.999), n * (u >= 24.999), u, u))
+        u = uncompressed_fps(form)
+        out("| uncompressed %s, any dither | %d | | | | | | %.1f | |" % (form, len(clips), u))
     out("")
-    d0 = dithers[0]
-    out("## Ten weakest clips (sparse stereo, dither %s, by average fps)" % d0)
-    out("")
-    out("| Clip | stereo %s | mono %s |" % (d0, d0) + "".join(
-        " stereo %s | mono %s |" % (d, d) for d in dithers[1:]))
-    out("|---|---|---|" + "---|---|" * len(dithers[1:]))
-    weak = sorted(clips, key=lambda r: r["runs"][d0]["stereo"]["best"]["fps"])[:10]
-
-    def cell(r, d, form):
-        if d not in r["runs"]:
-            return " - |"
-        x = r["runs"][d][form]["best"]
-        return " %.1f fps, %.0f%% on time |" % (x["fps"], 100 * x["on_time"])
-    for r in weak:
-        out("| %s |" % name_of(r["src"]) + "".join(cell(r, d, f) for d in dithers
-                                                   for f in FORMS))
-    out("")
-    out("## Gap setting")
-    out("")
-    out("| Setting | cheapest gap a picture, mean fps | " + " | ".join(
-        "gap %d fixed" % g for g in GAPS) + " | pictures won by %s |" % " / ".join(
-        str(g) for g in GAPS))
-    out("|---|---|" + "---|" * len(GAPS) + "---|")
-    for d in dithers:
-        for form in FORMS:
-            rs = [r["runs"][d][form] for r in clips if d in r["runs"]]
-            wins = [sum(x["best"]["wins"][str(g)] for x in rs) for g in GAPS]
-            out("| %s, dither %s | %.2f | " % (form, d, np.mean([x["best"]["fps"] for x in rs]))
-                + " | ".join("%.2f" % np.mean([x[str(g)]["fps"] for x in rs]) for g in GAPS)
-                + " | %s |" % " / ".join(str(w) for w in wins))
-    calls = sum(r["plan_calls"] for r in clips)
-    secs = sum(r["plan_secs"] for r in clips)
-    out("")
-    out("plan_frame: %d calls, %.1f ms a call; clip wall time (extraction, quantising, "
-        "pricing) %.0f s in total" % (calls, 1000 * secs / max(calls, 1),
-                                      sum(r["wall"] for r in clips)))
+    out("clip wall time (extraction, quantising, planning) %.0f s in total"
+        % sum(r["wall"] for r in clips))
 
 
 def main(argv=None):
@@ -340,18 +168,19 @@ def main(argv=None):
     ap.add_argument("--out")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--dither", default="0.5,0")
-    ap.add_argument("--gaps", default=",".join(str(g) for g in GAPS))
+    ap.add_argument("--hold", choices=E.SPARSE_HOLDS, default="hidden")
     ap.add_argument("--summary")
     a = ap.parse_args(argv)
     fit = json.loads(pathlib.Path(a.fit).read_text())
+    bad = fit_check(fit)
+    print("SPARSE_K: " + ("; ".join(bad) if bad else "agrees with the fit"), flush=True)
     if a.summary:
-        summary(json.loads(pathlib.Path(a.summary).read_text()), fit)
-        return 0
+        summary(json.loads(pathlib.Path(a.summary).read_text()))
+        return 1 if bad else 0
     dithers = [float(x) for x in a.dither.split(",")]
-    gaps = tuple(int(x) for x in a.gaps.split(","))
     res = []
     with ProcessPoolExecutor(a.jobs) as ex:
-        futs = {ex.submit(price_clip, c, fit, a.cache, dithers, gaps): c for c in a.clips}
+        futs = {ex.submit(price_clip, c, a.cache, dithers, a.hold): c for c in a.clips}
         for fu in as_completed(futs):
             try:
                 r = fu.result()
@@ -359,12 +188,11 @@ def main(argv=None):
                 print("FAILED %s: %r" % (futs[fu], e), flush=True)
                 continue
             res.append(r)
-            s = r["runs"][str(dithers[0])]["stereo"]["best"]
-            print("%-40s %.0f s  stereo %.1f fps %.0f%% on time" % (
-                name_of(r["src"]), r["wall"], s["fps"], 100 * s["on_time"]), flush=True)
+            for d in r["runs"]:
+                print(clip_line(r, d), flush=True)
             if a.out:
                 pathlib.Path(a.out).write_text(json.dumps(res, indent=0))
-    return 0
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

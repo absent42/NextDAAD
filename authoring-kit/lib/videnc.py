@@ -337,8 +337,10 @@ def main(argv):
     ap.add_argument("--shape", default=None,
                      help="shape preset (full/16:9/scope/classic/"
                           "classic-wide, default: full) or an explicit "
-                          "WIDTHxHEIGHT (width must be 256 or 320; with "
-                          "--direct, 4-320 in steps of 4)")
+                          "WIDTHxHEIGHT (width 4-320 in steps of 4, height "
+                          "1-256; without --direct the picture plays on "
+                          "the 320 wide screen, so 256x1-192, classic and "
+                          "classic-wide need --direct)")
     ap.add_argument("--width", type=int, choices=(256, 320), default=None,
                      help="Layer 2 width for --aspect free-height "
                           "derivation (256 or 320); ignored if --shape "
@@ -391,7 +393,7 @@ def main(argv):
                           "fixture must stay dense small ops for the dispatch "
                           "measurement (nxv2enc bench-fixtures merge-bypass "
                           "note)")
-    ap.add_argument("--byte-cap", dest="byte_cap", type=float, default=0.65,
+    ap.add_argument("--byte-cap", dest="byte_cap", type=float, default=None,
                      help="delta per-frame byte cap as a fraction of the "
                           "raw surface (default: 0.65)")
     ap.add_argument("--stream-budget", dest="stream_budget", type=float,
@@ -460,14 +462,24 @@ def main(argv):
                           "with --direct")
     ap.add_argument("--direct-sound", dest="direct_sound",
                      choices=("auto", "stereo", "mono"), default=None,
-                     help="sound of a --direct clip (default: auto - "
-                          "stereo when it holds rate at this shape, else "
-                          "mono with a note, else refused; mono with a "
-                          "warning when the clip's scene cuts are too "
-                          "close together for stereo). stereo or mono "
-                          "forces the form and refuses a shape it does "
-                          "not hold; stereo encodes close scene cuts "
-                          "with a warning. Only with --direct")
+                     help="sound of the clip (default: auto). With "
+                          "--direct: stereo when it holds rate at this "
+                          "shape, else mono with a note, else refused; "
+                          "mono with a warning when the clip's scene cuts "
+                          "are too close together for stereo; stereo or "
+                          "mono forces the form and refuses a shape it "
+                          "does not hold; stereo encodes close scene cuts "
+                          "with a warning. Without --direct: stereo when "
+                          "nine frames in ten arrive on time with it, "
+                          "else mono with a message; stereo or mono "
+                          "forces the form")
+    ap.add_argument("--sparse-hold", dest="sparse_hold",
+                     choices=nxv2enc.SPARSE_HOLDS, default=None,
+                     help="what the quantiser keeps colours steady "
+                          "against (default: hidden - the picture on the "
+                          "screen being painted, which changes fewer "
+                          "bytes; previous - the picture shown before). "
+                          "Only without --direct")
     ap.add_argument("--stall-budget", dest="stall_budget",
                      choices=("off", "measured"), default=None,
                      help="measured adds the bench's longest card token "
@@ -518,11 +530,14 @@ def main(argv):
     ap.add_argument("--ffmpeg", default=str(DEFAULT_FFMPEG),
                      help=f"ffmpeg binary (default: {DEFAULT_FFMPEG})")
     args = ap.parse_args(argv[1:])
+    sparse = not args.direct and nxv2enc.COMPRESSED_LAYOUT == "sparse"
     given = [name for name, v in (("--direct-surface", args.direct_surface),
-                                  ("--direct-sound", args.direct_sound),
+                                  ("--direct-sound", None if sparse else args.direct_sound),
                                   ("--stall-budget", args.stall_budget)) if v is not None]
     if given and not args.direct:
         raise SystemExit(f"error: {', '.join(given)} needs --direct")
+    if args.sparse_hold is not None and not sparse:
+        raise SystemExit("error: --sparse-hold applies only without --direct")
     if given and nxv2enc.DIRECT_LAYOUT != "raw":
         raise SystemExit(f"error: {', '.join(given)}: raw layout only; the old "
                          f"direct layout takes none of these options")
@@ -536,7 +551,7 @@ def main(argv):
 
     # Both scale the per-frame decode-T/byte caps (nxv2enc.encode_clip's
     # cap_bytes_frac and budget_scale), which must stay in (0, 1].
-    if not (0 < args.byte_cap <= 1.0):
+    if args.byte_cap is not None and not (0 < args.byte_cap <= 1.0):
         raise SystemExit(f"error: --byte-cap must be in (0, 1], got {args.byte_cap}")
     if args.stream_budget is not None and not (0 < args.stream_budget <= 1.0):
         raise SystemExit(f"error: --stream-budget must be in (0, 1], got {args.stream_budget}")
@@ -563,6 +578,14 @@ def main(argv):
             f"quoted in fractions of the utilisation headroom between the "
             f"budget target and the 1.00 refusal line, so "
             f"{nxv2enc.TILE_SLACK_MAX:.1f} already spends all of it")
+    delta_only = [name for name, on in (
+        ("--byte-cap", args.byte_cap is not None), ("--stream-budget", args.stream_budget is not None),
+        ("--budget-target", args.budget_target is not None),
+        ("--tile-slack", args.tile_slack is not None), ("--kf-cadence", args.kf_cadence is not None),
+        ("--no-merge", args.no_merge)) if on]
+    if sparse and delta_only:
+        raise SystemExit(f"error: {', '.join(delta_only)}: these belong to the old compressed "
+                         f"format, which this encoder no longer writes; remove them")
 
     if args.aspect is not None:
         width = args.width or 320
@@ -583,6 +606,11 @@ def main(argv):
     if raw_direct and isinstance(shape, tuple):
         width, height = shape
         nxv2enc.raw_surface(width, height, args.direct_surface or "auto")
+    elif sparse:
+        try:
+            width, height = nxv2enc.sparse_shape(shape)
+        except ValueError as e:
+            raise SystemExit(f"error: --shape {args.shape}: {e}") from None
     else:
         try:
             width, height = nxv2enc.resolve_shape(shape)
@@ -605,24 +633,29 @@ def main(argv):
               f"{width}x{height} - no crop, straight scale")
 
     print(f"encoding {width}x{height} @ {args.fps} fps "
-          f"({'raw direct' if raw_direct else 'stereo'}) -> {args.output}")
+          f"({'raw direct' if raw_direct else 'sparse' if sparse else 'stereo'}) -> {args.output}")
     report = nxv2enc.encode(
         str(input_path), args.output, shape=(width, height), fps=args.fps,
         quality_profile="max", report_path=args.report,
         start=args.start, duration=args.duration, ffmpeg=str(ffmpeg),
         dither=args.dither, dither_mode=args.dither_mode,
         merge_gaps=not args.no_merge,
-        cap_bytes_frac=args.byte_cap, stream_budget=args.stream_budget,
+        cap_bytes_frac=0.65 if args.byte_cap is None else args.byte_cap,
+        stream_budget=args.stream_budget,
         budget_target=args.budget_target, direct=args.direct,
         retime=args.retime, tile_slack=args.tile_slack,
         direct_transport_factor=args.direct_transport_factor,
         kf_cadence=args.kf_cadence, prefilter=args.prefilter,
         direct_surface=args.direct_surface or "auto",
         direct_sound=args.direct_sound or "auto",
-        stall_budget=args.stall_budget or "off")
+        stall_budget=args.stall_budget or "off",
+        sparse_hold=args.sparse_hold or "hidden")
 
     stream_line = ""
-    if report.mode == "raw":
+    if report.mode == "sparse":
+        stream_line = (f", sparse {report.sparse_sound}, {report.sparse_avg_fps:.1f} fps "
+                       f"average, {report.sparse_on_time:.0%} on time")
+    elif report.mode == "raw":
         stream_line = (f", RAW direct util {report.stream_utilization:.2f} "
                        f"(frame without a palette)")
     elif report.mode == "direct":

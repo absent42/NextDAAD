@@ -100,6 +100,9 @@ RAW_TAG_PALETTE = 1          # a palette sector follows, then the pixels
 
 # "raw" writes the raw layout, "old" the SP15 direct layout (test scripts).
 DIRECT_LAYOUT = "raw"
+# The compressed route (direct=False): "sparse" (_encode_sparse); "delta" is
+# the old delta writer, set by test scripts only.
+COMPRESSED_LAYOUT = "sparse"
 
 RATE_STEREO = 15625   # 28,000,000/16/112 - matches v1's NXV_RATE_STEREO
                       # and is the ONLY rate the player accepts. Mono
@@ -663,8 +666,9 @@ AUDIO_COPY_T_PER_B = 25.0
 AUD_PUMP_CALL_T = 1950.0
 
 # RING D= 80 at open + the DEBUG bench bank - the audio bank - five
-# snapshot banks [every sitting-5 resident session, S12]
-STREAM_RESIDENT_POOL_B = 75 * 16384
+# snapshot banks [every sitting-5 resident session, S12], less the bank the
+# sparse staging page took from the interpreter's pool
+STREAM_RESIDENT_POOL_B = 74 * 16384
 STREAM_WARN_UTIL = 0.90
 STREAM_TARGET_UTIL = 0.90                       # suggestion target
 
@@ -4165,6 +4169,21 @@ class BuildReport:
     auto_budget: bool = False           # True = derived, not author-set
     auto_budget_target: float = 0.0     # the target the search aimed at
     auto_budget_probes: int = 0         # encode passes the search spent
+    # Sparse clips (sparse_timeline); zero in every other mode.
+    sparse_avg_fps: float = 0.0         # pictures shown a second of clip
+    sparse_on_time: float = 0.0         # share of shown, not forced, pictures painted by their due time
+    sparse_left_out: int = 0            # source frames left out (kind 3)
+    sparse_forced_full: int = 0         # full pictures at the clip start and after cuts
+    sparse_worst_late: float = 0.0      # worst switch lateness, periods
+    sparse_sound: str = ""              # "stereo" or "mono"
+    sparse_hold: str = ""               # "hidden" or "previous"
+
+
+def _sparse_report_keys(report):
+    """The sparse report keys, for the modes whose JSON is written by hand."""
+    return {k: getattr(report, k) for k in (
+        "sparse_avg_fps", "sparse_on_time", "sparse_left_out", "sparse_forced_full",
+        "sparse_worst_late", "sparse_sound", "sparse_hold")}
 
 
 # ---------------------------------------------------------------------
@@ -5296,6 +5315,7 @@ def _encode_direct(ex, width, height, fps_val, out_path, report_path=None,
                 # (no delta path) - zero defaults for uniform parse
                 kf_roll_events=0, kf_roll_frames=0,
                 kf_roll_windows=[], kf_roll_pending=0,
+                **_sparse_report_keys(report),
             ), f, indent=1)
     return report
 
@@ -5400,6 +5420,357 @@ def _encode_raw(ex, width, height, fps_val, out_path, *, surface="auto",
                            kf_roll_windows=[], kf_roll_pending=0),
                       f, indent=1)
     return report
+
+
+# ---------------------------------------------------------------------
+# SPARSE TIMELINE. KQ decoder terms fitted at the KS3 bench sitting SPA1
+# 2026-11-27 (tests/core303/results/2026-11-27-ks3-legSPA1/fit.json, model
+# QA); section terms from the sparse frame routine's listing (src/video.asm
+# vid_spa_frame, spa_sec). Full pictures, sound reading, the per-frame
+# remainder and glue are the raw model's (raw_frame_t, RAW_K).
+# ---------------------------------------------------------------------
+SPARSE_K = dict(
+    te=92.83,            # T a list entry
+    tb=16.539,           # T a card byte, the bench's sector open included
+    tf=30052.0,          # T a picture, fixed
+    fast_open=104.0,     # T less a sector: the player's open (VR_ENT_FAST)
+    open_t=50.0,         # T more a sector: spa_sec counts spaLeft
+    armed={"stereo": 1.06177, "mono": 1.00747},
+    sec_sparse=720.0,    # vid_spa_frame a kind 2 section
+    sec_full=430.0,      # a kind 0 or 1 section, beyond vid_raw_frame
+    sec_none=200.0)      # a kind 3 section
+SPARSE_LATE_MARGIN = 0.1        # periods: paint must end by (f + 1) P less this
+SPARSE_AUTO_STEREO = 0.90       # auto sound: stereo when this share is on time
+SPARSE_HOLDS = ("hidden", "previous")
+_SPARSE_EPS = 1e-6
+
+
+def sparse_kq_t(entries, sectors, fast=True, task4=True):
+    """Unarmed T of one sparse picture: fitted KQ terms; fast takes the
+    player's sector open, task4 adds the sector count's cost."""
+    k = SPARSE_K
+    per_sector = 512 * k["tb"] - (k["fast_open"] if fast else 0.0) + (k["open_t"] if task4 else 0.0)
+    return entries * k["te"] + sectors * per_sector + k["tf"]
+
+
+def _sparse_glue_t():
+    return TMODEL_COEFFS["glue_t"] / TMODEL_COEFFS["audio_factor"]
+
+
+def sparse_picture_t(plan, form):
+    """Armed T of a kind 2 section without its sound term: the picture and
+    the frame routines at the armed ratio, the raw per-frame remainder and glue."""
+    a = SPARSE_K["armed"][form]
+    return (a * (sparse_kq_t(plan.entries, plan.sectors) + RAW_FRAME_OV_T + SPARSE_K["sec_sparse"])
+            + RAW_K[form]["tf"] + _sparse_glue_t())
+
+
+def sparse_costs(width, height, fps, form):
+    """Per-form timeline constants (T): period, sound share of elapsed time,
+    full section (palette or not) and kind 3 section, each without sound."""
+    if form not in RAW_K:
+        raise ValueError(f"sound form must be stereo or mono, got {form!r}")
+    period = audio_layout(fps, 2 if form == "stereo" else 1, raw=True)[1] * RAW_SAMPLE_T[form]
+    full = {pal: raw_frame_t(width, height, 320, fps, form, palette=pal) for pal in (True, False)}
+    snd = full[False]["snd_t"]
+    a = SPARSE_K["armed"][form]
+    return dict(period=period, share=snd / period, snd_t=snd,
+                full={pal: full[pal]["total_t"] - snd + a * SPARSE_K["sec_full"] for pal in full},
+                none=a * SPARSE_K["sec_none"] + RAW_K[form]["tf"] + full[False]["glue_t"])
+
+
+@dataclass
+class SparseSection:
+    kind: int
+    src: int = None             # source frame; None for the opening section
+    picture: bytes = b""        # raw pixels (kinds 0, 1) or a sparse picture (kind 2)
+    pal: bytes = None           # palette sector, kind 1
+    idx: object = None          # the picture painted, (H, W) indices
+    start: float = 0.0          # T: paint start, end, switch
+    end: float = 0.0
+    switch: float = 0.0
+    late: float = 0.0           # periods past the due time fP
+    forced: bool = False        # a full picture the screens require
+    on_time: bool = False
+    changed: int = 0            # bytes differing from the hidden screen
+    psnr: float = 0.0
+
+
+@dataclass
+class SparseTimeline:
+    sections: list
+    form: str
+    hold: str
+    fps: float
+    period_t: float
+    frames: int
+    shown: int = 0
+    on_time: float = 1.0
+    avg_fps: float = 0.0
+    left_out: int = 0
+    forced_full: int = 0
+    worst_late: float = 0.0
+    left_out_frames: list = field(default_factory=list)
+
+
+def sparse_scenes(ex, dither_amp=None, dither_mode=None):
+    """(scene id a frame, palette a scene, cuts) as the raw route finds them."""
+    n = ex["nframes"]
+    cuts, _flags = raw_palette_flags(ex)
+    bounds = [0] + cuts + [n]
+    scene_of = np.zeros(n, np.int32)
+    pals = []
+    for s, (a, b) in enumerate(zip(bounds, bounds[1:])):
+        scene_of[a:b] = s
+        pals.append(scene_palette(ex["orig"], a, b, amplitude=_dither_amp(dither_amp),
+                                  mode=_dither_mode(dither_mode)))
+    return scene_of, pals, cuts
+
+
+def _sparse_guarantee(c, form):
+    """A forced full picture always fits after at most one frame left out:
+    the kind 3 section ends inside the margin and a full picture with its
+    palette ends within (2 - margin) periods of its release."""
+    tax = 1.0 / (1.0 - c["share"])
+    if (c["none"] * tax > SPARSE_LATE_MARGIN * c["period"]
+            or c["full"][True] * tax > (2.0 - SPARSE_LATE_MARGIN) * c["period"]):
+        raise SystemExit(f"error: the compressed route cannot keep {form} sound fed at this "
+                         f"shape and rate: a full picture takes "
+                         f"{c['full'][True] * tax / c['period']:.2f} frame periods. "
+                         f"Use a smaller picture or a lower --fps.")
+
+
+def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, palettes=None,
+                    dither_mode=None, fps=25.0):
+    """Walk a clip as the player plays it. frames_rgb (N, H, W, 3); scene_of
+    one non-decreasing scene id a frame; palettes one (256, 3) a scene.
+
+    Section 0 is sound only (kind 3, silent). Picture k belongs to section
+    k + 1, released at kP; painting starts at max(kP, CPU free) and the
+    switch is at max((k + 1)P, paint end). A paint ending past (k + 2)P less
+    SPARSE_LATE_MARGIN would run the sound dry: the section becomes kind 3
+    and the next frame tries against the same hidden screen. The hidden
+    screen holds the picture shown two switches ago; a picture whose scene
+    it does not hold is full (kind 1 when the shown screen's scene differs
+    too), else the cheaper of sparse (nxv2sparse.plan_picture, GAP) and
+    full. Each picture is quantised with the hold-steady rule against the
+    hidden screen's picture, or with hold "previous" the shown one."""
+    sp = nxv2sparse
+    if hold not in SPARSE_HOLDS:
+        raise ValueError(f"hold must be hidden or previous, got {hold!r}")
+    frames_rgb = np.asarray(frames_rgb)
+    n, h, w = frames_rgb.shape[:3]
+    scene_of = np.asarray(scene_of)
+    amp, mode = _dither_amp(dither), _dither_mode(dither_mode)
+    if palettes is None:
+        palettes = {}
+        for s in np.unique(scene_of):
+            at = np.flatnonzero(scene_of == s)
+            palettes[int(s)] = scene_palette(frames_rgb, int(at[0]), int(at[-1]) + 1,
+                                             amplitude=amp, mode=mode)
+    c = sparse_costs(w, h, fps, form)
+    _sparse_guarantee(c, form)
+    P, tax = c["period"], 1.0 / (1.0 - c["share"])
+    full_sectors = raw_layout(w, h, 320)["sectors"]
+    screens = [np.zeros((sp.SURFACE_W, sp.SURFACE_H), np.uint8) for _ in range(2)]
+    info = [None, None]                         # (scene, idx) of each screen's picture
+    shown_i = 0                                 # screens[shown_i] is displayed
+    sections = [SparseSection(sp.KIND_NONE)]
+    t_free = 0.0
+    for k in range(n):
+        f = k + 1
+        start = max(k * P, t_free)
+        sc = int(scene_of[k])
+        pal = palettes[sc]
+        hid_i = 1 - shown_i
+        hid, shw = info[hid_i], info[shown_i]
+        ref = hid if hold == "hidden" else shw
+        prev = ref[1] if ref is not None and ref[0] == sc else None
+        idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
+                                    hysteresis_eps=HYSTERESIS_EPS if prev is not None else None)
+        tgt = sp.to_memory(idx.T, w, h, base=screens[hid_i])
+        forced = hid is None or hid[0] != sc
+        new_pal = shw is None or shw[0] != sc
+        if forced:
+            kind = sp.KIND_FULL_PAL if new_pal else sp.KIND_FULL
+            work = c["full"][new_pal]
+            picture = None
+        else:
+            plan = sp.plan_picture(screens[hid_i], tgt, gap=sp.GAP)
+            ws = sparse_picture_t(plan, form)
+            if c["full"][False] <= ws or plan.sectors > full_sectors:
+                kind, work, picture = sp.KIND_FULL, c["full"][False], None
+            else:
+                kind, work, picture = sp.KIND_SPARSE, ws, sp.picture_bytes(plan)
+        end = start + work * tax
+        if end > (f + 1 - SPARSE_LATE_MARGIN) * P + _SPARSE_EPS:
+            sections.append(SparseSection(sp.KIND_NONE, src=k, start=start,
+                                          end=start + c["none"] * tax))
+            t_free = sections[-1].end
+            continue
+        if picture is None:
+            picture = idx.T.tobytes()
+        switch = max(f * P, end)
+        sections.append(SparseSection(
+            kind, src=k, picture=picture,
+            pal=build_palette_block(pal) if kind == sp.KIND_FULL_PAL else None,
+            idx=idx, start=start, end=end, switch=switch, late=(switch - f * P) / P,
+            forced=forced, on_time=end <= f * P + _SPARSE_EPS,
+            changed=int(np.count_nonzero(screens[hid_i] != tgt)),
+            psnr=psnr(frames_rgb[k], decd)))
+        screens[hid_i] = tgt
+        info[hid_i] = (sc, idx)
+        shown_i = hid_i
+        t_free = switch
+    tl = SparseTimeline(sections, form, hold, float(fps), P, n)
+    pics = [s for s in sections if s.kind != sp.KIND_NONE]
+    timed = [s for s in pics if not s.forced]
+    tl.shown = len(pics)
+    tl.on_time = sum(s.on_time for s in timed) / len(timed) if timed else 1.0
+    tl.avg_fps = float(fps) * len(pics) / n if n else 0.0
+    tl.left_out_frames = [s.src for s in sections[1:] if s.kind == sp.KIND_NONE]
+    tl.left_out = len(tl.left_out_frames)
+    tl.forced_full = sum(s.forced for s in pics)
+    tl.worst_late = max((s.late for s in pics), default=0.0)
+    return tl
+
+
+def sparse_sections(tl, audio_bytes, abytes_real, abytes_pad):
+    """The clip's section bytes: section 0 silent, section k + 1 carrying
+    source frame k's sound, whatever its kind."""
+    out = []
+    for i, s in enumerate(tl.sections):
+        snd = (bytes([SILENCE_U8]) * abytes_real if i == 0
+               else audio_bytes[(i - 1) * abytes_real:i * abytes_real])
+        out.append(emit_sparse_section(snd, abytes_pad, s.kind, s.picture, s.pal))
+    return out
+
+
+def sparse_messages(tl, mono_from=None):
+    """Author lines for a timeline; mono_from: the stereo timeline auto
+    sound turned down."""
+    lines = [f"plays at {tl.avg_fps:.1f} frames a second on average; "
+             f"{round(100 * tl.on_time)} in 100 frames arrive on time; "
+             f"{tl.left_out} of {tl.frames} frames are left out"]
+    if mono_from is not None:
+        lines.append(f"sound is mono: with stereo sound only {round(100 * mono_from.on_time)} in 100 "
+                     f"frames would arrive on time ({round(100 * SPARSE_AUTO_STEREO)} needed for "
+                     f"stereo); --direct-sound stereo keeps stereo")
+    if tl.on_time < 0.5:
+        lines.append("more frames arrive on time with a lower --dither"
+                     + (" or mono sound (--direct-sound mono)" if tl.form == "stereo" else ""))
+    return lines
+
+
+def _encode_sparse(ex, width, height, fps_val, out_path, *, sound, hold="hidden",
+                   report_path=None, dither_amp=None, dither_mode=None, scenes=None,
+                   timeline=None, mono_from=None):
+    """Sparse encode of an extracted clip in one sound form (ex from
+    _extract_source(raw=True) with that form's channels). sound "stereo" or
+    "mono"; scenes and timeline are reused when given; mono_from is the
+    stereo timeline auto sound turned down, for the message."""
+    if sound not in RAW_K:
+        raise ValueError(f"sound must be stereo or mono, got {sound!r}")
+    channels = 2 if sound == "stereo" else 1
+    if ex["channels"] != channels:
+        raise ValueError(f"ex carries {ex['channels']} channel(s), {sound} needs {channels}")
+    sw, _ = raw_surface(width, height, "auto")
+    if sw != 320:
+        raise ValueError(f"a sparse clip needs the 320 surface; {width}x{height} sits on {sw}")
+    geo = raw_layout(width, height, 320)
+    scene_of, pals, cuts = scenes or sparse_scenes(ex, dither_amp, dither_mode)
+    tl = timeline or sparse_timeline(ex["orig"], scene_of, sound, dither_amp, hold, palettes=pals,
+                                     dither_mode=dither_mode, fps=fps_val)
+    secs = sparse_sections(tl, ex["audio_bytes"], ex["abytes_real"], ex["abytes_pad"])
+    n = tl.frames
+    total = HEADER_SIZE + sum(len(s) for s in secs)
+    total_size_check(total, n, "sparse", width, height, fps_val, channels)
+    header = pack_header(
+        width=320, height=height, fps=fps_val, channels=channels, arate=ex["rate"],
+        frame_count=n, audio_bytes_per_frame=ex["abytes_real"],
+        ring_start_margin_blocks=geo["cap_blocks"], per_frame_cap_blocks=geo["cap_blocks"],
+        flags=FLAG_DELTA_STREAM | FLAG_DIRECT_SERVE | FLAG_RAW, raw_width=width, sparse=True)
+    with open(Path(out_path), "wb") as f:
+        f.write(header)
+        for s in secs:
+            f.write(s)
+    for line in sparse_messages(tl, mono_from):
+        print(f"  {line}")
+    pics = [s for s in tl.sections if s.kind != nxv2sparse.KIND_NONE]
+    ps = np.array([s.psnr for s in pics])
+    hist = {"sparse": sum(s.kind == nxv2sparse.KIND_SPARSE for s in pics),
+            "full": sum(s.kind != nxv2sparse.KIND_SPARSE for s in pics), "left_out": tl.left_out}
+    report = BuildReport(
+        mode="sparse", shape=(width, height), fps=fps_val, frames=n,
+        mean_psnr=float(ps.mean()) if len(ps) else 0.0,
+        worst_psnr=float(ps.min()) if len(ps) else 0.0,
+        total_bytes=total, seconds_per_mb=(n / fps_val) / (total / (1024 * 1024)),
+        keyframes=hist["full"], degradation_events=0, binding_budget_histogram=hist,
+        sparse_avg_fps=tl.avg_fps, sparse_on_time=tl.on_time, sparse_left_out=tl.left_out,
+        sparse_forced_full=tl.forced_full, sparse_worst_late=tl.worst_late,
+        sparse_sound=sound, sparse_hold=hold)
+    if report_path:
+        import dataclasses
+        import json
+        with open(report_path, "w") as f:
+            json.dump(dict(dataclasses.asdict(report), shape=list(report.shape),
+                           scene_cuts=cuts, auto_budget_ladder=[], kf_span_ranges=[],
+                           kf_triggers={}, kf_roll_events=0, kf_roll_frames=0,
+                           kf_roll_windows=[], kf_roll_pending=0,
+                           sparse_left_out_frames=tl.left_out_frames), f, indent=1)
+    return report
+
+
+def sparse_shape(shape):
+    """(width, height) of a compressed-route shape: a preset or (w, h) that
+    sits on the 320 surface. SystemExit, naming --direct, otherwise."""
+    if shape is None or isinstance(shape, str):
+        width, height = resolve_shape(shape)
+    else:
+        width, height = int(shape[0]), int(shape[1])
+    txt = f"{width}x{height}"
+    if not (RAW_W_STEP <= width <= 320 and width % RAW_W_STEP == 0 and 1 <= height <= 256):
+        raise SystemExit(f"error: --shape {txt}: the compressed route takes width 4-320 in steps "
+                         f"of 4 and height 1-256; --direct takes the same shapes uncompressed")
+    if raw_surface(width, height, "auto")[0] != 320:
+        raise SystemExit(f"error: --shape {txt}: the compressed route plays only on the 320 wide "
+                         f"screen; {txt} plays at full rate uncompressed with --direct")
+    return width, height
+
+
+def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration, ffmpeg,
+                         dither, dither_mode, retime, prefilter, sound, hold,
+                         direct_transport_factor):
+    """encode() without direct: extract, walk, pick the sound, write sparse."""
+    if sound not in ("auto", "stereo", "mono"):
+        raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
+    width, height = sparse_shape(shape)
+    fps_val = 25.0 if fps is None else float(fps)
+    amp, dmode = _dither_amp(dither), _dither_mode(dither_mode)
+    if direct_transport_factor is not None:
+        print("  note: --direct-transport-factor has no effect without --direct")
+
+    def extract(channels):
+        return _extract_source(src_path, width, height, fps_val, start, duration, ffmpeg, amp,
+                               dither_mode=dmode, retime=retime, prefilter=prefilter, raw=True,
+                               channels=channels)
+
+    form = "mono" if sound == "mono" else "stereo"
+    ex = extract(2 if form == "stereo" else 1)
+    scenes = sparse_scenes(ex, amp, dmode)
+    tl = sparse_timeline(ex["orig"], scenes[0], form, amp, hold, palettes=scenes[1],
+                         dither_mode=dmode, fps=fps_val)
+    mono_from = None
+    if sound == "auto" and tl.on_time < SPARSE_AUTO_STEREO:
+        mono_from, form = tl, "mono"
+        ex = extract(1)
+        tl = sparse_timeline(ex["orig"], scenes[0], form, amp, hold, palettes=scenes[1],
+                             dither_mode=dmode, fps=fps_val)
+    print(f"  sparse: {width}x{height}, {form} sound, colours held steady against the "
+          f"{'screen being painted' if hold == 'hidden' else 'previous picture'}")
+    return _encode_sparse(ex, width, height, fps_val, out_path, sound=form, hold=hold,
+                          report_path=report_path, dither_amp=amp, dither_mode=dmode,
+                          scenes=scenes, timeline=tl, mono_from=mono_from)
 
 
 def stream_gate_stats(result, ex, width, height, fps):
@@ -5683,7 +6054,7 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
            budget_target=None, direct=False, retime=None, tile_slack=None,
            direct_transport_factor=None, kf_cadence=None,
            prefilter=None, direct_surface="auto", direct_sound="auto",
-           stall_budget="off"):
+           stall_budget="off", sparse_hold="hidden"):
     """Top-level NXV v2 encoder entry point. Returns a BuildReport.
 
     dither (--dither): dither strength, a float 0.0-1.0. In the default
@@ -5776,15 +6147,39 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     prefilter (--prefilter, W4): OPT-IN ffmpeg filter stage inserted at
     SOURCE resolution before scaling (bare flag = conservative hqdn3d
     temporal denoise). None (the default) leaves the extraction chain
-    byte-identical to what it was."""
+    byte-identical to what it was.
+
+    Without direct, COMPRESSED_LAYOUT "sparse" (the default) writes a
+    sparse clip through _encode_sparse on the 320 surface: direct_sound
+    picks the sound (auto: stereo when SPARSE_AUTO_STEREO of the pictures
+    are on time in stereo, else mono with a message), sparse_hold the
+    quantiser's hold reference ("hidden" or "previous"); the delta-only
+    arguments are a ValueError. COMPRESSED_LAYOUT "delta" is the old delta
+    writer (test scripts only)."""
     if quality_profile != "max":
         raise ValueError(f"quality_profile {quality_profile!r} not implemented - only 'max'")
-    if (direct_surface, direct_sound, stall_budget) != ("auto", "auto", "off"):
+    sparse = not direct and COMPRESSED_LAYOUT == "sparse"
+    if (direct_surface, stall_budget) != ("auto", "off") or (direct_sound != "auto" and not sparse):
         if not direct:
             raise ValueError("direct_surface, direct_sound and stall_budget need direct=True")
         if DIRECT_LAYOUT != "raw":
             raise ValueError("direct_surface, direct_sound and stall_budget are raw layout "
                              "options; the old direct layout takes none of them")
+    if sparse_hold not in SPARSE_HOLDS:
+        raise ValueError(f"sparse_hold must be hidden or previous, got {sparse_hold!r}")
+    if sparse_hold != "hidden" and not sparse:
+        raise ValueError("sparse_hold applies to the sparse compressed route only")
+    if sparse:
+        delta_only = [name for name, on in (
+            ("cap_bytes_frac", cap_bytes_frac != 0.65), ("stream_budget", stream_budget is not None),
+            ("budget_target", budget_target is not None), ("tile_slack", tile_slack is not None),
+            ("kf_cadence", kf_cadence is not None), ("merge_gaps", not merge_gaps)) if on]
+        if delta_only:
+            raise ValueError(f"{', '.join(delta_only)}: delta layout options; the sparse "
+                             f"route takes none of them")
+        return _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration,
+                                    ffmpeg, dither, dither_mode, retime, prefilter, direct_sound,
+                                    sparse_hold, direct_transport_factor)
 
     raw_direct = direct and DIRECT_LAYOUT == "raw"
     if raw_direct and shape is not None and not isinstance(shape, str):
@@ -6119,6 +6514,7 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
                 kf_roll_frames=result.get("kf_roll_frames", 0),
                 kf_roll_windows=result.get("kf_roll_windows", []),
                 kf_roll_pending=result.get("kf_roll_pending", 0),
+                **_sparse_report_keys(report),
             ), f, indent=1)
 
     return report
