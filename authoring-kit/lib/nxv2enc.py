@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 
 import nxv2path
+import nxv2sparse
 
 try:
     from PIL import Image
@@ -91,6 +92,7 @@ FLAG_OCOPY = 1 << 3          # RETIRED SP17 T5a offset-copy capability
                              # must fail at open, not mis-decode. Do not
                              # re-use bit3 for anything else
 FLAG_RAW = 1 << 4            # raw frame layout; a raw clip's flags are $13
+FLAG_SPARSE = nxv2sparse.FLAG_SPARSE   # bit 5: sparse sections (nxv2sparse); flags $33
 HDR_OFF_RAWW = 23            # 2  raw picture width in columns, LE
 RAW_W_STEP = 4               # raw width on the 320 surface: multiple of 4
 RAW_TAG_PIXELS = 0           # raw frame tag (last sound byte): pixels follow
@@ -211,7 +213,7 @@ def total_size_check(total_bytes, frames, mode, width, height, fps,
 def pack_header(*, width, height, fps, channels, arate, frame_count,
                  audio_bytes_per_frame, ring_start_margin_blocks,
                  per_frame_cap_blocks, flags=FLAG_DELTA_STREAM,
-                 kf_policy=KF_POLICY_V2, raw_width=None):
+                 kf_policy=KF_POLICY_V2, raw_width=None, sparse=False):
     """Build the 512-byte NXV v2 header. width must be 256 or 320
     (the only two Layer 2 shapes); height is 1-192 for width 256
     (mode-0, 192 lines) or 1-256 for width 320 (mode-1, 256 lines) -
@@ -219,7 +221,13 @@ def pack_header(*, width, height, fps, channels, arate, frame_count,
 
     raw_width (bytes 23-24, picture width in columns) is required with
     FLAG_RAW, which needs flags exactly $13 and allows 1 or 2 channels,
-    and refused without it."""
+    and refused without it. sparse=True takes a raw header on the 320
+    surface and writes flags $33 (FLAG_SPARSE)."""
+    if sparse:
+        if flags != (FLAG_DELTA_STREAM | FLAG_DIRECT_SERVE | FLAG_RAW):
+            raise ValueError(f"a sparse clip takes the raw flags $13, got {flags:#x}")
+        if width != 320:
+            raise ValueError(f"a sparse clip needs the 320 surface, got {width}")
     if width not in CODE_BY_WIDTH:
         raise ValueError(f"width must be 256 or 320, got {width}")
     max_height = MAX_HEIGHT_BY_WIDTH[width]
@@ -311,7 +319,7 @@ def pack_header(*, width, height, fps, channels, arate, frame_count,
     hdr[HDR_OFF_FPSX10] = fps_x10
     hdr[HDR_OFF_ACHAN] = channels
     hdr[HDR_OFF_ARATE:HDR_OFF_ARATE + 2] = int(arate).to_bytes(2, "little")
-    hdr[HDR_OFF_FLAGS] = flags & 0xFF
+    hdr[HDR_OFF_FLAGS] = (flags | FLAG_SPARSE if sparse else flags) & 0xFF
     hdr[HDR_OFF_KFPOLICY] = kf_policy & 0xFF
     hdr[HDR_OFF_FRAMES:HDR_OFF_FRAMES + 3] = int(frame_count).to_bytes(3, "little")
     hdr[HDR_OFF_ABYTES:HDR_OFF_ABYTES + 2] = int(audio_bytes_per_frame).to_bytes(2, "little")
@@ -328,7 +336,8 @@ def unpack_header(buf):
     column_major (True for width==320, Layer 2 mode-1 addressing), raw
     (flags bit 4) and raw_width: a raw clip's picture columns (the header
     word on the 320 surface, 256 on the 256 surface, where the player does
-    not read it), None when not raw. width stays the surface width."""
+    not read it), None when not raw. width stays the surface width.
+    sparse: flags bit 5 (a sparse clip also reports raw)."""
     if len(buf) < HEADER_SIZE:
         raise ValueError(f"header buffer too short ({len(buf)} < {HEADER_SIZE})")
     if bytes(buf[HDR_OFF_MAGIC:HDR_OFF_MAGIC + 5]) != MAGIC:
@@ -350,6 +359,7 @@ def unpack_header(buf):
     return dict(
         width=width, height=height, column_major=(width == 320),
         raw=raw, raw_width=raw_width,
+        sparse=bool(buf[HDR_OFF_FLAGS] & FLAG_SPARSE),
         fps_x10=buf[HDR_OFF_FPSX10],
         channels=buf[HDR_OFF_ACHAN],
         arate=int.from_bytes(buf[HDR_OFF_ARATE:HDR_OFF_ARATE + 2], "little"),
@@ -4076,6 +4086,37 @@ def emit_raw_frame(sound_real, padded, flat_pixels, pal):
     px = (bytes(flat_pixels) if isinstance(flat_pixels, (bytes, bytearray))
           else np.asarray(flat_pixels, dtype=np.uint8).tobytes())
     out += px + bytes((-len(px)) % 512)
+    return bytes(out)
+
+
+def emit_sparse_section(sound_real, padded, kind, picture=b"", pal=None):
+    """One sparse clip section (layout in nxv2sparse): sound, $80 pad, sector
+    count, kind, then the palette sector (kind 1 only) and the picture, raw
+    pixels or a sparse picture, zero-padded to 512."""
+    sp = nxv2sparse
+    if padded % 512 or padded - len(sound_real) < 3:
+        raise ValueError(f"sound of {len(sound_real)} B leaves fewer than 3 pad bytes "
+                         f"in {padded} B")
+    if kind not in (sp.KIND_FULL, sp.KIND_FULL_PAL, sp.KIND_SPARSE, sp.KIND_NONE):
+        raise ValueError(f"section kind must be 0-3, got {kind}")
+    if (pal is not None) != (kind == sp.KIND_FULL_PAL):
+        raise ValueError(f"a palette sector goes with kind 1 only (kind {kind})")
+    if pal is not None and len(pal) != PAL_BLOCK_SIZE:
+        raise ValueError(f"palette sector must be {PAL_BLOCK_SIZE} B, got {len(pal)}")
+    px = (bytes(picture) if isinstance(picture, (bytes, bytearray))
+          else np.asarray(picture, dtype=np.uint8).tobytes())
+    if (len(px) == 0) != (kind == sp.KIND_NONE):
+        raise ValueError(f"kind {kind} with a picture of {len(px)} B")
+    px += bytes((-len(px)) % 512)
+    count = len(px) // 512 + (pal is not None)
+    if count > 255:
+        raise ValueError(f"picture of {count} sectors, at most 255")
+    out = bytearray(sound_real)
+    out += bytes([SILENCE_U8]) * (padded - 2 - len(sound_real))
+    out += bytes((count, kind))
+    if pal is not None:
+        out += pal
+    out += px
     return bytes(out)
 
 

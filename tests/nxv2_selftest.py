@@ -9260,6 +9260,217 @@ def t16_videnc_shape_refusal():
                        f"--shape {shape}: names the compressed widths and --direct: {msg!r}")
 
 
+# =======================================================================
+# Step 17 (sparse video): section layout, relq pictures, two-screen decode
+# =======================================================================
+
+RAW13 = enc.FLAG_DELTA_STREAM | enc.FLAG_DIRECT_SERVE | enc.FLAG_RAW
+
+
+def _sparse_hdr(w, h, ch, frames, cap, sparse=True):
+    padded = enc.audio_layout(25, ch, raw=True)[3]
+    return enc.pack_header(width=320, height=h, fps=25, channels=ch, arate=15625,
+                           frame_count=frames, audio_bytes_per_frame=625 * ch,
+                           ring_start_margin_blocks=cap, per_frame_cap_blocks=cap,
+                           raw_width=w, flags=RAW13, sparse=sparse), padded
+
+
+@case(17, "sparse layout - section bytes")
+def t17_sparse_section_bytes():
+    import nxv2sparse as sps
+    px = bytes((i * 7 + 3) & 255 for i in range(280 * 224))      # 123 sectors, 256 B pad
+    full = bytes(320 * 256)                                       # 160 sectors
+    pic = bytes(range(256)) * 6                                   # 3 sectors
+    pal = bytes((i * 5) & 255 for i in range(512))
+    for ch in (2, 1):
+        _rate, _n, real, padded = enc.audio_layout(25, ch, raw=True)
+        snd = bytes((i * 3) & 255 for i in range(real))
+        rows = ((sps.KIND_FULL, px, None, 123), (sps.KIND_FULL_PAL, px, pal, 124),
+                (sps.KIND_FULL, full, None, 160), (sps.KIND_FULL_PAL, full, pal, 161),
+                (sps.KIND_SPARSE, pic, None, 3), (sps.KIND_NONE, b"", None, 0))
+        for kind, picture, p, count in rows:
+            tag = f"ch {ch} kind {kind} count {count}"
+            f = enc.emit_sparse_section(snd, padded, kind, picture, p)
+            expect(len(f) == padded + 512 * count, f"{tag}: length {len(f)}")
+            expect(f[:real] == snd and set(f[real:padded - 2]) == {0x80}, f"{tag}: sound and pad")
+            expect(f[padded - 1] == kind and f[padded - 2] == count,
+                   f"{tag}: kind {f[padded - 1]} count {f[padded - 2]}")
+            body = f[padded:]
+            if p is not None:
+                expect(body[:512] == pal, f"{tag}: palette sector")
+                body = body[512:]
+            expect(body[:len(picture)] == picture and not any(body[len(picture):]),
+                   f"{tag}: picture, zero pad")
+            if kind in (sps.KIND_FULL, sps.KIND_FULL_PAL):         # a raw frame bar the count byte
+                r = bytearray(enc.emit_raw_frame(snd, padded, picture, p))
+                r[padded - 2] = count
+                expect(bytes(r) == f, f"{tag}: differs from the raw frame beyond the count byte")
+        # at least 3 pad bytes: kind, count and one $80
+        expect(enc.emit_sparse_section(bytes(padded - 3), padded, sps.KIND_NONE)[padded - 3] == 0x80,
+               f"ch {ch}: 3 pad bytes")
+        _raises(ValueError, enc.emit_sparse_section, bytes(padded - 2), padded, sps.KIND_NONE)
+        _raises(ValueError, enc.emit_sparse_section, bytes(padded - 2), padded, sps.KIND_SPARSE, pic)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_SPARSE, bytes(256 * 512))
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_FULL_PAL,
+                bytes(255 * 512), pal)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, 4)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_FULL_PAL, px)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_NONE, pic)
+    expect(enc.emit_sparse_section(b"", 512, sps.KIND_SPARSE, bytes(255 * 512))[510] == 255,
+           "255 sectors fit the count byte")
+
+
+@case(17, "sparse layout - picture round trip")
+def t17_sparse_picture_round_trip():
+    import nxv2sparse as sps
+    import sparse_proto
+    for kind in ("tiny", "big"):
+        prev, tgt = sparse_proto.synthetic(kind)
+        plan = sps.plan_picture(prev, tgt)
+        data = sps.picture_bytes(plan)
+        expect(plan.sectors == plan.list_sectors + plan.pixel_sectors
+               and len(data) == 512 * plan.sectors, f"{kind}: {len(data)} B for {plan.sectors} sectors")
+        out = sps.apply_picture(prev, data)
+        expect(np.array_equal(out, tgt) and not np.array_equal(prev, tgt), f"{kind}: round trip")
+        expect(plan.entries == {"tiny": 4000, "big": 730}[kind], f"{kind}: {plan.entries} entries")
+    # an empty picture: one chunk, an end op, one zero pixel sector
+    z = np.zeros((320, 256), np.uint8)
+    plan = sps.plan_picture(z, z)
+    data = sps.picture_bytes(plan)
+    expect((plan.entries, plan.list_sectors, plan.pixel_sectors) == (0, 1, 1) and data == bytes(1024),
+           f"empty picture: {plan.entries} {plan.list_sectors} {plan.pixel_sectors}")
+    expect(np.array_equal(sps.apply_picture(z, data), z), "empty picture applies to nothing")
+    # gap widening at the op cap, a read never crossing a page end
+    tgt = z.copy()
+    tgt.reshape(-1)[3 * 8192:4 * 8192:3] = 0xA5
+    tgt.reshape(-1)[2 * 8192 - 300:2 * 8192 + 300] = 2
+    plan = sps.plan_picture(z, tgt, gap=0)
+    expect(plan.widened > 0 and np.array_equal(sps.apply_picture(z, sps.picture_bytes(plan)), tgt),
+           "widened plan round trip")
+    for bad in (bytes([34, 0, 254, 256 - 10, 0, 0]) + bytes(506) + bytes(512),   # crosses a page end
+                bytes([0, 0x81, 0, 0]) + bytes(508) + bytes(512),                 # odd j
+                bytes([0, 252] * 256) + bytes(512)):                              # no terminator
+        _raises(ValueError, sps.apply_picture, z, bad)
+
+
+@case(17, "sparse layout - old bytes unchanged")
+def t17_sparse_old_bytes():
+    import nxv2sparse as sps
+    import sparse_proto
+    # relq frame bytes and raw/delta header bytes as they were before nxv2sparse existed
+    want = {"tiny": "0633d3d80a47af883a8a9c6843e9efdde98dd8807c79fd3cf0f90e190a891a17",
+            "big": "263509a6013eec15ec986501fa18d54a0d8ae01dd64037520704802e08713a05"}
+    for kind, digest in want.items():
+        prev, tgt = sparse_proto.synthetic(kind)
+        fb = sparse_proto.frame_bytes(sparse_proto.plan_frame(prev, tgt, form="relq"))
+        expect(hashlib.sha256(fb).hexdigest() == digest, f"{kind}: sparse_proto relq bytes moved")
+        expect(sps.picture_bytes(sps.plan_picture(prev, tgt)) == fb, f"{kind}: nxv2sparse differs")
+    raw = enc.pack_header(width=320, height=224, fps=25, channels=1, arate=15625,
+                          frame_count=10, audio_bytes_per_frame=625, ring_start_margin_blocks=124,
+                          per_frame_cap_blocks=124, raw_width=280, flags=RAW13)
+    delta = enc.pack_header(width=320, height=256, fps=25, channels=2, arate=15625,
+                            frame_count=250, audio_bytes_per_frame=1250, ring_start_margin_blocks=10,
+                            per_frame_cap_blocks=40, flags=enc.FLAG_DELTA_STREAM | enc.FLAG_DIRECT_SERVE)
+    expect(hashlib.sha256(raw).hexdigest()
+           == "5b4c33267690c7dbab9863dc2452acc1cc3cbea4b3b8abb2467107cecd2b40fd", "raw header moved")
+    expect(hashlib.sha256(delta).hexdigest()
+           == "60c9afbc0f852d8cf47aa1401f170d10279d3c91efbc00a71e983e5e58126ccd", "delta header moved")
+    # the sparse header: the raw header with flags $33
+    expect(enc.FLAG_SPARSE == sps.FLAG_SPARSE == 0x20, "FLAG_SPARSE")
+    s, _ = _sparse_hdr(280, 224, 1, 10, 124)
+    expect(s[12] == 0x33 and s[:12] == raw[:12] and s[13:] == raw[13:], "sparse header = raw with $33")
+    u, r = enc.unpack_header(s), enc.unpack_header(raw)
+    expect(u["sparse"] and u["raw"] and u["raw_width"] == 280 and not r["sparse"]
+           and not enc.unpack_header(delta)["sparse"], "unpack_header sparse")
+    _raises(ValueError, enc.pack_header, **_hdr_args(sparse=True))                    # not raw
+    _raises(ValueError, enc.pack_header, **_hdr_args(flags=RAW13, raw_width=256, sparse=True))  # 256 surface
+    _raises(ValueError, enc.pack_header, **_hdr_args(width=320, flags=RAW13 | 0x20, raw_width=280))
+
+
+def _sparse_clip_bytes(sections, w=280, h=224, ch=2):
+    """Header and sections (kind, picture, pal); the header counts all but the opener."""
+    hdr, padded = _sparse_hdr(w, h, ch, len(sections) - 1, enc.raw_layout(w, h, 320)["cap_blocks"])
+    snd = bytes([0x80]) * (625 * ch)
+    body = b"".join(enc.emit_sparse_section(snd, padded, k, p, pal) for k, p, pal in sections)
+    return hdr + body, padded
+
+
+@case(17, "sparse decode - two screens")
+def t17_sparse_decode_two_screens():
+    import nxv2sparse as sps
+    w, h = 280, 224
+    x0, y0 = (320 - w) // 2, (256 - h) // 2
+    rng = np.random.default_rng(17)
+    pal = bytes(rng.integers(0, 256, 512, dtype=np.uint8))
+    p1 = rng.integers(0, 256, (w, h), dtype=np.uint8)            # [x][y], surface order
+    p2 = rng.integers(0, 256, (w, h), dtype=np.uint8)
+
+    def placed(base, p):
+        s = base.copy()
+        s[x0:x0 + w, y0:y0 + h] = p
+        return s
+    zero = np.zeros((320, 256), np.uint8)
+    s1 = placed(zero, p1)                     # screen B after section 1
+    s2 = placed(zero, p2)                     # screen A after section 2
+    t3 = s1.copy()                            # painted over B, border too
+    t3[0:40, 0:20] = 9
+    t3[100:140:3, 50:200] ^= 0x33
+    t5 = s2.copy()                            # painted over A
+    t5[300:320, 240:256] = 7
+    t5[10:200:7, :] ^= 0x5C
+    d3 = sps.picture_bytes(sps.plan_picture(s1, t3))
+    d5 = sps.picture_bytes(sps.plan_picture(s2, t5))
+    expect(not np.array_equal(sps.apply_picture(s2, d3), t3), "fixture: section 3 must need screen B")
+    sections = [(sps.KIND_NONE, b"", None), (sps.KIND_FULL_PAL, p1.tobytes(), pal),
+                (sps.KIND_FULL, p2.tobytes(), None), (sps.KIND_SPARSE, d3, None),
+                (sps.KIND_NONE, b"", None), (sps.KIND_SPARSE, d5, None)]
+    buf, padded = _sparse_clip_bytes(sections, w, h)
+    hdr = enc.unpack_header(buf)
+    expect(dec.picture_shape(hdr) == (320, 256, True), f"picture_shape {dec.picture_shape(hdr)}")
+    want = [(zero, False), (s1, True), (s2, True), (t3, True), (t3, False), (t5, True)]
+    got = list(dec._iter_sparse_frames(buf, hdr))
+    expect(len(got) == 6, f"{len(got)} sections walked")
+    pdec = dec._decode_palette_block(pal)
+    for i, ((wscr, wsw), (p, surf, sw, start, used)) in enumerate(zip(want, got)):
+        expect(np.array_equal(surf.reshape(320, 256), wscr), f"section {i}: screen differs")
+        expect(sw == wsw, f"section {i}: switched {sw}")
+        expect(np.array_equal(p, pdec if i else np.zeros((256, 3), np.uint8)), f"section {i}: palette")
+        expect(buf[start - 1] == sections[i][0] and used == 512 * buf[start - 2],
+               f"section {i}: start {start} used {used}")
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "s.vid"
+        path.write_bytes(buf)
+        frames = list(dec.decode(path))
+        expect(len(frames) == 5 and all(img.shape == (256, 320) for _p, img in frames),
+               f"decode: {len(frames)} frames")
+        expect(np.array_equal(frames[-1][1], t5.T), "decode: last frame")
+        expect(dec.validate(path) == [], f"validate {dec.validate(path)}")
+        # refusals: decode raises, validate lists
+        sec0 = 512 + 2 * padded                               # section 1's picture
+        sec2 = sec0 + 124 * 512 + padded + 123 * 512 + padded  # section 3's picture
+        bad = []
+        for name, off, val, word in (
+                ("kind 4", sec2 - 1, 4, "kind"),
+                ("kind 2 count 0", sec2 - 2, 0, "count"),
+                ("kind 2 count short", sec2 - 2, buf[sec2 - 2] - 1, "sector"),
+                ("full count wrong", sec0 - 2, 123, "count"),
+                ("first picture kind 0", sec0 - 1, 0, "kind 1"),
+                ("opener kind 1", 512 + padded - 1, 1, "kind 3")):
+            b = bytearray(buf)
+            b[off] = val
+            bad.append((name, bytes(b), word))
+        bad.append(("truncated", buf[:-512], "end of file"))
+        for name, b, word in bad:
+            path.write_bytes(b)
+            try:
+                list(dec.decode(path))
+            except dec.Nxv2FormatError as exc:
+                expect(word in str(exc), f"{name}: {exc}")
+            else:
+                raise AssertionError(f"{name}: decoded")
+            expect(dec.validate(path), f"{name}: validate clean")
+
+
 def main():
     passed, failed, skipped = 0, 0, 0
     last_step = None
