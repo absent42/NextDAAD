@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """tests/sparse_replay.py - replay an encoded sparse clip on the encoder's timeline.
 
-Reads the clip's own sections (kind, sector count, list entries) and walks
-them with the encoder's cost model (nxv2enc.sparse_costs, sparse_picture_t)
-and the player's pacing: picture k is released at its release point (kP
-until a slip), paints, then switches at max(due, paint end); a loop top a
-whole period or more past its release point drops the deficit (SLIP=) and
-moves every later release point. late counts pictures ending past their
-due point (the play log's SPA middle field), slips the SLIP= field.
+Reads the clip's own sections (kind, sector count, list entries, page ops)
+and walks them with the encoder's cost model and three-screen schedule
+(nxv2enc.SparseClock) and the player's pacing: picture k is released at its
+release point (kP until a slip), paints, then switches by the switch rule
+(nxv2switch); a loop top a whole period or more past its release point drops
+the deficit (SLIP=) and moves every later release point. late counts pictures
+ending past their due point (the play log's SPA middle field), slips the
+SLIP= field.
 Stress terms: a scale on every section's work per sound form, a scale on
 kind 2 work, extra T a list entry or card byte of a kind 2 picture. Kind 2
 work includes SPARSE_K["play"]: a clip planned at another play replays its
@@ -29,7 +30,7 @@ import nxv2sparse as S       # noqa: E402
 
 
 def read_sections(path):
-    """(hdr, [(kind, sectors, entries)]) of a sparse clip, the opening section included."""
+    """(hdr, [(kind, sectors, entries, page_ops)]) of a sparse clip, the opening section included."""
     buf = pathlib.Path(path).read_bytes()
     hdr = E.unpack_header(buf)
     if not hdr["sparse"]:
@@ -39,15 +40,15 @@ def read_sections(path):
     for _ in range(hdr["frame_count"] + 1):
         count, kind = buf[pos + apad - 2], buf[pos + apad - 1]
         pos += apad
-        entries = picture_entries(buf, pos) if kind == S.KIND_SPARSE else 0
-        out.append((kind, count, entries))
+        entries, pages = picture_ops(buf, pos) if kind == S.KIND_SPARSE else (0, 0)
+        out.append((kind, count, entries, pages))
         pos += count * S.SECTOR
     return hdr, out
 
 
-def picture_entries(buf, at=0):
-    """Read ops in the sparse picture starting at buf[at]."""
-    entries = 0
+def picture_ops(buf, at=0):
+    """(read ops, next-page ops) in the sparse picture starting at buf[at]."""
+    entries = pages = 0
     while True:
         lst, nsec = buf[at:at + S.SECTOR], 1
         for i in range(S.LIST_OPS):
@@ -55,20 +56,27 @@ def picture_entries(buf, at=0):
             if j:
                 entries += 1
             elif skip == 0:
-                return entries
+                return entries, pages
             elif skip == 1:
                 nsec += 1
             elif skip == 2:
                 break
+            elif skip == 3:
+                pages += 1
         at += S.SECTOR * (1 + nsec)
 
 
+def picture_entries(buf, at=0):
+    """Read ops in the sparse picture starting at buf[at]."""
+    return picture_ops(buf, at)[0]
+
+
 def timeline_sections(tl):
-    """[(kind, sectors, entries)] of an nxv2enc.sparse_timeline result."""
+    """[(kind, sectors, entries, page_ops)] of an nxv2enc.sparse_timeline result."""
     out = []
     for s in tl.sections:
         n = (len(s.picture) + S.SECTOR - 1) // S.SECTOR + (s.kind == S.KIND_FULL_PAL)
-        out.append((s.kind, n, picture_entries(s.picture) if s.kind == S.KIND_SPARSE else 0))
+        out.append((s.kind, n) + (picture_ops(s.picture) if s.kind == S.KIND_SPARSE else (0, 0)))
     return out
 
 
@@ -76,63 +84,60 @@ def form_of(hdr):
     return "stereo" if hdr["channels"] == 2 else "mono"
 
 
-def replay(hdr, sections, scale=1.0, extra_tb=0.0, margin=None, post=0.0, extra_te=0.0,
+def replay(hdr, sections, scale=1.0, extra_tb=0.0, margin=None, extra_te=0.0,
            sparse_scale=1.0):
-    """Walk the sections. extra_tb, extra_te: added T a card byte, a list
-    entry of a sparse picture; sparse_scale: a sparse picture's work only;
-    post: periods a held picture's switch delays the next loop top.
-    margin: also flag pictures ending past (f + 1 - margin) P. Returns a dict."""
+    """Walk the sections on three screens (nxv2enc.SparseClock). extra_tb,
+    extra_te: added T a card byte, a list entry of a sparse picture;
+    sparse_scale: a sparse picture's work only. margin: also flag pictures
+    whose switch or return is past D + (1 - margin) P. Returns a dict."""
     form = form_of(hdr)
     w, h, fps = hdr["raw_width"], hdr["height"], hdr["fps_x10"] / 10.0
-    c = E.sparse_costs(w, h, fps, form)
-    P, tax = c["period"], 1.0 / (1.0 - c["share"])
+    clock = E.SparseClock(w, h, fps, form)
+    c, P = clock.c, clock.P
     margin = E.SPARSE_LATE_MARGIN if margin is None else margin
     rel0 = 0.0                       # release point of picture k is rel0 + kP
-    t_free = 0.0
-    scene, scr = 0, [None, None]     # scene of each screen's picture
-    shown_i = 0
+    scene, scr, j = 0, [None] * S.SCREENS, 0     # scene of each screen's picture
     late = slips = forced_n = on_unforced = unforced = over_margin = 0
     worst = 0.0
     lates = []
-    for i, (kind, sectors, entries) in enumerate(sections[1:]):
-        k, f = i, i + 1
+    for i, (kind, sectors, entries, pages) in enumerate(sections[1:]):
+        k = i
         rel = rel0 + k * P
-        if t_free - rel >= P - 1e-6:          # vid_run.paced drops the deficit
+        if clock.t_cpu - rel >= P - 1e-6:          # vid_run.paced drops the deficit
             slips += 1
-            rel0 = t_free - k * P
-            rel = t_free
-        start = max(rel, t_free)
+            rel0 = clock.t_cpu - k * P
+            rel = clock.t_cpu
         due = rel + P
         if kind == S.KIND_NONE:
-            t_free = start + c["none"] * tax * scale
+            start = max(rel, clock.t_cpu)
+            clock.t_cpu = start + c["none"] * clock.tax * scale
             continue
         if kind == S.KIND_FULL_PAL:
             scene += 1
-        hid_i = 1 - shown_i
-        forced = scr[hid_i] != scene
+        forced = scr[j % S.SCREENS] != scene
         if kind == S.KIND_SPARSE:
-            plan = SimpleNamespace(entries=entries, sectors=sectors)
+            plan = SimpleNamespace(entries=entries, sectors=sectors, page_ops=pages)
             work = sparse_scale * (E.sparse_picture_t(plan, form) + extra_tb * 512 * sectors
                                    + extra_te * entries)
         else:
             work = c["full"][kind == S.KIND_FULL_PAL]
-        end = start + work * tax * scale
-        switch = max(due, end)
-        lt = (switch - due) / P
+        r = clock.picture(kind, work * scale, rel, due)
+        clock.commit(r)
+        end = r["end"]
+        lt = (r["s"] - due) / P
         lates.append(lt)
         worst = max(worst, lt)
         if end > due + 1e-6:
             late += 1
-        if end > due + (1 - margin) * P + 1e-6:
+        if max(r["s"], r["ret"]) > due + (1 - margin) * P + 1e-6:
             over_margin += 1
         if forced:
             forced_n += 1
         else:
             unforced += 1
             on_unforced += end <= due + 1e-6
-        scr[hid_i] = scene
-        shown_i = hid_i
-        t_free = switch + (post * P if end <= due else 0.0)
+        scr[j % S.SCREENS] = scene
+        j += 1
     pics = sum(1 for s in sections[1:] if s[0] != S.KIND_NONE)
     n = len(sections) - 1
     return dict(form=form, frames=n, pictures=pics, none=n + 1 - pics, left_out=n - pics,

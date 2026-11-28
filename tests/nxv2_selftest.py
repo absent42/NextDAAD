@@ -9967,44 +9967,80 @@ def _walk(frames, scene_of, form="stereo", **kw):
 
 
 def _sound_bound_ok(tl, tag):
+    """D9 and the switch rules on a three-screen timeline: every shown picture
+    switches inside a safe window, one a window, in order, within the bound."""
+    import math
+    import nxv2switch as sw
     P, m = tl.period_t, enc.SPARSE_LATE_MARGIN
+    prev = None
     for i, s in enumerate(tl.sections):
-        if s.kind != 3:
-            expect(s.src == i - 1 and s.start >= (i - 1) * P - 1e-6,
-                   f"{tag} section {i}: frame {s.src}, starts {s.start / P:.3f} P")
-            expect(s.end <= (i + 1 - m) * P + 1e-6 and s.late < 1 - m + 1e-9,
-                   f"{tag} section {i}: ends {s.end / P:.3f} P, late {s.late:.3f}")
-            expect(abs(s.switch - max(i * P, s.end)) < 1e-6, f"{tag} section {i}: switch")
-    runs = "".join("x" if s.kind == 3 else "." for s in tl.sections[1:])
-    expect("xx" not in runs, f"{tag}: two frames left out in a row: {runs}")
+        if s.kind == 3:
+            continue
+        d = i * P
+        win = sw.Window(s.idx.shape[0], sw.BENCH)
+        expect(s.src == i - 1 and s.start >= (i - 1) * P - 1e-6,
+               f"{tag} section {i}: frame {s.src}, starts {s.start / P:.3f} P")
+        expect(max(s.switch, s.ret) - d <= (1 - m) * P + 1e-6 and abs(s.late - (s.switch - d) / P) < 1e-9,
+               f"{tag} section {i}: switch {s.late:.3f} P, return {(s.ret - d) / P:.3f} P past D")
+        expect(win.in_window(int(math.floor(sw.BENCH.cvc_at(s.switch)))) and s.how in ("direct", "copper", "next"),
+               f"{tag} section {i}: switch at line {sw.BENCH.cvc_at(s.switch):.2f} ({s.how})")
+        expect(s.switch >= s.end and s.ret >= s.end, f"{tag} section {i}: switch before the paint ends")
+        if prev is not None:
+            expect(s.window > prev.window and s.switch > prev.switch and s.start >= prev.ret - 1e-6,
+                   f"{tag} section {i}: window {s.window} after {prev.window}")
+        prev = s
 
 
-@case(18, "sparse timeline - light clip")
-def t18_sparse_light():
-    frames = _blocky(10, 3, same=True)
+def _first_three_full(tl, scene_of, tag):
+    """The first three pictures of the clip and of each scene are full: 1, 0, 0."""
+    shown = [s for s in tl.sections if s.kind != 3]
+    for sc in sorted(set(scene_of)):
+        mine = [s for s in shown if scene_of[s.src] == sc]
+        kinds = [s.kind for s in mine]
+        expect(kinds[:3] == [1, 0, 0][:len(kinds)] and all(s.forced for s in mine[:3]),
+               f"{tag}: scene {sc} opens {kinds}")
+
+
+@case(18, "sparse3 timeline - still clip")
+def t18_sparse3_still():
+    # 320x144: a full picture fits a period, so every picture is on time
+    frames = _blocky(10, 3, h=144, same=True)
     for form in ("stereo", "mono"):
         tl = _walk(frames, [0] * 10, form)
         kinds = [s.kind for s in tl.sections]
-        expect(kinds == [3, 1, 0] + [2] * 8, f"{form}: kinds {kinds}")
-        expect(tl.on_time == 1.0 and tl.left_out == 0 and tl.forced_full == 2 and tl.shown == 10,
-               f"{form}: on time {tl.on_time}, left out {tl.left_out}, forced {tl.forced_full}")
-        expect(abs(tl.avg_fps - 25.0) < 1e-9 and tl.frames == 10, f"{form}: {tl.avg_fps} fps")
-        expect(all(s.changed == 0 for s in tl.sections[3:]), f"{form}: a still picture changed")
-        expect(tl.sections[1].pal == enc.build_palette_block(
-            enc.scene_palette(frames, 0, 10)) and tl.sections[2].pal is None, f"{form}: palette")
+        expect(kinds == [3, 1, 0, 0] + [2] * 7, f"{form}: kinds {kinds}")
+        pics = tl.sections[1:]
+        expect(tl.left_out == 0 and tl.forced_full == 3 and tl.shown == 10
+               and tl.on_time == 1.0 and all(s.on_time for s in pics),
+               f"{form}: on time {[s.on_time for s in pics]}, left out {tl.left_out}")
+        expect(all(s.how == "direct" for s in pics) and tl.direct == 10
+               and tl.copper == tl.next_window == tl.screen_waits == tl.palette_waits == 0,
+               f"{form}: switches {[s.how for s in pics]}")
+        _sound_bound_ok(tl, form)
+        expect(all(s.changed == 0 for s in tl.sections[4:]), f"{form}: a still picture changed")
+        expect(tl.sections[1].pal == enc.build_palette_block(enc.scene_palette(frames, 0, 10))
+               and tl.sections[2].pal is None, f"{form}: palette")
+    # full screen: the full pictures run late, the first three still full
+    frames = _blocky(10, 3, same=True)
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, [0] * 10, form)
+        _first_three_full(tl, [0] * 10, f"256 {form}")
+        _sound_bound_ok(tl, f"256 {form}")
+        k2 = [s for s in tl.sections if s.kind == 2]
+        expect(k2 and all(s.on_time and s.how == "direct" for s in k2[1:]),
+               f"256 {form}: kind 2 {[(s.on_time, s.how) for s in k2]}")
 
 
-@case(18, "sparse timeline - heavy clip")
-def t18_sparse_heavy():
+@case(18, "sparse3 timeline - heavy clip")
+def t18_sparse3_heavy():
     frames = _blocky(14, 4)
     for form in ("stereo", "mono"):
         tl = _walk(frames, [0] * 14, form)
-        late = [round(s.late, 3) for s in tl.sections if s.kind != 3]
-        expect(tl.left_out > 0 and 0 < tl.worst_late < 1.0, f"{form}: left out {tl.left_out}, late {late}")
-        expect(tl.on_time == 0.0 and all(s.kind in (0, 1) for s in tl.sections[1:] if s.kind != 3),
-               f"{form}: full-change frames are full and late: {[s.kind for s in tl.sections]}")
+        expect(tl.left_out > 0 and all(s.kind in (0, 1) for s in tl.sections[1:] if s.kind != 3),
+               f"{form}: kinds {[s.kind for s in tl.sections]}")
         expect(tl.left_out_frames == [s.src for s in tl.sections[1:] if s.kind == 3]
                and tl.shown + tl.left_out == 14, f"{form}: left out frames {tl.left_out_frames}")
+        _sound_bound_ok(tl, form)
     st, mo = _walk(frames, [0] * 14, "stereo"), _walk(frames, [0] * 14, "mono")
     expect(mo.avg_fps >= st.avg_fps, f"mono {mo.avg_fps} below stereo {st.avg_fps}")
 
@@ -10025,20 +10061,74 @@ def t18_sparse_replay():
                f"timeline {tl.left_out}, worst {tl.worst_late:.3f}")
 
 
-@case(18, "sparse timeline - cut")
-def t18_sparse_cut():
+@case(18, "sparse3 timeline - cut")
+def t18_sparse3_cut():
     frames = np.concatenate([_blocky(6, 5, same=True), _blocky(6, 6, same=True)])
     scene_of = [0] * 6 + [1] * 6
-    tl = _walk(frames, scene_of)
-    kinds = [s.kind for s in tl.sections]
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, scene_of, form)
+        shown = [s for s in tl.sections if s.kind != 3]
+        _first_three_full(tl, scene_of, form)
+        after = [s.kind for s in shown if scene_of[s.src] == 1]
+        expect(after[:3] == [1, 0, 0] and set(after[3:]) == {2}, f"{form}: after the cut {after}")
+        first = next(s for s in shown if scene_of[s.src] == 1)
+        expect(first.pal == enc.build_palette_block(enc.scene_palette(frames, 6, 12)) and first.forced,
+               f"{form}: the cut's first picture carries the new scene's palette")
+        expect(tl.forced_full == 6, f"{form}: forced {tl.forced_full}")
+        _sound_bound_ok(tl, form)
+    # a one-frame scene between two cuts: the next kind 1 waits for its palette switch
+    h = 192
+    frames = np.concatenate([_blocky(7, 5, h=h, same=True), _blocky(1, 7, h=h, same=True),
+                             _blocky(6, 6, h=h, same=True)])
+    scene_of = [0] * 7 + [1] + [2] * 6
+    tl = _walk(frames, scene_of, "stereo")
+    _first_three_full(tl, scene_of, "one-frame scene")
+    _sound_bound_ok(tl, "one-frame scene")
     shown = [s for s in tl.sections if s.kind != 3]
-    after = [s.kind for s in shown if scene_of[s.src] == 1]
-    expect(kinds[:3] == [3, 1, 0] and after[:2] == [1, 0] and set(after[2:]) == {2},
-           f"kinds {kinds}")
-    first = next(s for s in shown if scene_of[s.src] == 1)
-    expect(first.pal == enc.build_palette_block(enc.scene_palette(frames, 6, 12)) and first.forced,
-           "the cut's first picture carries the new scene's palette")
-    expect(tl.forced_full == 4 and tl.on_time == 1.0, f"forced {tl.forced_full}, on time {tl.on_time}")
+    b = next(s for s in shown if scene_of[s.src] == 1)
+    c = next(s for s in shown if scene_of[s.src] == 2)
+    expect(b.kind == c.kind == 1 and shown.index(c) == shown.index(b) + 1, "kind 1 after kind 1")
+    expect(tl.palette_waits == 1 and c.wait_pal > 0 and c.start >= b.switch - 1e-6,
+           f"palette waits {tl.palette_waits}: start {c.start:.0f}, wait {c.wait_pal:.0f}, "
+           f"previous switch {b.switch:.0f} ({b.how})")
+    off = _walk(frames, scene_of, "stereo", palette_wait=False)
+    c2 = next(s for s in off.sections if s.kind != 3 and scene_of[s.src] == 2)
+    expect(off.palette_waits == 0 and c2.start < b.switch, f"palette_wait=False: start {c2.start:.0f}")
+
+
+@case(18, "sparse3 timeline - hold reference")
+def t18_sparse3_hold_reference():
+    import nxv2sparse as sps
+    w, h, n = 320, 256, 12
+    x = np.arange(w, dtype=np.float64)[None, :, None]
+    y = np.arange(h, dtype=np.float64)[:, None, None]
+    frames = np.stack([np.clip(np.concatenate([
+        np.broadcast_to(40 + 0.5 * x + 0.3 * k, (h, w, 1)),
+        np.broadcast_to(30 + 0.6 * y + 0.2 * k, (h, w, 1)),
+        np.broadcast_to(90 + 0.2 * (x + y) - 0.4 * k, (h, w, 1))], axis=2), 0, 255)
+        for k in range(n)]).astype(np.uint8)
+    pal = enc.scene_palette(frames, 0, n)
+    tl = _walk(frames, [0] * n)
+    ring = [np.zeros((sps.SURFACE_W, sps.SURFACE_H), np.uint8) for _ in range(3)]
+    idxs = [None] * 3
+    j = k2 = 0
+    for s in tl.sections[1:]:
+        if s.kind == 3:
+            continue
+        want = sps.to_memory(s.idx.T, w, h, base=ring[j % 3])
+        if s.kind == 2:
+            k2 += 1
+            got = sps.apply_picture(ring[j % 3].copy(), s.picture)
+            expect(np.array_equal(got, want), f"picture {j}: not the difference against picture {j - 3}")
+            q, _ = enc.dither_quantize(frames[s.src], pal, prev_idx=idxs[j % 3],
+                                       hysteresis_eps=enc.HYSTERESIS_EPS)
+            expect(np.array_equal(q, s.idx), f"picture {j}: not held against picture {j - 3}")
+            if j >= 1:
+                expect(not np.array_equal(sps.apply_picture(ring[(j - 1) % 3].copy(), s.picture), want),
+                       f"picture {j}: also fits picture {j - 1}")
+        ring[j % 3], idxs[j % 3] = want, s.idx
+        j += 1
+    expect(k2 >= 3, f"{k2} kind 2 pictures")
 
 
 @case(18, "sparse timeline - sound bound")
@@ -10072,8 +10162,9 @@ def t18_sparse_hold():
     got = {}
     for hold in ("hidden", "previous"):
         tl = _walk(frames, [0] * n, hold=hold)
-        expect(tl.hold == hold and [s.kind for s in tl.sections][:3] == [3, 1, 0], f"{hold}: kinds")
-        got[hold] = sum(s.changed for s in tl.sections[3:])
+        expect(tl.hold == hold and tl.sections[0].kind == 3, f"{hold}: kinds")
+        _first_three_full(tl, [0] * n, hold)
+        got[hold] = sum(s.changed for s in tl.sections if s.kind == 2)
     expect(got["hidden"] < got["previous"], f"bytes changed: {got}")
     _raises(ValueError, enc.sparse_timeline, frames, [0] * n, "stereo", hold="next")
 
@@ -10095,27 +10186,31 @@ def t18_sparse_sound_sections():
                    and len(b) == padded + 512 * b[padded - 2], f"{form}: section {i} bytes")
 
 
-@case(18, "sparse gate - matches the KS3 bench 2026-11-27")
-def t18_sparse_gate():
+@case(18, "sparse3 gate - bench frames")
+def t18_sparse3_gate():
     import json
     import nxv2sparse as sps
     fit = json.loads((ROOT / "tests" / "core303" / "results" / "2026-11-27-ks3-legSPA1"
                       / "fit.json").read_text())
     q, k = fit["fit"]["QA"], enc.SPARSE_K
-    expect(abs(q["te"] - k["te"]) < 0.01 and abs(q["tb"] - k["tb"]) < 0.001
+    # te: the fit's less the removed per-entry check (ld a,h 4 + cp $5F 7 + jr nc 7)
+    expect(abs(q["te"] - 18 - k["te"]) < 0.01 and k["te"] == 74.83 and abs(q["tb"] - k["tb"]) < 0.001
            and abs(q["tf"] - k["tf"]) < 1.0
            and all(abs(fit["armed"][f] - k["armed"][f]) < 1e-5 for f in ("stereo", "mono")),
            f"SPARSE_K {k} against the fit")
     expect((k["open_t"], k["sec_sparse"], k["sec_full"], k["sec_none"], k["fast_open"])
-           == (50.0, 720.0, 430.0, 200.0, 104.0), "the Task 4 listing terms")
+           == (50.0, 720.0, 430.0, 200.0, 104.0), "the part 2 listing terms")
+    expect(all(k[t] > 0 for t in ("page_t", "pre_t", "post_t", "arm_t", "poll_t")),
+           "the three-screen terms")
     expect(k["play"] == 1.03 and enc.SPARSE_LATE_MARGIN == 0.1,
            f"KS3 playback terms: play {k['play']}, margin {enc.SPARSE_LATE_MARGIN}")
+    old_k = dict(k, te=92.83)
     worst = 0.0
     glue = enc.TMODEL_COEFFS["glue_t"] / enc.TMODEL_COEFFS["audio_factor"]
     for slot, geo in fit["geo"]["slots"].items():
         g = geo["Q"]
         sec = g["list_sectors"] + g["pixel_sectors"]
-        t = enc.sparse_kq_t(g["entries"], sec, fast=False, task4=False)
+        t = enc.sparse_kq_t(g["entries"], sec, fast=False, task4=False, k=old_k)
         dev = abs(t / fit["frames"]["Q" + slot] - 1)
         worst = max(worst, dev)
         expect(dev < 0.005, f"slot {slot}: {t:.0f} T against the bench {fit['frames']['Q' + slot]:.0f}")
@@ -10125,13 +10220,19 @@ def t18_sparse_gate():
             a = k["armed"][form]
             old = (a * (g["entries"] * q["te"] + sec * (512 * q["tb"] - 104) + q["tf"] + enc.RAW_FRAME_OV_T)
                    + enc.RAW_K[form]["tf"] + glue)
-            new = enc.sparse_picture_t(plan, form) / k["play"] - a * (50 * sec + 720)
+            new = enc.sparse_picture_t(plan, form, old_k) / k["play"] - a * (50 * sec + 720)
             expect(abs(new / old - 1) < 2e-4, f"slot {slot} {form}: {new:.0f} against {old:.0f}")
+            plan.page_ops = 3
+            more = enc.sparse_picture_t(plan, form) - enc.sparse_picture_t(
+                sps.Plan(entries=g["entries"], list_sectors=g["list_sectors"],
+                         pixel_sectors=g["pixel_sectors"]), form)
+            expect(abs(more - k["play"] * a * 3 * k["page_t"]) < 1e-6, f"slot {slot} {form}: page ops {more}")
+            plan.page_ops = 0
     print(f"    note: worst bench deviation {100 * worst:.2f} percent")
 
 
-@case(18, "sparse encode - decodes")
-def t18_sparse_encode_decodes():
+@case(18, "sparse3 encode - decodes")
+def t18_sparse3_encode_decodes():
     import nxv2sparse as sps
     src = _raw_demo_src()
     w, h = 320, 256
@@ -10150,8 +10251,7 @@ def t18_sparse_encode_decodes():
                and hdr["channels"] == 2 and hdr["frame_count"] == n == tl.frames
                and hdr["per_frame_cap_blocks"] == cap == hdr["ring_start_margin_blocks"],
                f"header {hdr}")
-        # the encoder timeline keeps two screens until it walks three
-        got = list(dec._iter_sparse_frames(buf, hdr, screens=2))
+        got = list(dec._iter_sparse_frames(buf, hdr))
         expect(len(got) == n + 1 == len(tl.sections), f"{len(got)} sections, timeline {len(tl.sections)}")
         full = enc.raw_layout(w, h, 320)["sectors"]
         for i, ((pal, pic, sw, start, used), s) in enumerate(zip(got, tl.sections)):
@@ -10165,9 +10265,36 @@ def t18_sparse_encode_decodes():
         expect(dec.validate(out) == [], f"validate {dec.validate(out)}")
         expect(rep.mode == "sparse" and rep.sparse_sound == "stereo" and rep.sparse_hold == "hidden"
                and rep.sparse_avg_fps == tl.avg_fps and rep.sparse_on_time == tl.on_time
-               and rep.sparse_left_out == tl.left_out and rep.total_bytes == len(buf),
+               and rep.sparse_left_out == tl.left_out and rep.total_bytes == len(buf)
+               and (rep.sparse_direct, rep.sparse_copper, rep.sparse_next_window,
+                    rep.sparse_screen_waits, rep.sparse_palette_waits)
+               == (tl.direct, tl.copper, tl.next_window, tl.screen_waits, tl.palette_waits)
+               and tl.direct + tl.copper + tl.next_window == tl.shown,
                f"report {rep}")
+        _first_three_full(tl, list(scene_of), "encode")
         expect("frames a second on average" in text, f"author line missing:\n{text}")
+
+
+@case(18, "sparse3 timeline - prototype parity")
+def t18_sparse3_parity():
+    # policy P3 of the switch study (scratch extraction cache): rate and frames
+    # left out only, its switch rule differs (one field early allowance)
+    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex"
+    want = {"151": (21.8, 21), "152": (24.3, 4)}
+    paths = {c: cache / f"VIDEO_{c}_ex.npz" for c in want}
+    if not all(p.exists() for p in paths.values()):
+        skip(f"extraction cache absent: {cache}")
+    proto = dict(te=92.83, play=1.0, page_t=0.0, pre_t=0.0, post_t=0.0, arm_t=0.0, poll_t=0.0)
+    for c, (fps, out) in want.items():
+        z = np.load(paths[c])
+        ex = dict(orig=z["orig"], chg=z["chg"], nframes=len(z["orig"]))
+        scene_of, pals, _ = enc.sparse_scenes(ex, 0.5)
+        tl = enc.sparse_timeline(ex["orig"], scene_of, "stereo", 0.5, palettes=pals,
+                                 costs=proto, palette_wait=False)
+        print(f"    note: {c}: {tl.avg_fps:.2f} fps, {tl.left_out} left out "
+              f"(P3 {fps}, {out}); direct {tl.direct} copper {tl.copper} next {tl.next_window}")
+        expect(abs(tl.avg_fps - fps) <= 0.3 and abs(tl.left_out - out) <= 3,
+               f"{c}: {tl.avg_fps:.2f} fps, {tl.left_out} left out against P3 {fps}, {out}")
 
 
 def _videnc_base(out):

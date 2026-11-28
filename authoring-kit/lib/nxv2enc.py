@@ -35,6 +35,7 @@ import numpy as np
 
 import nxv2path
 import nxv2sparse
+import nxv2switch
 
 try:
     from PIL import Image
@@ -4178,13 +4179,19 @@ class BuildReport:
     sparse_worst_late: float = 0.0      # worst switch lateness, periods
     sparse_sound: str = ""              # "stereo" or "mono"
     sparse_hold: str = ""               # "hidden" or "previous"
+    sparse_direct: int = 0              # switches by CPU write
+    sparse_copper: int = 0              # switches by copper at the next window
+    sparse_next_window: int = 0         # switches by copper a window later (same window)
+    sparse_screen_waits: int = 0        # pictures that waited for the previous switch
+    sparse_palette_waits: int = 0       # paints that waited for a palette switch
 
 
 def _sparse_report_keys(report):
     """The sparse report keys, for the modes whose JSON is written by hand."""
     return {k: getattr(report, k) for k in (
         "sparse_avg_fps", "sparse_on_time", "sparse_left_out", "sparse_forced_full",
-        "sparse_worst_late", "sparse_sound", "sparse_hold")}
+        "sparse_worst_late", "sparse_sound", "sparse_hold", "sparse_direct", "sparse_copper",
+        "sparse_next_window", "sparse_screen_waits", "sparse_palette_waits")}
 
 
 # ---------------------------------------------------------------------
@@ -5431,7 +5438,7 @@ def _encode_raw(ex, width, height, fps_val, out_path, *, surface="auto",
 # remainder and glue are the raw model's (raw_frame_t, RAW_K).
 # ---------------------------------------------------------------------
 SPARSE_K = dict(
-    te=92.83,            # T a list entry
+    te=74.83,            # T a list entry: the fit's 92.83 less the per-entry bound check
     tb=16.539,           # T a card byte, the bench's sector open included
     tf=30052.0,          # T a picture, fixed
     fast_open=104.0,     # T less a sector: the player's open (VR_ENT_FAST)
@@ -5440,46 +5447,110 @@ SPARSE_K = dict(
     sec_sparse=720.0,    # vid_spa_frame a kind 2 section
     sec_full=430.0,      # a kind 0 or 1 section, beyond vid_raw_frame
     sec_none=200.0,      # a kind 3 section
-    play=1.03)           # kind 2 work over these terms: KS3 playback 2026-11-28 slips
+    play=1.03,           # kind 2 work over these terms: KS3 playback 2026-11-28 slips
+    # three-screen switch, provisional estimates until measured on the player
+    page_t=320.0,        # one next-page op: dispatch, spa_ctlr, spa_pgc
+    pre_t=200.0,         # spa_pre and the trampoline, a picture
+    post_t=250.0,        # spa_post up to the first poll
+    arm_t=350.0,         # direct write and marker load, or a copper load, to the return
+    poll_t=200.0)        # one poll pass
 SPARSE_LATE_MARGIN = 0.1        # periods: paint must end by (f + 1) P less this
 SPARSE_AUTO_STEREO = 0.90       # auto sound: stereo when this share is on time
 SPARSE_HOLDS = ("hidden", "previous")
 _SPARSE_EPS = 1e-6
 
 
-def sparse_kq_t(entries, sectors, fast=True, task4=True):
+SPARSE_LEAVE_RULES = ("switch", "return")
+
+
+def _sparse_k(costs=None):
+    return dict(SPARSE_K, **costs) if costs else SPARSE_K
+
+
+def sparse_kq_t(entries, sectors, fast=True, task4=True, page_ops=0, k=None):
     """Unarmed T of one sparse picture: fitted KQ terms; fast takes the
-    player's sector open, task4 adds the sector count's cost."""
-    k = SPARSE_K
+    player's sector open, task4 adds the sector count's cost; k overrides SPARSE_K."""
+    k = k or SPARSE_K
     per_sector = 512 * k["tb"] - (k["fast_open"] if fast else 0.0) + (k["open_t"] if task4 else 0.0)
-    return entries * k["te"] + sectors * per_sector + k["tf"]
+    return entries * k["te"] + page_ops * k.get("page_t", 0.0) + sectors * per_sector + k["tf"]
 
 
 def _sparse_glue_t():
     return TMODEL_COEFFS["glue_t"] / TMODEL_COEFFS["audio_factor"]
 
 
-def sparse_picture_t(plan, form):
+def sparse_picture_t(plan, form, k=None):
     """Armed T of a kind 2 section without its sound term: the picture and
     the frame routines at the armed ratio, the raw per-frame remainder and glue."""
-    a = SPARSE_K["armed"][form]
-    return SPARSE_K["play"] * (
-        a * (sparse_kq_t(plan.entries, plan.sectors) + RAW_FRAME_OV_T + SPARSE_K["sec_sparse"])
-        + RAW_K[form]["tf"] + _sparse_glue_t())
+    k = k or SPARSE_K
+    a = k["armed"][form]
+    kq = sparse_kq_t(plan.entries, plan.sectors, page_ops=getattr(plan, "page_ops", 0), k=k)
+    return k["play"] * (a * (kq + RAW_FRAME_OV_T + k["sec_sparse"])
+                        + RAW_K[form]["tf"] + _sparse_glue_t())
 
 
-def sparse_costs(width, height, fps, form):
+def sparse_costs(width, height, fps, form, k=None):
     """Per-form timeline constants (T): period, sound share of elapsed time,
     full section (palette or not) and kind 3 section, each without sound."""
     if form not in RAW_K:
         raise ValueError(f"sound form must be stereo or mono, got {form!r}")
+    k = k or SPARSE_K
     period = audio_layout(fps, 2 if form == "stereo" else 1, raw=True)[1] * RAW_SAMPLE_T[form]
     full = {pal: raw_frame_t(width, height, 320, fps, form, palette=pal) for pal in (True, False)}
     snd = full[False]["snd_t"]
-    a = SPARSE_K["armed"][form]
+    a = k["armed"][form]
     return dict(period=period, share=snd / period, snd_t=snd,
-                full={pal: full[pal]["total_t"] - snd + a * SPARSE_K["sec_full"] for pal in full},
-                none=a * SPARSE_K["sec_none"] + RAW_K[form]["tf"] + full[False]["glue_t"])
+                full={pal: full[pal]["total_t"] - snd + a * k["sec_full"] for pal in full},
+                none=a * k["sec_none"] + RAW_K[form]["tf"] + full[False]["glue_t"])
+
+
+class SparseClock:
+    """The player's three-screen schedule (elapsed T from the clock start):
+    paint start and end, D2's screen wait and switch, D3's palette wait,
+    the return. picture() prices one picture; commit() or none() plays it."""
+
+    def __init__(self, width, height, fps, form, *, costs=None, palette_wait=True,
+                 raster=nxv2switch.BENCH):
+        self.k = _sparse_k(costs)
+        self.c = sparse_costs(width, height, fps, form, self.k)
+        self.P = self.c["period"]
+        self.tax = 1.0 / (1.0 - self.c["share"])
+        self.cpu = self.k["armed"][form] * self.tax      # elapsed T a T of switch code
+        self.palette_wait = palette_wait
+        # a poll pass of 0 T (prototype parity) polls every T
+        self.model = nxv2switch.SwitchModel(height, form, raster,
+                                            poll_t=max(self.k["poll_t"], 1.0) * self.cpu,
+                                            arm_t=self.k["arm_t"] * self.cpu)
+        self.t_cpu = 0.0
+        self.prev = None                                # last switched picture
+
+    def picture(self, kind, work, release, due):
+        start = max(release, self.t_cpu)
+        wait_pal = 0.0
+        pv = self.prev
+        if self.palette_wait and kind == nxv2sparse.KIND_FULL_PAL and pv is not None \
+                and pv["kind"] == nxv2sparse.KIND_FULL_PAL and pv["s"] > start:
+            wait_pal, start = pv["s"] - start, pv["s"]
+        end = start + work * self.tax + self.k["pre_t"] * self.cpu
+        ready = end + self.k["post_t"] * self.cpu
+        wait_screen = 0.0
+        if pv is not None and pv["s"] > ready:
+            wait_screen, ready = pv["s"] - ready, pv["s"]
+        sw = self.model.switch(ready, due, pv["window"] if pv else None,
+                               prev_s=pv["s"] if pv else None)
+        return dict(kind=kind, start=start, end=end, ready=ready, s=sw.s, how=sw.how,
+                    decided=sw.decided, window=sw.window,
+                    ret=sw.decided + self.k["arm_t"] * self.cpu,
+                    wait_pal=wait_pal, wait_screen=wait_screen)
+
+    def commit(self, r):
+        self.prev = r
+        self.t_cpu = r["ret"]
+
+    def none(self, release):
+        start = max(release, self.t_cpu)
+        self.t_cpu = start + self.c["none"] * self.tax
+        return start, self.t_cpu
 
 
 @dataclass
@@ -5489,14 +5560,19 @@ class SparseSection:
     picture: bytes = b""        # raw pixels (kinds 0, 1) or a sparse picture (kind 2)
     pal: bytes = None           # palette sector, kind 1
     idx: object = None          # the picture painted, (H, W) indices
-    start: float = 0.0          # T: paint start, end, switch
+    start: float = 0.0          # T: paint start, end, switch, decode return
     end: float = 0.0
     switch: float = 0.0
-    late: float = 0.0           # periods past the due time fP
+    ret: float = 0.0
+    late: float = 0.0           # periods the switch is past the due time fP (may be negative)
     forced: bool = False        # a full picture the screens require
-    on_time: bool = False
-    changed: int = 0            # bytes differing from the hidden screen
+    on_time: bool = False       # paint ended by the due time
+    changed: int = 0            # bytes differing from the screen painted over
     psnr: float = 0.0
+    how: str = None             # switch: "direct", "copper" or "next" (nxv2switch)
+    window: int = None          # safe window of the switch
+    wait_screen: float = 0.0    # T waited for the previous switch (D2 step 1)
+    wait_pal: float = 0.0       # T the paint waited for a palette switch (D3)
 
 
 @dataclass
@@ -5514,6 +5590,11 @@ class SparseTimeline:
     forced_full: int = 0
     worst_late: float = 0.0
     left_out_frames: list = field(default_factory=list)
+    direct: int = 0             # switches by kind
+    copper: int = 0
+    next_window: int = 0
+    screen_waits: int = 0       # pictures that waited for the previous switch
+    palette_waits: int = 0      # paints that waited for a palette switch
 
 
 def sparse_scenes(ex, dither_amp=None, dither_mode=None):
@@ -5530,37 +5611,43 @@ def sparse_scenes(ex, dither_amp=None, dither_mode=None):
     return scene_of, pals, cuts
 
 
-def _sparse_guarantee(c, form):
+def _sparse_guarantee(c, form, field_t=0.0):
     """A forced full picture always fits after at most one frame left out:
     the kind 3 section ends inside the margin and a full picture with its
-    palette ends within (2 - margin) periods of its release."""
+    palette, then a field's wait for a safe moment, switches within
+    (2 - margin) periods of its release."""
     tax = 1.0 / (1.0 - c["share"])
+    need = c["full"][True] * tax + field_t
     if (c["none"] * tax > SPARSE_LATE_MARGIN * c["period"]
-            or c["full"][True] * tax > (2.0 - SPARSE_LATE_MARGIN) * c["period"]):
+            or need > (2.0 - SPARSE_LATE_MARGIN) * c["period"]):
         raise SystemExit(f"error: the compressed route cannot keep {form} sound fed at this "
                          f"shape and rate: a full picture takes "
-                         f"{c['full'][True] * tax / c['period']:.2f} frame periods. "
+                         f"{need / c['period']:.2f} frame periods. "
                          f"Use a smaller picture or a lower --fps.")
 
 
 def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, palettes=None,
-                    dither_mode=None, fps=25.0):
-    """Walk a clip as the player plays it. frames_rgb (N, H, W, 3); scene_of
-    one non-decreasing scene id a frame; palettes one (256, 3) a scene.
+                    dither_mode=None, fps=25.0, costs=None, palette_wait=True,
+                    raster=nxv2switch.BENCH, leave_rule="switch"):
+    """Walk a clip as the player plays it on three screens. frames_rgb
+    (N, H, W, 3); scene_of one non-decreasing scene id a frame; palettes one
+    (256, 3) a scene; costs overrides SPARSE_K entries.
 
-    Section 0 is sound only (kind 3, silent). Picture k belongs to section
-    k + 1, released at kP; painting starts at max(kP, CPU free) and the
-    switch is at max((k + 1)P, paint end). A paint ending past (k + 2)P less
-    SPARSE_LATE_MARGIN would run the sound dry: the section becomes kind 3
-    and the next frame tries against the same hidden screen. The hidden
-    screen holds the picture shown two switches ago; a picture whose scene
-    it does not hold is full (kind 1 when the shown screen's scene differs
-    too), else the cheaper of sparse (nxv2sparse.plan_picture, GAP) and
-    full. Each picture is quantised with the hold-steady rule against the
-    hidden screen's picture, or with hold "previous" the shown one."""
+    Section 0 is sound only (kind 3, silent). Frame k belongs to section
+    k + 1, released at kP, due at D = (k + 1)P. Picture j is painted over
+    screen j mod 3, which showed picture j - 3; it is full when that screen
+    holds another scene or nothing (kind 1 when picture j - 1's scene
+    differs), else the cheaper of sparse (nxv2sparse.plan_picture, GAP) and
+    full. It is quantised hold-steady against that screen's picture, or with
+    hold "previous" against picture j - 1. SparseClock gives the paint, the
+    switch (nxv2switch) and the return. Left out (kind 3, screens untouched):
+    leave_rule "switch" when max(S, t_ret) - D > (1 - SPARSE_LATE_MARGIN) P;
+    "return" when t_ret - D passes that or S lands after the next due point."""
     sp = nxv2sparse
     if hold not in SPARSE_HOLDS:
         raise ValueError(f"hold must be hidden or previous, got {hold!r}")
+    if leave_rule not in SPARSE_LEAVE_RULES:
+        raise ValueError(f"leave_rule must be switch or return, got {leave_rule!r}")
     frames_rgb = np.asarray(frames_rgb)
     n, h, w = frames_rgb.shape[:3]
     scene_of = np.asarray(scene_of)
@@ -5571,60 +5658,64 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
             at = np.flatnonzero(scene_of == s)
             palettes[int(s)] = scene_palette(frames_rgb, int(at[0]), int(at[-1]) + 1,
                                              amplitude=amp, mode=mode)
-    c = sparse_costs(w, h, fps, form)
-    _sparse_guarantee(c, form)
-    P, tax = c["period"], 1.0 / (1.0 - c["share"])
+    clock = SparseClock(w, h, fps, form, costs=costs, palette_wait=palette_wait, raster=raster)
+    k_, c = clock.k, clock.c
+    _sparse_guarantee(c, form, raster.lines * raster.line_t)
+    P, bound = clock.P, (1.0 - SPARSE_LATE_MARGIN) * clock.P + _SPARSE_EPS
     full_sectors = raw_layout(w, h, 320)["sectors"]
-    screens = [np.zeros((sp.SURFACE_W, sp.SURFACE_H), np.uint8) for _ in range(2)]
-    info = [None, None]                         # (scene, idx) of each screen's picture
-    shown_i = 0                                 # screens[shown_i] is displayed
+    nscr = sp.SCREENS
+    screens = [np.zeros((sp.SURFACE_W, sp.SURFACE_H), np.uint8) for _ in range(nscr)]
+    info = [None] * nscr                        # (scene, idx) of each screen's picture
+    j = 0                                       # pictures shown so far
     sections = [SparseSection(sp.KIND_NONE)]
-    t_free = 0.0
     for k in range(n):
-        f = k + 1
-        start = max(k * P, t_free)
+        R, D = k * P, (k + 1) * P
         sc = int(scene_of[k])
         pal = palettes[sc]
-        hid_i = 1 - shown_i
-        hid, shw = info[hid_i], info[shown_i]
-        ref = hid if hold == "hidden" else shw
+        slot = j % nscr
+        under = info[slot]
+        last = info[(j - 1) % nscr] if j else None
+        ref = under if hold == "hidden" else last
         prev = ref[1] if ref is not None and ref[0] == sc else None
         idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
                                     hysteresis_eps=HYSTERESIS_EPS if prev is not None else None)
-        tgt = sp.to_memory(idx.T, w, h, base=screens[hid_i])
-        forced = hid is None or hid[0] != sc
-        new_pal = shw is None or shw[0] != sc
+        tgt = sp.to_memory(idx.T, w, h, base=screens[slot])
+        forced = under is None or under[0] != sc
+        new_pal = last is None or last[0] != sc
         if forced:
             kind = sp.KIND_FULL_PAL if new_pal else sp.KIND_FULL
             work = c["full"][new_pal]
             picture = None
         else:
-            plan = sp.plan_picture(screens[hid_i], tgt, gap=sp.GAP)
-            ws = sparse_picture_t(plan, form)
+            plan = sp.plan_picture(screens[slot], tgt, gap=sp.GAP)
+            ws = sparse_picture_t(plan, form, k_)
             if c["full"][False] <= ws or plan.sectors > full_sectors:
                 kind, work, picture = sp.KIND_FULL, c["full"][False], None
             else:
                 kind, work, picture = sp.KIND_SPARSE, ws, sp.picture_bytes(plan)
-        end = start + work * tax
-        if end > (f + 1 - SPARSE_LATE_MARGIN) * P + _SPARSE_EPS:
-            sections.append(SparseSection(sp.KIND_NONE, src=k, start=start,
-                                          end=start + c["none"] * tax))
-            t_free = sections[-1].end
+        r = clock.picture(kind, work, R, D)
+        if leave_rule == "switch":
+            out = max(r["s"], r["ret"]) - D > bound
+        else:
+            out = r["ret"] - D > bound or r["s"] > D + P + _SPARSE_EPS
+        if out:
+            st, en = clock.none(R)
+            sections.append(SparseSection(sp.KIND_NONE, src=k, start=st, end=en, ret=en))
             continue
+        clock.commit(r)
         if picture is None:
             picture = idx.T.tobytes()
-        switch = max(f * P, end)
         sections.append(SparseSection(
             kind, src=k, picture=picture,
             pal=build_palette_block(pal) if kind == sp.KIND_FULL_PAL else None,
-            idx=idx, start=start, end=end, switch=switch, late=(switch - f * P) / P,
-            forced=forced, on_time=end <= f * P + _SPARSE_EPS,
-            changed=int(np.count_nonzero(screens[hid_i] != tgt)),
-            psnr=psnr(frames_rgb[k], decd)))
-        screens[hid_i] = tgt
-        info[hid_i] = (sc, idx)
-        shown_i = hid_i
-        t_free = switch
+            idx=idx, start=r["start"], end=r["end"], switch=r["s"], ret=r["ret"],
+            late=(r["s"] - D) / P, forced=forced, on_time=r["end"] <= D + _SPARSE_EPS,
+            changed=int(np.count_nonzero(screens[slot] != tgt)),
+            psnr=psnr(frames_rgb[k], decd), how=r["how"], window=r["window"],
+            wait_screen=r["wait_screen"], wait_pal=r["wait_pal"]))
+        screens[slot] = tgt
+        info[slot] = (sc, idx)
+        j += 1
     tl = SparseTimeline(sections, form, hold, float(fps), P, n)
     pics = [s for s in sections if s.kind != sp.KIND_NONE]
     timed = [s for s in pics if not s.forced]
@@ -5635,6 +5726,11 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
     tl.left_out = len(tl.left_out_frames)
     tl.forced_full = sum(s.forced for s in pics)
     tl.worst_late = max((s.late for s in pics), default=0.0)
+    tl.direct = sum(s.how == "direct" for s in pics)
+    tl.copper = sum(s.how == "copper" for s in pics)
+    tl.next_window = sum(s.how == "next" for s in pics)
+    tl.screen_waits = sum(s.wait_screen > 0 for s in pics)
+    tl.palette_waits = sum(s.wait_pal > 0 for s in pics)
     return tl
 
 
@@ -5711,7 +5807,9 @@ def _encode_sparse(ex, width, height, fps_val, out_path, *, sound, hold="hidden"
         keyframes=hist["full"], degradation_events=0, binding_budget_histogram=hist,
         sparse_avg_fps=tl.avg_fps, sparse_on_time=tl.on_time, sparse_left_out=tl.left_out,
         sparse_forced_full=tl.forced_full, sparse_worst_late=tl.worst_late,
-        sparse_sound=sound, sparse_hold=hold)
+        sparse_sound=sound, sparse_hold=hold, sparse_direct=tl.direct, sparse_copper=tl.copper,
+        sparse_next_window=tl.next_window, sparse_screen_waits=tl.screen_waits,
+        sparse_palette_waits=tl.palette_waits)
     if report_path:
         import dataclasses
         import json

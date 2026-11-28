@@ -4,13 +4,16 @@
 Each clip's first 10 seconds are extracted at 320x256, 25 fps; scenes and
 palettes are the encoder's (nxv2enc.sparse_scenes) at each dither, and the
 timeline is nxv2enc.sparse_timeline in stereo and mono: the encoder's cost
-model (SPARSE_K and the raw model's terms), its quantiser hold rule and its
-sound bound. FIT.json (tests/sparse_fit.py --json) is checked against
-SPARSE_K, which carries the same fit rounded.
+model (SPARSE_K and the raw model's terms), its quantiser hold rule, its
+three-screen switch and its leave-out rule. FIT.json (tests/sparse_fit.py
+--json) is checked against SPARSE_K, which carries the same fit rounded (te
+less the dropped per-entry check).
 
 Usage: python tests/sparse_price.py --fit FIT.json [--out RESULTS.json]
-           [--jobs N] [--dither 0.5,0] [--hold hidden] CLIP...
+           [--jobs N] [--dither 0.5,0] [--hold hidden]
+           [--settings stereo:0.5,mono:0] [--leave-rule switch,return] CLIP...
        python tests/sparse_price.py --fit FIT.json --summary RESULTS.json
+       python tests/sparse_price.py --fit FIT.json --rules-summary RESULTS.json
 """
 import argparse
 import contextlib
@@ -33,11 +36,14 @@ SECONDS = "10"
 FORMS = ("stereo", "mono")
 
 
+TE_CHECK_T = 18.0      # the per-entry bound check the fit includes and the player dropped
+
+
 def fit_check(fit):
     """Lines naming any SPARSE_K term that is not the fit's, rounded."""
     q, k, bad = fit["fit"]["QA"], E.SPARSE_K, []
     for name, tol in (("te", 0.01), ("tb", 0.001), ("tf", 1.0)):
-        if abs(q[name] - k[name]) > tol:
+        if abs(q[name] - (TE_CHECK_T if name == "te" else 0.0) - k[name]) > tol:
             bad.append(f"SPARSE_K {name} {k[name]} against the fit's {q[name]:.4f}")
     for form in FORMS:
         if abs(fit["armed"][form] - k["armed"][form]) > 1e-5:
@@ -69,25 +75,36 @@ def _slug(src):
 
 def run_of(tl):
     pics = [s for s in tl.sections if s.kind != 3]
+    off = [(s.late * tl.period_t) / 28000.0 for s in pics] or [0.0]   # S - D, ms at 28 MHz
     return dict(frames=tl.frames, shown=tl.shown, fps=tl.avg_fps, on_time=tl.on_time,
                 worst=tl.worst_late, left_out=tl.left_out, forced=tl.forced_full,
                 chosen_full=sum(s.kind in (0, 1) and not s.forced for s in pics),
-                sparse=sum(s.kind == 2 for s in pics))
+                sparse=sum(s.kind == 2 for s in pics),
+                off_worst_ms=max(off), off_mean_ms=sum(off) / len(off),
+                direct=tl.direct, copper=tl.copper, next_window=tl.next_window,
+                screen_waits=tl.screen_waits, palette_waits=tl.palette_waits)
 
 
-def price_clip(src, cache, dithers, hold):
-    """{dither: {form: run}} of one clip."""
+def price_clip(src, cache, dithers, hold, settings=None, rules=("switch",)):
+    """{dither: {form: run}} of one clip; settings [(form, dither)] in place of
+    every form at every dither; a rule other than "switch" keys its runs form/rule."""
     cache = pathlib.Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     ex = extract(src, cache)
+    E._quant_memo_enable()          # rules share each (frame, palette) dither plan
     out = dict(src=str(src), runs={}, hold=hold)
-    for amp in dithers:
+    pairs = settings or [(form, amp) for amp in dithers for form in FORMS]
+    for amp in dict.fromkeys(a for _, a in pairs):
         scene_of, pals, _cuts = E.sparse_scenes(ex, amp)
-        out["runs"][str(amp)] = {
-            form: run_of(E.sparse_timeline(ex["orig"], scene_of, form, amp, hold, palettes=pals))
-            for form in FORMS}
+        runs = out["runs"].setdefault(str(amp), {})
+        for form in [f for f, a in pairs if a == amp]:
+            for rule in rules:
+                key = form if rule == "switch" else "%s/%s" % (form, rule)
+                runs[key] = run_of(E.sparse_timeline(ex["orig"], scene_of, form, amp, hold,
+                                                     palettes=pals, leave_rule=rule))
         out["scenes_%s" % amp] = int(scene_of.max()) + 1
+    E._quant_memo_disable()
     out["wall"] = time.time() - t0
     return out
 
@@ -106,11 +123,41 @@ def name_of(src):
 
 def clip_line(r, d):
     cells = []
-    for form in FORMS:
-        x = r["runs"][d][form]
+    for key, x in r["runs"][d].items():
         cells.append("%s %.1f fps %.0f%% on time, %d left out, %d forced full, worst %.2f" % (
-            form, x["fps"], 100 * x["on_time"], x["left_out"], x["forced"], x["worst"]))
+            key, x["fps"], 100 * x["on_time"], x["left_out"], x["forced"], x["worst"]))
     return "%s, dither %s: %s" % (name_of(r["src"]), d, "; ".join(cells))
+
+
+def rule_table(results, out=print):
+    """One row a clip, setting and leave rule: the switch study's fields."""
+    out("| Clip | sound, dither | rule | fps | left out | on time | worst S-D ms | mean S-D ms "
+        "| direct | copper | next window | screen waits | palette waits |")
+    out("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    rows = []
+    for r in sorted(results, key=lambda r: name_of(r["src"]).lower()):
+        for d, runs in r["runs"].items():
+            for key, x in runs.items():
+                form, _, rule = key.partition("/")
+                rows.append((name_of(r["src"]), "%s %s" % (form, d), rule or "switch", x))
+    for nm, st, rule, x in rows:
+        out("| %s | %s | %s | %.2f | %d | %.0f%% | %+.1f | %+.1f | %d | %d | %d | %d | %d |" % (
+            nm, st, rule, x["fps"], x["left_out"], 100 * x["on_time"], x["off_worst_ms"],
+            x["off_mean_ms"], x["direct"], x["copper"], x["next_window"], x["screen_waits"],
+            x["palette_waits"]))
+    groups = {}
+    for nm, st, rule, x in rows:
+        groups.setdefault((st, rule), []).append(x)
+    out("")
+    out("| sound, dither | rule | clips | mean fps | left out | worst S-D ms | direct | copper "
+        "| next window |")
+    out("|---|---|---|---|---|---|---|---|---|")
+    for (st, rule), xs in sorted(groups.items()):
+        out("| %s | %s | %d | %.2f | %d | %+.1f | %d | %d | %d |" % (
+            st, rule, len(xs), float(np.mean([x["fps"] for x in xs])),
+            sum(x["left_out"] for x in xs), max(x["off_worst_ms"] for x in xs),
+            sum(x["direct"] for x in xs), sum(x["copper"] for x in xs),
+            sum(x["next_window"] for x in xs)))
 
 
 def summary(results, out=print):
@@ -170,17 +217,29 @@ def main(argv=None):
     ap.add_argument("--dither", default="0.5,0")
     ap.add_argument("--hold", choices=E.SPARSE_HOLDS, default="hidden")
     ap.add_argument("--summary")
+    ap.add_argument("--settings", help="form:dither pairs in place of every form at every "
+                    "dither, e.g. stereo:0.5,mono:0")
+    ap.add_argument("--leave-rule", default="switch",
+                    help="comma list of nxv2enc.SPARSE_LEAVE_RULES to price")
+    ap.add_argument("--rules-summary", help="RESULTS.json: the per-rule table")
     a = ap.parse_args(argv)
     fit = json.loads(pathlib.Path(a.fit).read_text())
     bad = fit_check(fit)
     print("SPARSE_K: " + ("; ".join(bad) if bad else "agrees with the fit"), flush=True)
+    if a.rules_summary:
+        rule_table(json.loads(pathlib.Path(a.rules_summary).read_text()))
+        return 1 if bad else 0
     if a.summary:
         summary(json.loads(pathlib.Path(a.summary).read_text()))
         return 1 if bad else 0
     dithers = [float(x) for x in a.dither.split(",")]
+    settings = ([(p.split(":")[0], float(p.split(":")[1])) for p in a.settings.split(",")]
+                if a.settings else None)
+    rules = tuple(a.leave_rule.split(","))
     res = []
     with ProcessPoolExecutor(a.jobs) as ex:
-        futs = {ex.submit(price_clip, c, a.cache, dithers, a.hold): c for c in a.clips}
+        futs = {ex.submit(price_clip, c, a.cache, dithers, a.hold, settings, rules): c
+                for c in a.clips}
         for fu in as_completed(futs):
             try:
                 r = fu.result()
