@@ -16,4 +16,4 @@ def test_era_pair_is_sp3_in_both_homes():
 
 
 def test_version():
-    assert vidtune.__version__ == "0.15"
+    assert vidtune.__version__ == "0.14"

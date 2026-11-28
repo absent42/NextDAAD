@@ -41,7 +41,7 @@ def _status(win, num3):
 
 
 def test_version():
-    assert vidtune.__version__ == "0.15"
+    assert vidtune.__version__ == "0.14"
 
 
 def test_untouched_clip_opens_on_auto(fixture_kit, qtbot):
