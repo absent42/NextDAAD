@@ -10670,6 +10670,40 @@ def t18_route_fallback_size():
     expect(msg.startswith("error: this raw encode is") and "file ceiling" in msg, f"--direct: {msg!r}")
 
 
+@case(18, "route - equal rate keeps sparse")
+def t18_route_equal_rate():
+    # RAW_RATES write 50/3 as 16.67: a plan at the same rate is not below it
+    with _route_run(**_ROUTE_STILL) as run:
+        for name, extra in (("e1", ["--fps", "16.67"]), ("e2", ["--fps", "16.67", "--compressed"])):
+            rc, text, out, r, _calls = run(name, extra)
+            expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False
+                   and r["sparse_left_out"] == 0 and out.read_bytes()[12] == 0x73,
+                   f"{name}: report {r['mode']} {r.get('route_fallback')} left {r['sparse_left_out']}")
+            expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:"),
+                   f"{name}: quiet:\n{text}")
+        # a 25 fps plan showing two pictures in three: 50/3 on average
+        counted = enc.sparse_timeline
+
+        def two_in_three(*a, **kw):
+            tl = counted(*a, **kw)
+            tl.avg_fps = 25.0 * 2 / 3
+            return tl
+        enc.sparse_timeline = two_in_three
+        try:
+            for name, extra in (("e3", []), ("e4", ["--compressed"])):
+                rc, text, out, r, _calls = run(name, extra)
+                expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False,
+                       f"{name}: report {r['mode']} {r.get('route_fallback')}")
+                expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:"),
+                       f"{name}: quiet:\n{text}")
+        finally:
+            enc.sparse_timeline = counted
+    for avg, best, below in ((25 * 2 / 3, 16.67, False), (16.665, 16.67, False), (16.65, 16.67, True),
+                             (12.495, 12.5, False), (12.48, 12.5, True), (24.995, 25, False),
+                             (24.98, 25, True), (25.0, 25, False)):
+        expect(enc._route_below(avg, best) is below, f"{avg} against {best}: below {not below}")
+
+
 @case(18, "route - rate text")
 def t18_route_rate_text():
     for avg, best, want in ((16.6675, 16.67, ("16.668", "16.670")), (14.29, 16.67, ("14.29", "16.67")),

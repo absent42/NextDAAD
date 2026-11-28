@@ -5879,6 +5879,16 @@ def sparse_shape(shape):
     return width, height
 
 
+# RAW_RATES write 50/3 as 16.67 (0.0033 off) and raw plays a rounded sample
+# count a frame (16.67 -> 937 samples, 16.6756 fps): differences under 0.01 fps are rounding.
+ROUTE_RATE_TOL = 0.01
+
+
+def _route_below(avg, best):
+    """True when a sparse plan's average rate is lower than the best-fit raw rate."""
+    return avg < best - ROUTE_RATE_TOL
+
+
 def _route_fps_txt(avg, best):
     """(avg, best) as text with the same places: at least 1 and best's own,
     more until avg reads below best."""
@@ -6006,7 +6016,7 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                              dither_mode=dmode, fps=fps_val)
     if route == "compressed" and best:
         info["uncompressed_fps"] = best[0]
-        if tl.avg_fps < best[0] - _SPARSE_EPS:
+        if _route_below(tl.avg_fps, best[0]):
             avg_txt, best_txt = _route_fps_txt(tl.avg_fps, best[0])
             body = (f"compressed plays this clip at {avg_txt} frames a second on average, below "
                     f"the {best_txt} the uncompressed route gives it at {shape_txt}")
