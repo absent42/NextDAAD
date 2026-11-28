@@ -6939,10 +6939,17 @@ def t17_cli_and_arg_hash():
     # list it invokes the encoder with, and a --retime override really
     # does move the hash.
     ps1 = (ROOT / "authoring-kit" / "lib" / "video.ps1").read_text(encoding="utf-8")
-    expect("$videoArgs = @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)" in ps1,
-           "video.ps1 must build the arg vector from VIDOPTS + VIDOPTS_NNN")
-    expect("$hash = Get-ArgHash $videoArgs" in ps1,
-           "video.ps1 must hash that same vector")
+    # Convert-RetiredArgs drops only the $deltaOnly options; --retime must not be one.
+    expect("$conv = Convert-RetiredArgs @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)\n"
+           "    $videoArgs = $conv.Args\n"
+           "    $hash = Get-ArgHash $videoArgs" in ps1.replace("\r\n", "\n"),
+           "video.ps1 must build the arg vector from shape, fps, VIDOPTS + VIDOPTS_NNN "
+           "through Convert-RetiredArgs and hash that same vector")
+    m = _re.search(r"\$deltaOnly = @\{(.*?)\}", ps1, _re.S)
+    expect(m, "video.ps1 must carry the $deltaOnly retired-option table")
+    retired = _re.findall(r"'(--[\w-]+)'\s*=", m.group(1))
+    expect(retired and "--retime" not in retired,
+           f"--retime must pass Convert-RetiredArgs into the hash (retired: {retired})")
     expect("& $enc[0] $enc[1..($enc.Length)] $clip.FullName $vid --ffmpeg $ffmpeg @encArgs" in ps1,
            "video.ps1 must invoke the encoder with the hashed vector")
     m = _re.search(r"\$encoderGeneration = '([^']+)'", ps1)
