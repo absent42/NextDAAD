@@ -9706,6 +9706,147 @@ def t17_sparse3_header_flags():
             raise AssertionError("$33 clip decoded")
 
 
+# Part 3 switch model: raster, safe window, the switch rule
+
+def _sw_t(r, field, c, frac=0.0):
+    """Clip time of line c of field (counted from the tick's field) plus frac lines."""
+    off = r.int_cvc * r.line_t + r.int_t + r.start_lat_t
+    return (field * r.lines + c + frac) * r.line_t - off
+
+
+def _sw_line(r, t):
+    import math
+    return int(math.floor(r.cvc_at(t)))
+
+
+@case(17, "switch model - rows")
+def t17_switch_rows():
+    import nxv2switch as sw
+    expect(sw.START_LAT_T == 700 and sw.BENCH == sw.Raster(311, 1824, 248, 8, 700), "BENCH")
+    expect((sw.COPPER_T, sw.EARLY_BYTES, sw.T_PER_BYTE, sw.TO_FIELDS)
+           == (56, {"stereo": 632, "mono": 315}, {"stereo": 896.0, "mono": 1799.64}, 3),
+           "constants")
+    expect(sw.picture_rows(256) == (0, 255), f"rows 256 {sw.picture_rows(256)}")
+    w = sw.Window(256, sw.BENCH)
+    expect((w.bot_c, w.top_c, w.topm) == (224, 279, 277), f"256: {w.bot_c} {w.top_c} {w.topm}")
+    expect(w.in_window(224) and w.in_window(277) and not w.in_window(223)
+           and not w.in_window(278) and not w.in_window(0), "256 window bounds")
+    expect(sum(map(w.in_window, range(311))) == 54, "256 window is 54 lines")
+    expect(sw.picture_rows(136) == (60, 195), f"rows 136 {sw.picture_rows(136)}")
+    w = sw.Window(136, sw.BENCH)
+    expect((w.bot_c, w.top_c, w.topm) == (164, 28, 26), f"136: {w.bot_c} {w.top_c} {w.topm}")
+    expect(all(w.in_window(c) for c in (164, 310, 0, 26)) and not w.in_window(27)
+           and not w.in_window(163), "136 window wraps through 0")
+    # clock start: tick at cvc 248, 8 T in, plus START_LAT_T
+    expect(abs(sw.BENCH.cvc_at(0) - (248 + 708 / 1824)) < 1e-9, f"cvc_at(0) {sw.BENCH.cvc_at(0)}")
+    expect(abs(sw.BENCH.cvc_at(_sw_t(sw.BENCH, 5, 10, 0.5)) - 10.5) < 1e-9, "cvc_at wraps")
+
+
+@case(17, "switch model - due in window")
+def t17_switch_due_in_window():
+    import nxv2switch as sw
+    r = sw.BENCH
+    # ready in the rows before D's window, after the previous window's end
+    for h, dc, rf, rc in ((256, 250.5, 3, 150), (136, 300.25, 3, 120), (136, 5.75, 2, 120)):
+        m = sw.SwitchModel(h, "stereo")
+        d = _sw_t(r, 3, dc)
+        ready = _sw_t(r, rf, rc)
+        expect(ready > d - m.early_t and m.window_id(ready) is None, f"{h}: ready placement")
+        s = m.switch(ready, d, None)
+        expect(s.how == "direct", f"{h}: {s}")
+        expect(d <= s.s < d + m.poll_t and abs((s.s - ready) / m.poll_t - round((s.s - ready) / m.poll_t)) < 1e-6,
+               f"{h}: switch {s.s - d:.1f} T after D, not the first poll at or after D")
+        expect(s.decided == s.s and s.window == m.window_id(d) is not None, f"{h}: {s}")
+
+
+@case(17, "switch model - due in rows")
+def t17_switch_due_in_rows():
+    import nxv2switch as sw
+    r = sw.BENCH
+    for h, dc, form in ((256, 100, "stereo"), (256, 100, "mono"), (136, 120, "stereo"),
+                        (256, 0.5, "stereo")):
+        m = sw.SwitchModel(h, form)
+        d = _sw_t(r, 3, dc)
+        expect(m.window_id(d) is None, f"{h} {dc}: D not in rows")
+        s = m.switch(0.0, d, None)
+        expect(s.how == "direct", f"{h} {dc} {form}: {s}")
+        expect(_sw_line(r, s.s) == m.window.topm, f"{h} {dc}: line {_sw_line(r, s.s)}")
+        expect(d - m.early_t <= s.s <= d, f"{h} {dc}: switch outside [D - E, D]")
+        prev = s.s - m.poll_t
+        expect(prev < d - m.early_t or _sw_line(r, prev) != m.window.topm,
+               f"{h} {dc}: not the first poll on topm")
+
+
+@case(17, "switch model - late")
+def t17_switch_late():
+    import nxv2switch as sw
+    r = sw.BENCH
+    for h, rc in ((256, 230.3), (136, 300.0), (136, 10.0)):
+        m = sw.SwitchModel(h, "stereo")
+        ready = _sw_t(r, 3, rc)
+        d = ready - 30 * r.line_t
+        s = m.switch(ready, d, None)
+        expect(s.how == "direct" and s.s == ready and s.decided == ready, f"{h} in window: {s}")
+        expect(s.window == m.window_id(ready), f"{h}: window {s.window}")
+    for h, rc, cop in ((256, 150.0, 224), (136, 120.0, 164)):
+        m = sw.SwitchModel(h, "stereo")
+        ready = _sw_t(r, 3, rc)
+        d = ready - 30 * r.line_t
+        bot = _sw_t(r, 3, cop)
+        expect(abs(m.next_copper(ready) - bot) < 1e-6, f"{h}: next_copper {m.next_copper(ready)}")
+        s = m.switch(ready, d, None)
+        expect(s.how == "copper" and abs(s.s - (bot + sw.COPPER_T)) < 1e-6 and s.decided == ready,
+               f"{h} in rows: {s}")
+        expect(s.window == m.window_id(s.s) is not None, f"{h}: window {s.window}")
+
+
+@case(17, "switch model - same window")
+def t17_switch_same_window():
+    import nxv2switch as sw
+    r = sw.BENCH
+    # (h, ready line, D field and line, field of the following window's bot_c)
+    for h, rc, df, dc, nf in ((256, 230.0, 3, 100.0, 4), (256, 230.0, 3, 260.0, 4),
+                              (136, 300.0, 3, 120.0, 4), (136, 2.0, 2, 200.0, 3)):
+        m = sw.SwitchModel(h, "stereo")
+        ready = _sw_t(r, 3, rc)
+        d = _sw_t(r, df, dc)
+        prev = m.window_id(ready)
+        expect(prev is not None and (d < ready or m.window_id(d) == prev), f"{h}: placement")
+        s = m.switch(ready, d, prev)
+        nxt = _sw_t(r, nf, m.window.bot_c)
+        expect(s.how == "next" and abs(s.s - (nxt + sw.COPPER_T)) < 1e-6, f"{h} {rc} {dc}: {s}")
+        expect(s.window == prev + 1 and s.decided >= max(ready, d), f"{h}: {s}")
+
+
+@case(17, "switch model - other rasters")
+def t17_switch_other_rasters():
+    import random
+    import nxv2switch as sw
+    rasters = (sw.Raster(312, 1792, 248, 8, sw.START_LAT_T),
+               sw.Raster(264, 1824, 216, 8, sw.START_LAT_T))
+    for r in rasters:
+        field = r.lines * r.line_t
+        for h in (256, 136):
+            tag = f"L={r.lines} h={h}"
+            m = sw.SwitchModel(h, "stereo", raster=r)
+            rng = random.Random(r.lines * 1000 + h)
+            prev, last, hows = None, field, set()
+            for i in range(200):
+                if rng.random() < 0.25:
+                    ready = last + rng.uniform(0, 3 * r.line_t)   # often the same window
+                else:
+                    ready = last + rng.uniform(0, 2 * field)
+                d = ready + rng.uniform(-field, 2 * field)
+                s = m.switch(ready, d, prev)
+                hows.add(s.how)
+                expect(m.window.in_window(_sw_line(r, s.s)), f"{tag} #{i}: {s} outside the window")
+                expect(s.window == m.window_id(s.s), f"{tag} #{i}: window {s.window}")
+                expect(prev is None or s.window > prev, f"{tag} #{i}: two switches in window {prev}")
+                expect(s.s >= ready and s.s >= d - m.early_t, f"{tag} #{i}: early {s}")
+                prev, last = s.window, s.s
+            expect(hows == {"direct", "copper", "next"}, f"{tag}: kinds {hows}")
+
+
 # =======================================================================
 # Step 18 (sparse video): encoder timeline, sound, encode, routes
 # =======================================================================
