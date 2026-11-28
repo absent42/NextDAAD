@@ -55,6 +55,10 @@ KNOBS = [
     Knob("aspect",        "--aspect",        "float",  None,     "advanced"),
     Knob("width",         "--width",         "choice", None,     "advanced"),
     Knob("direct",        "--direct",        "flag",   False,    "advanced"),
+    # Explicit compressed route; --direct wins when both are set.
+    Knob("compressed",    "--compressed",    "flag",   False,    "advanced",
+         tooltip="always the compressed route, even where uncompressed "
+                 "plays more frames a second"),
     # Both routes; "auto" = no token. Sits under fps in the form.
     Knob("direct_sound",  "--direct-sound",  "select", "auto",   "basic",
          tooltip="auto picks stereo, or mono when stereo cannot keep up",
@@ -124,10 +128,17 @@ def on_256_screen(shape):
     return bool(m) and 1 <= int(m.group(1)) <= 192
 
 
+ROUTES = ("compressed", "uncompressed")
+COMPRESSED_ONLY = ("--compressed", "--sparse-hold")
+
+
 def needs_direct(tokens):
     """The shape that makes a compressed arg vector play uncompressed (the
-    sparse route refuses the 256-wide screen), else None."""
+    sparse route refuses the 256-wide screen), else None. An explicit
+    compressed route is left alone: video.ps1 refuses it, naming it."""
     if "--direct" in tokens or "--aspect" in tokens:
+        return None
+    if any(t in COMPRESSED_ONLY for t in tokens):
         return None
     shapes = [tokens[i + 1] for i, t in enumerate(tokens[:-1]) if t == "--shape"]
     return shapes[-1] if shapes and on_256_screen(shapes[-1]) else None
@@ -138,6 +149,23 @@ def normalize_args(tokens):
     --direct appended for a compressed 256-wide shape."""
     kept, _ = drop_delta_only(tokens)
     return kept + (["--direct"] if needs_direct(kept) else [])
+
+
+def route_args(cfg):
+    """VIDROUTE as video.ps1 passes it: --default-route, or nothing when blank."""
+    value = (cfg.vid_route or "").strip()
+    if not value:
+        return []
+    if value.lower() not in ROUTES:
+        raise ValueError(
+            f"VIDROUTE '{value}' not understood - set compressed or uncompressed, "
+            f"or leave it blank for the kit default (see CONFIG.BAT)")
+    return ["--default-route", value.lower()]
+
+
+def clip_args(cfg, tokens):
+    """A clip's full vector from its raw tokens, as video.ps1 builds it."""
+    return normalize_args(tokens) + route_args(cfg)
 
 
 def _raw_vector(cfg, num3):
@@ -154,7 +182,7 @@ def _raw_vector(cfg, num3):
 
 
 def build_arg_vector(cfg, num3):
-    return normalize_args(_raw_vector(cfg, num3))
+    return clip_args(cfg, _raw_vector(cfg, num3))
 
 
 def retired_options(cfg, num3):
@@ -221,7 +249,8 @@ def effective_settings(cfg, num3):
     known, extra = parse_opts(drop_delta_only(split_opts(cfg.per_clip.get(num3, "")))[0])
     s.update(known)
     s["extra"] = s["extra"] + extra
-    if not s.get("direct") and s.get("aspect") is None and on_256_screen(s.get("shape")):
+    if not s.get("direct") and s.get("aspect") is None and on_256_screen(s.get("shape")) \
+            and not s.get("compressed") and s.get("sparse_hold") == "hidden":
         s["direct"] = True      # as normalize_args
     return s
 
@@ -256,7 +285,7 @@ def deviations(settings, cfg):
         cur, ref = settings.get(k.name), base.get(k.name)
         if cur == ref:
             continue
-        if k.name == "sparse_hold" and settings.get("direct"):
+        if k.name in ("sparse_hold", "compressed") and settings.get("direct"):
             continue
         if k.kind == "flag":
             if cur:

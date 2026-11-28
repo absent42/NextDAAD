@@ -26,15 +26,15 @@ def _base(**overrides):
 # -- preset CONTENT matches manualideo.md ----------------------------
 
 EXPECTED = {
-    "quiet":          {},
-    "quiet-motion":   {"dither": "0"},
+    "quiet":          {"compressed": True},
+    "quiet-motion":   {"compressed": True, "dither": "0"},
     "action":         {"direct": True, "shape": "320x240", "fps": "16.67"},
     "action-169":     {"direct": True, "shape": "16:9", "fps": "25"},
     "action-narrow":  {"direct": True, "shape": "256x240", "fps": "16.67"},
     "fullrate":       {"direct": True, "shape": "256x192"},
     "fullrate-wide":  {"direct": True, "shape": "320x160"},
     "fullrate-tall":  {"direct": True, "shape": "280x224"},
-    "cutscene":       {"dither": "0", "direct_sound": "mono"},
+    "cutscene":       {"compressed": True, "dither": "0", "direct_sound": "mono"},
 }
 
 # each route and its framing variants, in menu order
@@ -75,8 +75,30 @@ def test_compressed_route_emits_only_sparse_options(route):
     opts = deviations(after, cfg)
     assert not set(opts) & set(DELTA_ONLY), opts
     assert "--direct" not in opts
+    assert "--compressed" in opts             # an explicit route: never swapped
     w, h = nxv2enc.sparse_shape(after.get("shape"))
     assert (w, h) == (320, 256)
+
+
+@pytest.mark.parametrize("route", _compressed_routes(), ids=lambda r: r.key)
+def test_compressed_preset_saves_compressed_in_vidopts(route, fixture_kit):
+    from vidtune.configwrite import write_vidopts_line
+    from vidtune.kitmodel import parse_config
+    from vidtune.settingsmodel import split_opts
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    base = effective_settings(cfg, "001")
+    opts = deviations(presets.apply_route(base, base, route), cfg)
+    write_vidopts_line(fixture_kit / "CONFIG.BAT", "001", " ".join(opts))
+    saved = split_opts(parse_config(fixture_kit / "CONFIG.BAT").per_clip["001"])
+    assert "--compressed" in saved and "--direct" not in saved
+
+
+def test_direct_preset_clears_compressed():
+    cfg, settings = _base(compressed=True)
+    _cfg, kit_base = _base()
+    after = presets.apply_route(settings, kit_base, presets.route_by_key("fullrate"))
+    assert after["compressed"] is False
+    assert "--compressed" not in deviations(after, cfg)
 
 
 def test_256x192_plays_on_an_uncompressed_route():
@@ -170,13 +192,15 @@ def test_route_resets_stale_route_knobs():
     assert after["dither"] == "0"               # stamped over the stale 0.9
 
 
-def test_quiet_route_is_the_reset():
+def test_quiet_route_is_the_reset_plus_compressed():
     cfg, settings = _base(fps="12.5", direct=True, shape="scope",
                           dither="0", sparse_hold="previous")
     _cfg, kit_base = _base()
     after = presets.apply_route(settings, kit_base, presets.route_by_key("quiet"))
+    assert "compressed" in presets.ROUTE_KNOBS and after["compressed"] is True
     for name in presets.ROUTE_KNOBS:
-        assert after[name] == kit_base[name], name
+        if name != "compressed":
+            assert after[name] == kit_base[name], name
 
 
 # -- requirement 1/2: modifier and trim are orthogonal ------------------
@@ -223,10 +247,13 @@ def test_deltas_name_a_shape_overwrite():
 
 
 def test_deltas_on_an_unchanged_route_say_no_change():
-    cfg, settings = _base()
+    cfg, kit_base = _base()
+    quiet = presets.route_by_key("quiet")
+    settings = presets.apply_route(kit_base, kit_base, quiet)
     assert presets.format_deltas(
-        presets.route_deltas(settings, settings,
-                             presets.route_by_key("quiet"))) == ["no change"]
+        presets.route_deltas(kit_base, kit_base, quiet)) == ["+compressed"]
+    assert presets.format_deltas(
+        presets.route_deltas(settings, kit_base, quiet)) == ["no change"]
 
 
 def test_flag_deltas_read_as_plus_and_minus():

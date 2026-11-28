@@ -7,7 +7,7 @@
 # encode runs once per source/config change, not once per build. Cache
 # identity is a sidecar file, VIDEO\NNN.vid.args, holding an 8-hex-char hash of the exact videnc
 # argument list used for that video's last successful encode; changing
-# VIDASPECT/VIDFPS/VIDOPTS/VIDOPTS_NNN changes the hash and forces a
+# VIDASPECT/VIDFPS/VIDOPTS/VIDROUTE/VIDOPTS_NNN changes the hash and forces a
 # re-encode automatically - nothing to delete by hand. Shape and options
 # come from CONFIG.BAT:
 #   VIDASPECT   - shape for every encode: a preset (full 16:9 scope
@@ -33,7 +33,12 @@
 #                 --byte-cap, --no-merge) are dropped with a notice: the
 #                 encoder refuses them. A compressed 256-wide shape
 #                 (classic, classic-wide, 256x1-192) gets --direct with a
-#                 notice: the compressed route plays only 320 wide.
+#                 notice: the compressed route plays only 320 wide; with
+#                 --compressed or --sparse-hold the build stops instead.
+#   VIDROUTE    - route for every clip whose options choose none (no
+#                 --direct, --compressed or --sparse-hold): compressed or
+#                 uncompressed, passed as --default-route and hashed, so
+#                 changing it re-encodes. Blank = the encoder's default.
 #   VIDOPTS_NNN - extra options for video NNN only (3-digit number),
 #                 appended AFTER VIDOPTS. For most repeated options
 #                 videnc takes the last occurrence, so VIDOPTS_NNN wins
@@ -157,7 +162,8 @@ if (-not $sources) { exit 0 }
 # raw3: BUMP - --direct-sound auto encodes mono when the clip's scene cuts outrun stereo; explicit stereo warns and encodes.
 # sp1: BUMP - the compressed route writes sparse clips (flags $33); old compressed options dropped, 256-wide compressed shapes get --direct.
 # sp2: BUMP - sparse timeline recalibrated to KS3 playback (kind 2 work priced 3% higher): more frames left out on heavy clips.
-$encoderGeneration = 'sp2'
+# sp3: BUMP - three-screen sparse clips (flags $73) with page steps; a clip without a route follows the route default, falling back to uncompressed.
+$encoderGeneration = 'sp3'
 
 # vidtune's settingsmodel.normalize_args mirrors this: same vector, same hash.
 $deltaOnly = @{ '--byte-cap' = 1; '--stream-budget' = 1; '--budget-target' = 1
@@ -179,16 +185,25 @@ function Convert-RetiredArgs([string[]]$argList) {
         }
     }
     $shape256 = $null
+    $conflict = $null
     if (-not ($kept -contains '--direct') -and -not ($kept -contains '--aspect')) {
         $shape = $null
-        for ($i = 0; $i -lt $kept.Count - 1; $i++) { if ($kept[$i] -eq '--shape') { $shape = $kept[$i + 1] } }
+        $asked = $null
+        for ($i = 0; $i -lt $kept.Count; $i++) {
+            if ($kept[$i] -eq '--shape' -and ($i + 1) -lt $kept.Count) { $shape = $kept[$i + 1] }
+            if ($kept[$i] -eq '--compressed') { $asked = '--compressed' }
+            if ($kept[$i] -eq '--sparse-hold' -and -not $asked) {
+                $asked = if (($i + 1) -lt $kept.Count) { "--sparse-hold $($kept[$i + 1])" } else { '--sparse-hold' }
+            }
+        }
         if ($shape -match '^(classic|classic-wide)$' -or
             ($shape -match '^256x(\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le 192)) {
-            $shape256 = $shape
-            $kept.Add('--direct')
+            # an explicit compressed route is never rewritten to --direct
+            if ($asked) { $conflict = "shape $shape plays only on the 256-wide screen, which the compressed route does not use, and $asked asks for the compressed route" }
+            else { $shape256 = $shape; $kept.Add('--direct') }
         }
     }
-    return [PSCustomObject]@{ Args = @($kept); Dropped = @($dropped); Shape256 = $shape256 }
+    return [PSCustomObject]@{ Args = @($kept); Dropped = @($dropped); Shape256 = $shape256; Conflict = $conflict }
 }
 
 function Get-ArgHash([string[]]$argList) {
@@ -274,6 +289,18 @@ if ($env:VIDFPS) {
 $globalOpts = @()
 if ($env:VIDOPTS) { $globalOpts = @($env:VIDOPTS -split '\s+' | Where-Object { $_ }) }
 
+# VIDROUTE: the route of every clip without one; joins the hashed vector.
+# vidtune's settingsmodel.route_args mirrors this.
+$routeArgs = @()
+$vidRoute = if ($env:VIDROUTE) { $env:VIDROUTE.Trim().ToLowerInvariant() } else { '' }
+if ($vidRoute) {
+    if ($vidRoute -cnotmatch '^(compressed|uncompressed)$') {
+        Write-Host "ERROR: VIDROUTE '$($env:VIDROUTE.Trim())' not understood - set compressed or uncompressed, or leave it blank for the kit default (see CONFIG.BAT)"
+        exit 1
+    }
+    $routeArgs = @('--default-route', $vidRoute)
+}
+
 # Build each source's effective argument vector (used both to decide
 # whether the cache is stale and, unchanged, to invoke the encoder) and
 # check it against the mtime + sidecar-hash cache.
@@ -293,7 +320,11 @@ foreach ($clip in $sources) {
     $perHasShape = ($perOpts -contains '--shape') -or ($perOpts -contains '--width') -or ($perOpts -contains '--aspect')
     $effShapeArgs = if ($perHasShape) { @() } else { $shapeArgs }
     $conv = Convert-RetiredArgs @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)
-    $videoArgs = $conv.Args
+    if ($conv.Conflict) {
+        Write-Host "ERROR: ${num3}: $($conv.Conflict) - remove it from VIDOPTS / VIDOPTS_$num3, or choose a 320-wide shape"
+        exit 1
+    }
+    $videoArgs = @($conv.Args) + $routeArgs
     $hash = Get-ArgHash $videoArgs
 
     $stale = $false

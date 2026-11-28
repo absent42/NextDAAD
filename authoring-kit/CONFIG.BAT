@@ -127,6 +127,11 @@ REM Recommended settings per kind of clip: docs\video.html "The presets".
 REM Full list: docs\reference\video-format.html, or run the encoder with --help.
 SET VIDOPTS=
 
+REM Route for every clip whose options choose none (no --direct or
+REM --compressed). Blank = the kit default; compressed or uncompressed
+REM builds every such clip that way, for comparison.
+SET VIDROUTE=
+
 REM Per-video overrides: VIDOPTS_NNN (3-digit video number) appends options
 REM for that video only, after VIDOPTS, and wins over it - including for
 REM the shape, whichever of --shape/--width/--aspect you set. The encode

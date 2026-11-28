@@ -34,6 +34,28 @@ def test_knobs_shown_on_each_route(qtbot):
     assert panel.get_settings()["direct_sound"] == "mono"
 
 
+def test_compressed_knob_and_its_exclusion_with_direct(qtbot):
+    from vidtune.settingsmodel import KNOBS, normalize_args, parse_opts
+    knob = next(k for k in KNOBS if k.name == "compressed")
+    assert (knob.flag, knob.kind, knob.default, knob.level) == \
+        ("--compressed", "flag", False, "advanced")
+    cfg = KitConfig()
+    s = effective_settings(cfg, "001")
+    assert s["compressed"] is False
+    assert deviations(dict(s, compressed=True), cfg) == ["--compressed"]
+    assert deviations(dict(s, compressed=True, direct=True), cfg) == ["--direct"]
+    assert parse_opts(["--compressed"])[0] == {"compressed": True}
+    # an explicit compressed route on the 256 screen is not rewritten to --direct
+    for tokens in (["--shape", "classic", "--compressed"],
+                   ["--shape", "256x192", "--sparse-hold", "previous"]):
+        assert normalize_args(tokens) == tokens
+    assert normalize_args(["--shape", "classic"]) == ["--shape", "classic", "--direct"]
+    held = effective_settings(KitConfig(per_clip={"001": "--shape classic --compressed"}), "001")
+    assert held["direct"] is False and held["compressed"] is True
+    panel = _panel(qtbot)
+    assert "compressed" in panel._rows
+
+
 def test_hold_knob_labels_tooltip_and_saved_token(qtbot):
     panel = _panel(qtbot)
     row = panel._rows["sparse_hold"]

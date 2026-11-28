@@ -1402,8 +1402,8 @@ class MainWindow(QMainWindow):
         shape = [] if (per_has_shape or not self.cfg.vid_aspect) \
             else settingsmodel._shape_args(self.cfg.vid_aspect)
         fps = ["--fps", self.cfg.vid_fps] if self.cfg.vid_fps else []
-        return settingsmodel.normalize_args(
-            shape + fps + settingsmodel.split_opts(self.cfg.vid_opts) + dev)
+        return settingsmodel.clip_args(
+            self.cfg, shape + fps + settingsmodel.split_opts(self.cfg.vid_opts) + dev)
 
     # -- argv construction ------------------------------------------------
 

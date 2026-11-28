@@ -46,6 +46,7 @@ class KitConfig:
     vid_aspect: str = ""
     vid_fps: str = ""
     vid_opts: str = ""
+    vid_route: str = ""      # VIDROUTE: route of clips without one; blank = encoder default
     toolsdir: str = "tools"
     vidtoolsdir: str = ""
     per_clip: dict = field(default_factory=dict)
@@ -98,6 +99,8 @@ def parse_config(config_path, local_path=None, game_cfg=None):
             cfg.vid_fps = value
         elif name == "VIDOPTS":
             cfg.vid_opts = value
+        elif name == "VIDROUTE":
+            cfg.vid_route = value
         elif name == "TOOLSDIR":
             cfg.toolsdir = value or "tools"
         elif name == "VIDTOOLSDIR":

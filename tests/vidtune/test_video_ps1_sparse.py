@@ -1,6 +1,7 @@
 """video.ps1 against vidtune's arg vector for saved settings from an older
 kit: options of the old compressed format dropped with a notice naming the
-clip, a 256-wide compressed shape encoded uncompressed, the same hash."""
+clip, a 256-wide compressed shape encoded uncompressed, the same hash; the
+kit route switch VIDROUTE in the hashed vector."""
 import json
 import shutil
 import subprocess
@@ -34,38 +35,52 @@ PER_CLIP = {
 }
 
 
-def test_video_ps1_retires_old_options_like_vidtune(tmp_path):
+def _kit(tmp_path, per_clip, vidopts="", vidroute=""):
     (tmp_path / "lib").mkdir()
     (tmp_path / "VIDEO").mkdir()
     (tmp_path / "tools").mkdir()
     for f in ("video.ps1", "kitplatform.ps1"):
         shutil.copy(LIB / f, tmp_path / "lib" / f)
     (tmp_path / "lib" / "videnc.py").write_text(FAKE_VIDENC)
-    ffmpeg = tmp_path / "ffmpeg.exe"
-    ffmpeg.write_bytes(b"x")
-    for n in PER_CLIP:
+    for n in per_clip:
         (tmp_path / "VIDEO" / f"{n}.mp4").write_bytes(b"x")
-    lines = "".join(f"SET VIDOPTS_{n}={v}\r\n" for n, v in PER_CLIP.items())
+    lines = "".join(f"SET VIDOPTS_{n}={v}\r\n" for n, v in per_clip.items())
     (tmp_path / "CONFIG.BAT").write_text(
         "SET TOOLSDIR=tools\r\nSET VIDASPECT=\r\nSET VIDFPS=\r\n"
-        "SET VIDOPTS=--no-merge\r\n" + lines, newline="")
+        f"SET VIDOPTS={vidopts}\r\nSET VIDROUTE={vidroute}\r\n" + lines, newline="")
 
-    env = "".join(f"$env:VIDOPTS_{n}='{v}';" for n, v in PER_CLIP.items())
+
+def _run(tmp_path, per_clip, vidopts="", vidroute=""):
+    ffmpeg = tmp_path / "ffmpeg.exe"
+    ffmpeg.write_bytes(b"x")
+    env = "".join(f"$env:VIDOPTS_{n}='{v}';" for n, v in per_clip.items())
     cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT=''; $env:VIDFPS='';"
-           f"$env:VIDOPTS='--no-merge'; $env:VIDPROFILE=''; $env:FFMPEG='{ffmpeg}';"
-           f"{env} & '{tmp_path / 'lib' / 'video.ps1'}'")
-    r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
-                       cwd=tmp_path, capture_output=True, text=True, timeout=300)
-    assert r.returncode == 0, r.stdout + r.stderr
+           f"$env:VIDOPTS='{vidopts}'; $env:VIDROUTE='{vidroute}'; $env:VIDPROFILE='';"
+           f"$env:FFMPEG='{ffmpeg}';"
+           f"{env} & '{tmp_path / 'lib' / 'video.ps1'}'; exit $LASTEXITCODE")
+    return subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=300)
 
+
+def _check_parity(tmp_path):
     cfg = parse_config(tmp_path / "CONFIG.BAT")
     stamp = read_generation_stamp(tmp_path)
-    assert stamp == "sp2"
+    assert stamp == "sp3"
+    got_all = {}
     for clip in list_clips(tmp_path):
         want = build_arg_vector(cfg, clip.num3)
         got = json.loads(Path(str(clip.vid) + ".argv.json").read_text())
         assert got == want, clip.num3
         assert clip.sidecar.read_text().strip() == arg_hash(stamp, want), clip.num3
+        got_all[clip.num3] = got
+    return cfg, got_all
+
+
+def test_video_ps1_retires_old_options_like_vidtune(tmp_path):
+    _kit(tmp_path, PER_CLIP, vidopts="--no-merge")
+    r = _run(tmp_path, PER_CLIP, vidopts="--no-merge")
+    assert r.returncode == 0, r.stdout + r.stderr
+    cfg, _ = _check_parity(tmp_path)
     out = r.stdout
     assert "001: dropped --no-merge --tile-slack 0.5 --kf-cadence 2" in out
     assert "002: dropped --no-merge --tile-slack 0.5" in out
@@ -73,3 +88,40 @@ def test_video_ps1_retires_old_options_like_vidtune(tmp_path):
     assert "003: dropped --no-merge" in out
     assert "003: shape" not in out
     assert build_arg_vector(cfg, "002") == ["--shape", "classic", "--direct"]
+
+
+@pytest.mark.parametrize("vidroute", ["", "compressed", "uncompressed"])
+def test_vidroute_joins_the_vector_and_hash(tmp_path, vidroute):
+    per = {"001": "--dither 0", "002": "--compressed"}
+    _kit(tmp_path, per, vidroute=vidroute)
+    r = _run(tmp_path, per, vidroute=vidroute)
+    assert r.returncode == 0, r.stdout + r.stderr
+    _cfg, got = _check_parity(tmp_path)
+    tail = ["--default-route", vidroute] if vidroute else []
+    assert got["001"] == ["--dither", "0"] + tail
+    assert got["002"] == ["--compressed"] + tail
+
+
+def test_vidroute_bad_value_refused(tmp_path):
+    per = {"001": "--dither 0"}
+    _kit(tmp_path, per, vidroute="fast")
+    r = _run(tmp_path, per, vidroute="fast")
+    assert r.returncode == 1
+    assert "ERROR: VIDROUTE 'fast' not understood" in r.stdout
+    assert not (tmp_path / "VIDEO" / "001.vid").exists()
+
+
+@pytest.mark.parametrize("opts, named", [
+    ("--shape classic --compressed", "--compressed"),
+    ("--shape 256x192 --sparse-hold previous", "--sparse-hold previous"),
+])
+def test_compressed_on_the_256_screen_names_what_the_author_wrote(tmp_path, opts, named):
+    per = {"001": opts}
+    _kit(tmp_path, per)
+    r = _run(tmp_path, per)
+    assert r.returncode == 1
+    shape = opts.split()[1]
+    assert (f"ERROR: 001: shape {shape} plays only on the 256-wide screen, which the "
+            f"compressed route does not use, and {named} asks for the compressed route") in r.stdout
+    assert "--direct" not in r.stdout
+    assert not (tmp_path / "VIDEO" / "001.vid").exists()

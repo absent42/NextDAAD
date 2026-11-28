@@ -177,6 +177,61 @@ def test_sparse_preview_shows_left_out_frames_as_holds(tmp_path):
     assert all(hdr["frame_terms"][i] == nxv2enc.OP_KFLIP for i in shown)
 
 
+def _still_ex(n, seed=7):
+    """A blocky still with one different block changed each frame."""
+    from vidbuild import raw_source_ex
+    ex = raw_source_ex(1, 320, 256, channels=1, seed=seed)
+    rng = np.random.default_rng(seed)
+    frames = np.repeat(ex["orig"], n, axis=0)
+    for i in range(1, n):
+        y, x = 16 * (i % 16), 16 * ((i * 5) % 20)
+        frames[i:, y:y + 16, x:x + 16] = rng.integers(0, 256, 3, dtype=np.uint8)
+    full = raw_source_ex(n, 320, 256, channels=1, seed=seed)
+    full["orig"] = np.ascontiguousarray(frames)
+    return full
+
+
+def test_sparse_preview_three_screens(tmp_path):
+    """Each kind 2 picture is the difference against the screen shown three
+    pictures earlier; the preview shows the encoder's own pictures."""
+    import nxv2dec
+    import nxv2enc
+    import nxv2sparse as sps
+    ex = _still_ex(10)
+    vid = tmp_path / "still.vid"
+    nxv2enc._encode_sparse(ex, 320, 256, 25.0, vid, sound="mono")
+    scene_of, pals, _cuts = nxv2enc.sparse_scenes(ex)
+    tl = nxv2enc.sparse_timeline(ex["orig"], scene_of, "mono", palettes=pals)
+    hdr, frames = decode_vid(vid)
+    buf = vid.read_bytes()
+    assert buf[12] == 0x73 and len(frames) == 10
+    kinds = [s.kind for s in tl.sections[1:]]
+    assert kinds[:3] == [sps.KIND_FULL_PAL, sps.KIND_FULL, sps.KIND_FULL]
+    assert sps.KIND_SPARSE in kinds
+    pals_shown = [p for p, *_ in nxv2dec._iter_sparse_frames(buf, hdr)][1:]
+    for i, s in enumerate(tl.sections[1:]):
+        if s.kind == sps.KIND_NONE:
+            assert np.array_equal(frames[i], frames[i - 1])      # a hold
+            continue
+        assert np.array_equal(frames[i], pals_shown[i][s.idx]), i
+    two = [pal[nxv2dec.unflatten_frame(surf, 256, 320, False)]
+           for pal, surf, *_ in nxv2dec._iter_sparse_frames(buf, hdr, screens=2)][1:]
+    assert any(not np.array_equal(a, b) for a, b in zip(two, frames))
+
+
+def test_preview_refuses_an_old_sparse_clip(tmp_path):
+    import nxv2dec
+    import nxv2enc
+    vid = tmp_path / "old.vid"
+    nxv2enc._encode_sparse(_still_ex(4), 320, 256, 25.0, vid, sound="mono")
+    buf = bytearray(vid.read_bytes())
+    buf[12] = 0x33
+    vid.write_bytes(bytes(buf))
+    with pytest.raises(nxv2dec.Nxv2FormatError) as err:
+        decode_vid(vid)
+    assert str(err.value) == nxv2dec.OLD_SPARSE_MSG
+
+
 def _patch_videnc_probes(monkeypatch, captured):
     """Stubs every videnc probe/plan call extract_source makes before
     extract_video, so only extract_video's own call - the one under

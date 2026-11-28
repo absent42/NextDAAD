@@ -5351,7 +5351,8 @@ if ($Font) {
 # BUMP raw2 -> raw3: auto sound falls back to mono on close scene cuts; admitted clips byte-identical.
 # BUMP raw3 -> sp1: the compressed route writes sparse clips; raw clips byte-identical.
 # BUMP sp1 -> sp2: sparse timeline recalibrated to KS3 playback; raw and delta clips byte-identical.
-$vidLegSettlementTag = 'sp2'
+# BUMP sp2 -> sp3: three-screen sparse clips (flags $73) with page steps; route default with the uncompressed fallback.
+$vidLegSettlementTag = 'sp3'
 
 # INVARIANT: $vidLegSettlementTag MUST equal $encoderGeneration in
 # authoring-kit/lib/video.ps1. They are one stamp with two homes - the

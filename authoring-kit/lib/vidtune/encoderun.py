@@ -86,6 +86,14 @@ def encoder_warnings(lines):
     return [l.strip() for l in lines if l.strip().startswith("warning:")]
 
 
+def vidtune_encode_args(args):
+    """vidtune's own encodes never switch route by themselves: the encoder
+    warns instead. The kit's VIDROUTE is already in args (--default-route);
+    neither reaches VIDOPTS."""
+    args = list(args)
+    return args if "--no-route-fallback" in args else args + ["--no-route-fallback"]
+
+
 def read_report(path):
     try:
         return json.loads(Path(path).read_text())
@@ -154,7 +162,7 @@ class EncodeJob(QObject):
         argv = (self._argv
                 + [str(input_path), str(self._tmp_out),
                    "--ffmpeg", self._ffmpeg]
-                + list(args) + ["--report", str(self._tmp_rep)])
+                + vidtune_encode_args(args) + ["--report", str(self._tmp_rep)])
         self._line_buffer = b""
         self._finished_emitted = False
         self._proc = QProcess(self)

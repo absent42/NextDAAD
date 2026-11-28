@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 # route persist (a stale `--fps 12.5` surviving a switch to a preset
 # that never mentions fps) and the preset does not mean what it says.
 ROUTE_KNOBS = ("shape", "width", "aspect", "fps", "dither", "direct",
-               "direct_sound", "sparse_hold")
+               "compressed", "direct_sound", "sparse_hold")
 
 # Explicitly NOT reset by a route: the modifier is orthogonal to routing,
 # and trim belongs to the clip, not the route. Listed rather than merely
@@ -55,9 +55,9 @@ class Route:
     variants: tuple = ()              # the same route at other crops
 
 
-# Transcribed from authoring-kit/docs/video.html section 4. Preset 1 is
-# "nothing at all - the kit defaults are the right answer", which is why
-# its values are empty: applying it IS the reset. Direct shapes and rates
+# Transcribed from authoring-kit/docs/video.html section 4. Quiet scene is
+# the kit defaults plus compressed: applying it is the reset with the
+# route made explicit. Direct shapes and rates
 # follow the raw gate (tests/raw_presets.py prints its verdicts).
 # Menu order: the opening route first, then action, quiet, cutscene.
 ROUTES = (
@@ -86,22 +86,23 @@ ROUTES = (
                  "black at the sides, for a fifth less card space",
                  {"direct": True, "shape": "256x240", "fps": "16.67"}))),
     # Compressed routes: full screen only - uncompressed already plays up
-    # to 320x195 stereo and 320x208 mono with every frame on time.
+    # to 320x195 stereo and 320x208 mono with every frame on time. They
+    # stamp compressed, an explicit route the encoder never swaps.
     Route("quiet", "Quiet scene",
           "held shots, slow zooms and pans, talking heads, title cards - "
           "full screen at 25 fps, compressed",
-          {},
+          {"compressed": True},
           (Route("quiet-motion", "Quiet scene, continuous motion",
                  "a zoom or pan that never stops - full screen with no "
                  "dither, so far more frames arrive on time; gradients may "
                  "show steps",
-                 {"dither": "0"}),)),
+                 {"compressed": True, "dither": "0"}),)),
     Route("cutscene", "Long cutscene",
           "a long scene mixing still and busy shots, too big to store "
           "uncompressed - full screen, no dither and mono sound for the "
           "most frames on time; busy whole-screen movement still drops "
           "to 20 to 22 frames a second",
-          {"dither": "0", "direct_sound": "mono"}),
+          {"compressed": True, "dither": "0", "direct_sound": "mono"}),
 )
 
 # Raw target shapes the gate refuses in both sound forms at their rate, so

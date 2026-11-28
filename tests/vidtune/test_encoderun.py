@@ -163,6 +163,69 @@ def test_encode_job_failure_keeps_previous(tmp_path, qtbot):
     assert not out.with_suffix(".vid.tmp").exists()
 
 
+ROUTE_WARNING = ("warning: compressed plays this clip at 14.29 frames a second on average, "
+                 "below the 16.67 the uncompressed route gives it at 320x256.")
+
+
+def _argv_recorder(tmp_path):
+    """A stand-in 'videnc' that records its options and prints the route warning."""
+    script = tmp_path / "rec_videnc.py"
+    script.write_text(textwrap.dedent(f"""
+        import json, sys
+        argv = sys.argv[1:]
+        open(argv[1], "wb").write(b"VID")
+        json.dump({{"mode": "sparse"}}, open(argv[argv.index("--report") + 1], "w"))
+        open(argv[1] + ".argv.json", "w").write(json.dumps(argv[4:]))
+        print("  " + {ROUTE_WARNING!r})
+        print("wrote x - OK")
+    """))
+    return [sys.executable, str(script)]
+
+
+def test_encode_job_adds_no_route_fallback(tmp_path, qtbot):
+    from vidtune.encoderun import vidtune_encode_args
+    assert vidtune_encode_args(["--shape", "16:9"]) == ["--shape", "16:9", "--no-route-fallback"]
+    assert vidtune_encode_args(["--no-route-fallback"]) == ["--no-route-fallback"]
+    out = tmp_path / "001.vid"
+    job = EncodeJob(_argv_recorder(tmp_path), ffmpeg="x")
+    lines = []
+    job.line.connect(lines.append)
+    with qtbot.waitSignal(job.finished, timeout=15000):
+        job.start(tmp_path / "in.mp4", out, ["--compressed"])
+    got = json.loads(out.with_suffix(".vid.tmp.argv.json").read_text())
+    assert got[:2] == ["--compressed", "--no-route-fallback"]
+    assert encoder_warnings(lines) == [ROUTE_WARNING]
+
+
+def test_vidtune_encode_carries_the_kit_route_and_shows_the_warning(fixture_kit, qtbot,
+                                                                    monkeypatch):
+    from vidtune.kitmodel import parse_config
+    from vidtune.mainwindow import MainWindow
+    from vidtune.settingsmodel import split_opts
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDROUTE=uncompressed\r\n")
+    win = MainWindow(fixture_kit)
+    qtbot.addWidget(win)
+    win.encoder_argv = _argv_recorder(fixture_kit)
+    monkeypatch.setattr(win, "_load_preview", lambda *a: None)
+    win.select_clip("002")
+    win.settings_panel._rows["compressed"]["widget"].setChecked(True)
+    win.on_encode_full()
+    qtbot.waitUntil(lambda: win._job is None, timeout=15000)
+    got = json.loads((win.scratch_dir / "full_002.vid.tmp.argv.json").read_text())
+    assert got.count("--no-route-fallback") == 1
+    assert got[got.index("--default-route") + 1] == "uncompressed"
+    assert "--compressed" in got
+    box = win.metrics_bar._failure_box
+    assert not box.isHidden() and box.toPlainText() == ROUTE_WARNING
+    assert "--no-route-fallback" not in win.full_ok["002"]
+    win.stamp = "sp3"
+    win.on_accept()
+    saved = split_opts(parse_config(fixture_kit / "CONFIG.BAT").per_clip["002"])
+    assert "--compressed" in saved
+    assert "--no-route-fallback" not in saved and "--default-route" not in saved
+
+
 def test_encode_job_partial_line_buffering(qtbot):
     """Partial lines split across chunks must be buffered and emitted complete."""
     import pytest
