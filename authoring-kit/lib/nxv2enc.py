@@ -1339,26 +1339,62 @@ def raw_cut_sound(flags, width, height, surface, fps, want, form, **kw):
     raise RawCutRefusal(_raw_cut_text("refuse", debt, *args, form, forms, **kw))
 
 
+def _raw_fastest(width, height, surface_width, fps, form):
+    """Fastest rate not above fps at which raw_supply_check holds (<= 1.00) in
+    form: fps itself when it holds, else RATE_STEREO / s to 2 places for the
+    smallest whole sample count s a frame above fps's own (raw paces a frame by
+    its sound, audio_layout's rounded sample count); None when none does."""
+    def holds(r):
+        return raw_supply_check(width, height, surface_width, r, form)["utilization"] <= 1.0
+    ch = 2 if form == "stereo" else 1
+    try:
+        s0 = audio_layout(fps, ch, raw=True)[1]
+        if holds(fps):
+            return float(fps)
+    except SystemExit:
+        return None
+    for s in range(s0 + 1, AUD_FRAME_MAX // ch + 1):
+        r = round(RATE_STEREO / s, 2)
+        if audio_layout(r, ch, raw=True)[1] != s:
+            continue
+        if holds(r):
+            return r
+    return None
+
+
 def uncompressed_best_fit(width, height, fps, sound="auto"):
-    """(rate, form) of the uncompressed route for this shape: the fastest of
-    RAW_RATES not above fps at which raw_pick_sound(sound) holds rate; None
-    when none does or the shape has no raw surface. Prints nothing."""
-    import contextlib
-    import io
+    """(rate, form) of the uncompressed route for this shape: the fastest rate
+    not above fps at which it holds in sound (_raw_fastest). auto: at fps
+    itself raw_pick_sound's choice (stereo, else mono); below fps the fastest
+    stereo rate, else the fastest mono. None when nothing holds or the shape
+    has no raw surface."""
+    if sound not in ("auto", "stereo", "mono"):
+        raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     try:
         sw, _ = raw_surface(width, height, "auto")
     except SystemExit:
         return None
-    for r in RAW_RATES:
-        if r > float(fps) + 1e-9:
-            continue
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                form, _chk = raw_pick_sound(width, height, sw, r, sound)
-        except SystemExit:
-            continue
-        return r, form
+    if sound == "auto":
+        for form in ("stereo", "mono"):
+            try:
+                if raw_supply_check(width, height, sw, fps, form)["utilization"] <= 1.0:
+                    return float(fps), form
+            except SystemExit:
+                break
+    for form in (("stereo", "mono") if sound == "auto" else (sound,)):
+        r = _raw_fastest(width, height, sw, fps, form)
+        if r is not None:
+            return r, form
     return None
+
+
+def cadence_note(fps):
+    """The advice line for an uncompressed clip at a rate other than RAW_RATES; None at those."""
+    if min(abs(float(fps) - r) for r in RAW_RATES) < 0.005:
+        return None
+    rates = ", ".join(f"{r:g}" for r in RAW_RATES[:-1]) + f" and {RAW_RATES[-1]:g}"
+    return (f"note: this clip plays at {float(fps):.2f} frames a second; {rates} frames a second "
+            f"show every frame for the same time, so steady motion is smoothest at those rates.")
 
 
 # ---------------------------------------------------------------------
@@ -5879,8 +5915,8 @@ def sparse_shape(shape):
     return width, height
 
 
-# RAW_RATES write 50/3 as 16.67 (0.0033 off) and raw plays a rounded sample
-# count a frame (16.67 -> 937 samples, 16.6756 fps): differences under 0.01 fps are rounding.
+# The best fit is written to 2 places (under 0.005 off the rate its whole sample
+# count plays, e.g. 810 -> 19.2901 as 19.29; 16.67 -> 937, 16.6756): under 0.01 fps is rounding.
 ROUTE_RATE_TOL = 0.01
 
 
@@ -5951,11 +5987,15 @@ def _encode_raw_route(src_path, out_path, width, height, fps_val, *, start, dura
     # printed after the cut decision so it names the form encoded
     print(f"  raw direct: {surface_width} surface, {form} sound, utilization "
           f"{_util_txt(chk['utilization'])} on a frame without a palette")
-    return _encode_raw(ex, width, height, fps_val, out_path, surface=direct_surface,
-                       channels=channels, gate=True, report_path=report_path,
-                       dither_amp=dither_amp, dither_mode=dither_mode,
-                       direct_transport_factor=direct_transport_factor,
-                       stall_budget=stall_budget, sound=sound, route_info=route_info)
+    report = _encode_raw(ex, width, height, fps_val, out_path, surface=direct_surface,
+                         channels=channels, gate=True, report_path=report_path,
+                         dither_amp=dither_amp, dither_mode=dither_mode,
+                         direct_transport_factor=direct_transport_factor,
+                         stall_budget=stall_budget, sound=sound, route_info=route_info)
+    advice = cadence_note(fps_val)
+    if advice:
+        print(f"  {advice}")
+    return report
 
 
 def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration, ffmpeg,
