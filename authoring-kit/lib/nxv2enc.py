@@ -168,6 +168,10 @@ def _clock(seconds):
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
+class ClipTooLong(SystemExit):
+    """total_size_check's refusal: over a whole-file player bound."""
+
+
 def total_size_check(total_bytes, frames, mode, width, height, fps,
                      channels):
     """Admission check on the WHOLE FILE, run before a byte is written.
@@ -184,7 +188,7 @@ def total_size_check(total_bytes, frames, mode, width, height, fps,
     chan = "mono" if channels == 1 else "stereo"
     if frames > PLAYER_MAX_FRAMES:
         max_seconds = PLAYER_MAX_FRAMES / float(fps)
-        raise SystemExit(
+        raise ClipTooLong(
             f"error: this {mode} encode is {frames:,} frames - over the "
             f"NXV player's {PLAYER_MAX_FRAMES:,} frame ceiling (its "
             f"frame counters are 16-bit), so the player would refuse it "
@@ -198,7 +202,7 @@ def total_size_check(total_bytes, frames, mode, width, height, fps,
         return
     rate_bps = total_bytes / seconds if seconds else 0.0
     max_seconds = (PLAYER_MAX_BYTES / rate_bps) if rate_bps else 0.0
-    raise SystemExit(
+    raise ClipTooLong(
         f"error: this {mode} encode is {total_bytes:,} B - over the NXV "
         f"player's {PLAYER_MAX_BYTES:,} B "
         f"({PLAYER_MAX_BYTES / (1024 * 1024):.1f} MiB) file ceiling, so "
@@ -5876,8 +5880,34 @@ def sparse_shape(shape):
 
 
 def _route_fps_txt(avg, best):
-    """avg to 1 place, 2 when 1 would not read below best."""
-    return f"{avg:.1f}" if float(f"{avg:.1f}") < best else f"{avg:.2f}"
+    """(avg, best) as text with the same places: at least 1 and best's own,
+    more until avg reads below best."""
+    d = max(1, len(f"{best:g}".partition(".")[2]))
+    while float(f"{avg:.{d}f}") >= float(f"{best:.{d}f}") and d < 6:
+        d += 1
+    return f"{avg:.{d}f}", f"{best:.{d}f}"
+
+
+def _try_raw_route(src_path, out_path, width, height, rate, **kw):
+    """(report, held lines) when the raw route writes the clip, (None, reason)
+    when it refuses: any SystemExit, all raised before the write (rate, cuts,
+    size, extraction), so the file is untouched. Its lines are held for the
+    caller to print after its own note."""
+    import contextlib
+    import io
+    buf = io.StringIO()
+    at = f"{width}x{height} and {rate:g} frames a second"
+    try:
+        with contextlib.redirect_stdout(buf):
+            report = _encode_raw_route(src_path, out_path, width, height, rate, **kw)
+    except ClipTooLong:
+        return None, f"this clip is too long for the uncompressed route at {at}"
+    except RawCutRefusal:
+        return None, f"the uncompressed route cannot play this clip's scene cuts at {at}"
+    except SystemExit as e:
+        why = str(e).removeprefix("error: ").split(". ")[0].rstrip(".")
+        return None, f"the uncompressed route refuses this clip at {at} ({why})"
+    return report, buf.getvalue()
 
 
 def _encode_raw_route(src_path, out_path, width, height, fps_val, *, start, duration, ffmpeg,
@@ -5924,8 +5954,8 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     """encode() without direct: extract, walk, pick the sound, write sparse.
     route None: sparse, no comparison. "compressed": sparse compared with
     uncompressed_best_fit; below it, fallback encodes that raw instead (kept
-    sparse when raw refuses the cuts), else a warning. "uncompressed": the
-    best fit raw; sparse when there is none or raw refuses the cuts."""
+    sparse when raw refuses it, _try_raw_route), else a warning.
+    "uncompressed": the best fit raw; sparse when there is none or raw refuses."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     if route not in (None, "compressed", "uncompressed"):
@@ -5939,9 +5969,6 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     raw_kw = dict(start=start, duration=duration, ffmpeg=ffmpeg, dither_amp=amp,
                   dither_mode=dmode, retime=retime, prefilter=prefilter, direct_sound=sound,
                   report_path=report_path)
-    cut_note = (f"  note: the uncompressed route cannot play this clip's scene cuts at "
-                f"{shape_txt} and {best[0]:g} frames a second; keeping it compressed."
-                if best else None)
     if route == "uncompressed":
         if best is None:
             print(f"  note: the uncompressed route plays {shape_txt} at none of "
@@ -5949,14 +5976,15 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                   f"{fps_val:g}; encoding compressed.")
             info["route_fallback"] = True
         else:
-            print(f"  uncompressed: {best[0]:g} frames a second, the fastest rate up to "
-                  f"{fps_val:g} at which {shape_txt} holds")
-            try:
-                return _encode_raw_route(src_path, out_path, width, height, best[0], **raw_kw,
-                                         route_info=dict(route="raw", uncompressed_fps=best[0]))
-            except RawCutRefusal:
-                print(cut_note.replace("keeping it", "encoding it"))
-                info.update(route_fallback=True, uncompressed_fps=best[0])
+            report, held = _try_raw_route(src_path, out_path, width, height, best[0], **raw_kw,
+                                          route_info=dict(route="raw", uncompressed_fps=best[0]))
+            if report:
+                print(f"  uncompressed: {best[0]:g} frames a second, the fastest rate up to "
+                      f"{fps_val:g} at which {shape_txt} holds")
+                sys.stdout.write(held)
+                return report
+            print(f"  note: {held}; encoding it compressed.")
+            info.update(route_fallback=True, uncompressed_fps=best[0])
     if direct_transport_factor is not None:
         print("  note: --direct-transport-factor has no effect without --direct")
 
@@ -5979,19 +6007,23 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     if route == "compressed" and best:
         info["uncompressed_fps"] = best[0]
         if tl.avg_fps < best[0] - _SPARSE_EPS:
-            body = (f"compressed plays this clip at {_route_fps_txt(tl.avg_fps, best[0])} frames a "
-                    f"second on average, below the {best[0]:g} the uncompressed route gives it "
-                    f"at {shape_txt}")
+            avg_txt, best_txt = _route_fps_txt(tl.avg_fps, best[0])
+            body = (f"compressed plays this clip at {avg_txt} frames a second on average, below "
+                    f"the {best_txt} the uncompressed route gives it at {shape_txt}")
             if not fallback:
                 print(f"  warning: {body}.")
             else:
-                print(f"  note: {body}; encoding uncompressed. --compressed keeps it compressed.")
-                try:
-                    return _encode_raw_route(src_path, out_path, width, height, best[0], **raw_kw,
-                                             route_info=dict(route="raw", route_fallback=True,
-                                                             uncompressed_fps=best[0]))
-                except RawCutRefusal:
-                    print(cut_note)
+                # decided before announced: the raw attempt's lines are held
+                report, held = _try_raw_route(src_path, out_path, width, height, best[0],
+                                              **raw_kw, route_info=dict(
+                                                  route="raw", route_fallback=True,
+                                                  uncompressed_fps=best[0]))
+                if report:
+                    print(f"  note: {body}; encoding uncompressed. --compressed keeps it "
+                          f"compressed.")
+                    sys.stdout.write(held)
+                    return report
+                print(f"  note: {body}, but {held}; keeping it compressed.")
     print(f"  sparse: {width}x{height}, {form} sound, colours held steady against the "
           f"{'screen being painted' if hold == 'hidden' else 'previous picture'}")
     return _encode_sparse(ex, width, height, fps_val, out_path, sound=form, hold=hold,

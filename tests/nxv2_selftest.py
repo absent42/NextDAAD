@@ -10554,7 +10554,8 @@ def _route_warns(extra):
         rc, text, out, r, calls = run("a", extra)
         w = _route_lines(text, "warning: compressed")
         m = re.fullmatch(r"warning: " + _ROUTE_BODY + r"\.", w[0]) if len(w) == 1 else None
-        expect(m and float(m.group(1)) == round(r["sparse_avg_fps"], 1) < 16.67, f"the warning:\n{text}")
+        expect(m and m.group(1) == enc._route_fps_txt(r["sparse_avg_fps"], 16.67)[0]
+               and float(m.group(1)) < 16.67, f"the warning:\n{text}")
         expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
                and r["route_fallback"] is False and r["uncompressed_fps"] == 16.67
                and out.read_bytes()[12] == 0x73 and all(c[2] == 25.0 for c in calls["extract"]),
@@ -10603,30 +10604,81 @@ def t18_route_default_uncompressed():
         videnc.DEFAULT_ROUTE = saved
 
 
+def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=(), default=False):
+    """A no-route clip whose raw encode is refused (enc.<attr> = value for the
+    run) stays compressed with one note naming reason; nothing announces
+    the uncompressed encode."""
+    import re
+    real = getattr(enc, attr)
+    with _route_run(**clip) as run:
+        setattr(enc, attr, value(real) if callable(value) else value)
+        try:
+            rc, text, out, r, _calls = run(name, extra)
+        finally:
+            setattr(enc, attr, real)
+        head, valid = out.read_bytes()[:16], dec.validate(out)
+    notes = _route_lines(text, "note:")
+    if default:
+        want = [f"note: {reason}; encoding it compressed."]
+        ok = notes == want
+    else:
+        ok = len(notes) == 1 and re.fullmatch(
+            r"note: " + _ROUTE_BODY + ", but " + re.escape(reason) + r"; keeping it compressed\.",
+            notes[0]) is not None
+        want = reason
+    expect(ok, f"{name}: notes {notes}, want {want}:\n{text}")
+    expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+           and r["route_fallback"] is default and r["uncompressed_fps"] == 16.67
+           and head[12] == 0x73 and valid == [],
+           f"{name}: report {r['mode']} {r.get('route')} {r.get('route_fallback')}")
+    expect(not any(l.strip().startswith(("error:", "raw direct:", "uncompressed:"))
+                   or "encoding uncompressed" in l for l in text.splitlines()),
+           f"{name}: the uncompressed encode announced:\n{text}")
+
+
 @case(18, "route - fallback refused by raw keeps sparse")
 def t18_route_fallback_refused():
-    real = enc.raw_debt_check
+    _route_refused("cuts", "raw_debt_check",
+                   lambda real: (lambda *a, **kw: dict(real(*a, **kw), ok=False, frame=0)),
+                   "the uncompressed route cannot play this clip's scene cuts at 320x256 and "
+                   "16.67 frames a second")
 
-    def never_ok(*a, **kw):
-        return dict(real(*a, **kw), ok=False, frame=0)
 
-    with _route_run(**_ROUTE_HEAVY) as run:
-        enc.raw_debt_check = never_ok
+@case(18, "route - fallback refused by size keeps sparse")
+def t18_route_fallback_size():
+    # raw heavy clip 1,179,648 B, sparse 682,496 B; raw still clip 840,704 B, sparse 269,824 B
+    too_long = "this clip is too long for the uncompressed route at 320x256 and 16.67 frames a second"
+    _route_refused("size", "PLAYER_MAX_BYTES", 1_000_000, too_long)
+    import videnc
+    saved = videnc.DEFAULT_ROUTE
+    try:
+        for name, extra, default in (("u1", ["--default-route", "uncompressed"], "compressed"),
+                                     ("u2", [], "uncompressed")):
+            videnc.DEFAULT_ROUTE = default
+            _route_refused(name, "PLAYER_MAX_BYTES", 500_000, too_long, clip=_ROUTE_STILL,
+                           extra=extra, default=True)
+    finally:
+        videnc.DEFAULT_ROUTE = saved
+    # an explicit --direct still refuses on size
+    with _route_run(**_ROUTE_STILL) as run:
+        real = enc.PLAYER_MAX_BYTES
+        enc.PLAYER_MAX_BYTES = 500_000
         try:
-            rc, text, out, r, _calls = run("a")
+            msg = _exit_text(run, "d", ["--direct", "--fps", "16.67"])
         finally:
-            enc.raw_debt_check = real
-        first = _route_lines(text, "note: compressed")
-        second = _route_lines(text, "note: the uncompressed route")
-        expect(len(first) == 1 and first[0].endswith("encoding uncompressed. --compressed keeps it compressed."),
-               f"first note:\n{text}")
-        expect(second == ["note: the uncompressed route cannot play this clip's scene cuts at 320x256 "
-                          "and 16.67 frames a second; keeping it compressed."], f"second note:\n{text}")
-        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
-               and r["route_fallback"] is False and r["uncompressed_fps"] == 16.67
-               and out.read_bytes()[12] == 0x73 and dec.validate(out) == [],
-               f"report {r['mode']} {r.get('route')} {r.get('route_fallback')}")
-        expect(not any(l.strip().startswith("error:") for l in text.splitlines()), f"no error line:\n{text}")
+            enc.PLAYER_MAX_BYTES = real
+    expect(msg.startswith("error: this raw encode is") and "file ceiling" in msg, f"--direct: {msg!r}")
+
+
+@case(18, "route - rate text")
+def t18_route_rate_text():
+    for avg, best, want in ((16.6675, 16.67, ("16.668", "16.670")), (14.29, 16.67, ("14.29", "16.67")),
+                            (12.4999, 12.5, ("12.4999", "12.5000")), (24.99, 25, ("24.99", "25.00")),
+                            (14.3, 25, ("14.3", "25.0")), (16.66, 16.67, ("16.66", "16.67"))):
+        got = enc._route_fps_txt(avg, best)
+        expect(got == want and float(got[0]) < float(got[1])
+               and len(got[0].split(".")[1]) == len(got[1].split(".")[1]),
+               f"{avg} against {best}: {got}, want {want}")
 
 
 def main():
