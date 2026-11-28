@@ -2496,6 +2496,250 @@ def case_report_switch_row():
         raise Fail(f"report after a raw open: rows {sorted(rows)}")
 
 
+# --------------------------------------------------------------------------- picture cache flush
+
+CACHE_RUN = 16                      # banks a cache entry holds in these pools
+
+
+def cache_machine(free, cache, taken=()):
+    """machine() with OVL0_PAGE loaded; bankTable: free BT_FREE, the cache banks and taken
+    BT_USED, every other bank BT_RESERVED; the picture cache holds the cache banks in entries
+    of CACHE_RUN (pictures 1, 2, ...), picture 1 staged."""
+    mc = machine()
+    o = S("OVL0_PAGE")
+    mc.phys[o * SLOT:(o + 1) * SLOT] = read_page(o)
+    set_pool(mc, set(free))
+    t = S("bankTable")
+    for b in tuple(cache) + tuple(taken):
+        mc.mem[t + b] = S("BT_USED")
+    cache = list(cache)
+    mc.mem[S("gfxBankList"):S("gfxBankList") + len(cache)] = bytes(cache)
+    mc.poke("gfxBankNext", len(cache))
+    ent = [(k // CACHE_RUN, k, min(CACHE_RUN, len(cache) - k)) for k in range(0, len(cache), CACHE_RUN)]
+    for i, first, n in ent:
+        e = S("gfxCache") + i * S("GFX_ENTRY_SIZE")
+        mc.mem[e:e + 6] = bytes([i + 1, first, n, 1, 0, i + 1])
+    mc.poke("gfxTick", len(ent))
+    if ent:
+        mc.poke("stagedPic", 1)
+        mc.poke("stagedEntry", 0)
+        mc.poke("stagedMode", 1)
+    return mc
+
+
+def cache_state(mc):
+    """The picture cache's resident state as bytes: tick, staged cells, cursor, list, slots."""
+    out = bytes(mc.peek(n) for n in ("gfxTick", "stagedPic", "stagedMode", "stagedHeight",
+                                     "stagedEntry", "gfxBankNext"))
+    lst, c = S("gfxBankList"), S("gfxCache")
+    return out + bytes(mc.mem[lst:lst + S("GFX_BANKLIST_MAX")]) \
+        + bytes(mc.mem[c:c + S("GFX_CACHE_MAX") * S("GFX_ENTRY_SIZE")])
+
+
+def cache_empty(mc):
+    e = S("GFX_EMPTY")
+    slots = bytes(mc.mem[S("gfxCache"):S("gfxCache") + S("GFX_CACHE_MAX") * 6])
+    return mc.peek("gfxBankNext") == 0 and mc.peek("stagedPic") == e \
+        and mc.peek("stagedEntry") == e and all(slots[k] == e for k in range(0, len(slots), 6))
+
+
+def full_open(mc, hdr, size=0x7D000, reopen=True, bad_read=False, frag=False):
+    """vid_open_mem from VID_PAGE2, the whole open from its first bank: the file serves hdr
+    (the first read after an open copies it into the page it is given, later reads $2000
+    bytes; bad_read: the first read fails), the card's window, run and block routines succeed,
+    Layer 2 was hidden at entry (no snapshot banks), one filemap entry (frag: one past the hot
+    copy).
+    vid_stream_close and the reopen (vid_stream_open_body, CF = not reopen) are counted, and
+    gfx_cache_free_banks' entries. -> (B, {"close", "reopen", "flush"})."""
+    mapnr(mc, 7, S("VID_PAGE2"))
+    mapnr(mc, 6, 12)
+    mapnr(mc, 2, 10)
+    mc.poke("vidSizeLo", vc.le(size & 0xFFFF))
+    mc.poke("vidSizeHi", vc.le(size >> 16))
+    mc.poke("vidSvMmu2", MMU2_ENTRY)
+    mc.poke("vidSvNr69", 0)
+    mc.poke("vidSvNr70", 0)
+    ents = S("VID_STRM_HOT_ENT") + 1 if frag else 1
+    mc.poke16("vidStrmEntryEnd", S("vidFilemapBuf") + 6 * ents)
+    p3_poke(mc, "vidSpaScr3", 0)
+    mc.sync()
+    n = {"close": 0, "reopen": 0, "flush": 0, "reads": 0, "pos": 0}
+
+    def rd(c):
+        n["reads"] += 1
+        if bad_read:
+            c.a, c.fc = 5, 1
+            return
+        data = hdr if n["pos"] == 0 else b""
+        n["pos"] += 1
+        mc.load_phys(c.a * SLOT, bytes(data) + bytes(0x2000 - len(data)))
+        c.b, c.c, c.fc = 0x20, 0, 0
+
+    def ok(c):
+        c.fc = 0
+
+    def close(c):
+        n["close"] += 1
+
+    def reopen_(c):
+        n["reopen"] += 1
+        n["pos"] = 0
+        c.fc = 0 if reopen else 1
+        if not reopen:
+            c.a = 5
+
+    def save(c):
+        mc.poke("savedMMU6", mc.mmu[6])
+
+    def flush(c):
+        n["flush"] += 1
+        c.step()
+    traps = {S("vid_stream_read"): vc.ret_trap(rd), S("vid_stream_close"): vc.ret_trap(close),
+             S("vid_stream_open_body"): vc.ret_trap(reopen_), S("data_save"): vc.ret_trap(save),
+             S("gfx_cache_free_banks"): flush}
+    for name in ("vid_win_close", "vid_next_run", "vid_win_open", "vid_read_block"):
+        traps[S(name)] = vc.ret_trap(ok)
+    cpu = mc.run("vid_open_mem", traps=traps, budget=6_000_000)
+    return cpu.b, n
+
+
+def held(mc):
+    """The banks the open holds: the ring list, the audio bank, the third screen's five."""
+    out = set(mc.mem[S("vidRingBanksC"):S("vidRingBanksC") + mc.peek("vidRingCntC")])
+    if mc.peek("vidAudBankC"):
+        out.add(mc.peek("vidAudBankC"))
+    s3 = p3_peek(mc, "vidSpaScr3")
+    if s3:
+        out |= set(range(s3, s3 + 5))
+    return out
+
+
+def want_table(before, freed, used):
+    t = bytearray(before)
+    for b in freed:
+        t[b] = S("BT_FREE")
+    for b in used:
+        t[b] = S("BT_USED")
+    return bytes(t)
+
+
+def check_flushed_open(mc, b, n, before, cache, what, flags):
+    if b != 0 or n["flush"] != 1 or n["reopen"] != 1 or not cache_empty(mc):
+        raise Fail(f"{what}: B {b}, calls {n}, cache empty {cache_empty(mc)}")
+    h = held(mc)
+    if not h <= set(cache) or (flags == 0x73) != bool(p3_peek(mc, "vidSpaScr3")):
+        raise Fail(f"{what}: the open holds {sorted(h)}, outside the freed cache banks or "
+                   f"vidSpaScr3 {p3_peek(mc, 'vidSpaScr3')}")
+    if bank_table(mc) != want_table(before, set(cache) - h, h):
+        raise Fail(f"{what}: bank table after the open is not the cache freed less the open's "
+                   f"{sorted(h)}")
+
+
+def case_flush_succeeds():
+    """Pool exhausted by picture-cache banks (48-111 all the cache's, nothing free): a raw
+    ($13) and a sparse ($73) 320x256 open each refuse for want of a bank, the cache is emptied
+    once, the file reopened once, and the open then succeeds (B = 0): the cache is empty
+    (cursor 0, every slot and the stage empty), the banks it held are free except those the
+    open now holds (ring bank 0, the audio bank, for sparse the third screen). A streamed
+    delta clip whose ring cannot hold a frame (two free banks, verdict 3) is opened the same
+    way."""
+    cache = list(range(48, 112))
+    for flags in (0x13, 0x73):
+        mc = cache_machine((), cache)
+        before = bank_table(mc)
+        b, n = full_open(mc, header(flags))
+        check_flushed_open(mc, b, n, before, cache, f"flags ${flags:02X}", flags)
+    cache = list(range(50, 112))
+    mc = cache_machine((48, 49), cache)
+    before = bank_table(mc)
+    b, n = full_open(mc, header(0x01), size=0x7C000)
+    if b != 0 or n["flush"] != 1 or n["reopen"] != 1 or not cache_empty(mc) \
+            or not mc.peek("vidRingCntC"):
+        raise Fail(f"delta streamed: B {b}, calls {n}, cache empty {cache_empty(mc)}, ring "
+                   f"{mc.peek('vidRingCntC')}")
+
+
+def case_flush_third_screen():
+    """Free banks but no five in a row (every fourth bank of 48-111 the cache's): the sparse
+    open's ring and audio banks are found, its third screen is not, it is refused, the cache
+    emptied, and the second open succeeds with the third screen in banks the cache held."""
+    cache = list(range(48, 112, 4))
+    free = [x for x in range(48, 112) if x not in cache]
+    mc = cache_machine(free, cache)
+    before = bank_table(mc)
+    b, n = full_open(mc, header(0x73))
+    s3 = p3_peek(mc, "vidSpaScr3")
+    if b != 0 or n["flush"] != 1 or n["reopen"] != 1 or not cache_empty(mc) or not s3 \
+            or not set(range(s3, s3 + 5)) & set(cache):
+        raise Fail(f"third screen: B {b}, calls {n}, cache empty {cache_empty(mc)}, vidSpaScr3 "
+                   f"{s3}")
+    h = held(mc)
+    if bank_table(mc) != want_table(before, cache, h):
+        raise Fail(f"third screen: bank table is not the cache freed less the open's {sorted(h)}")
+
+
+def case_flush_healthy():
+    """An open that succeeds at once (raw and sparse, free banks 48-95, the cache holding
+    96-111) leaves the cache exactly as it was, frees none of its banks, and neither reopens
+    the file nor calls gfx_cache_free_banks."""
+    cache = list(range(96, 112))
+    for flags in (0x13, 0x73):
+        mc = cache_machine(range(48, 96), cache)
+        st = cache_state(mc)
+        b, n = full_open(mc, header(flags))
+        t = bank_table(mc)
+        if b != 0 or n["flush"] or n["reopen"] or cache_state(mc) != st \
+                or any(t[x] != S("BT_USED") for x in cache):
+            raise Fail(f"healthy ${flags:02X}: B {b}, calls {n}, cache changed "
+                       f"{cache_state(mc) != st}")
+
+
+def case_flush_refused():
+    """Pool exhausted by banks that are not the cache's (48-111 used, the cache holding one of
+    them): the raw and sparse opens refuse with B = 2 after one flush and one reopen; no bank
+    of either attempt stays claimed (the table is the first one with the cache's bank freed),
+    the cache is empty. With an empty cache: B = 2, no flush, no reopen, the table unchanged.
+    A file that does not reopen after the flush: B = 2, the cache empty."""
+    for flags in (0x13, 0x73):
+        mc = cache_machine((), [60], taken=[x for x in range(48, 112) if x != 60])
+        before = bank_table(mc)
+        b, n = full_open(mc, header(flags))
+        if b != 2 or n["flush"] != 1 or n["reopen"] != 1 or not cache_empty(mc) \
+                or bank_table(mc) != want_table(before, [60], ()) or held(mc):
+            raise Fail(f"refused ${flags:02X}: B {b}, calls {n}, cache empty "
+                       f"{cache_empty(mc)}, held {sorted(held(mc))}")
+        mc = cache_machine((), (), taken=range(48, 112))
+        before = bank_table(mc)
+        b, n = full_open(mc, header(flags))
+        if b != 2 or n["flush"] or n["reopen"] or bank_table(mc) != before:
+            raise Fail(f"refused ${flags:02X}, empty cache: B {b}, calls {n}")
+    mc = cache_machine((), list(range(48, 112)))
+    b, n = full_open(mc, header(0x73), reopen=False)
+    if b != 2 or n["flush"] != 1 or n["reopen"] != 1 or not cache_empty(mc) or held(mc):
+        raise Fail(f"no reopen: B {b}, calls {n}, held {sorted(held(mc))}")
+
+
+def case_flush_other():
+    """Refusals that are not for memory, with the pool exhausted by the cache so a flush would
+    be visible: a bad magic and the old sparse flags $33 (B = 1), a failed card read (B = 1)
+    and a filemap past the hot copy (B = 4): the cache and the bank table are unchanged, no
+    reopen, no flush."""
+    cache = list(range(52, 112))
+    bad = bytearray(header())
+    bad[S("NXV2_OFF_MAGIC")] ^= 0xFF
+    for what, hdr, kw, want in (("bad magic", bytes(bad), {}, 1),
+                                ("flags $33", header(0x33), {}, 1),
+                                ("card read", header(), {"bad_read": True}, 1),
+                                ("filemap", header(), {"frag": True}, 4)):
+        mc = cache_machine(range(48, 52), cache)
+        st, before = cache_state(mc), bank_table(mc)
+        b, n = full_open(mc, hdr, **kw)
+        if b != want or n["flush"] or n["reopen"] or cache_state(mc) != st \
+                or bank_table(mc) != before:
+            raise Fail(f"{what}: B {b}, expected {want}; calls {n}, cache changed "
+                       f"{cache_state(mc) != st}, table changed {bank_table(mc) != before}")
+
+
 # --------------------------------------------------------------------------- session room (task 6)
 
 def p3_addr(name):
@@ -2818,6 +3062,11 @@ CASES = [
     (38, "switch - other rasters", case_switch_other_rasters),
     (38, "switch - model agreement", case_switch_model),
     (39, "report - switch row", case_report_switch_row),
+    (40, "cache flush - open succeeds after the flush", case_flush_succeeds),
+    (40, "cache flush - third screen run", case_flush_third_screen),
+    (40, "cache flush - not for a healthy open", case_flush_healthy),
+    (40, "cache flush - still refused", case_flush_refused),
+    (40, "cache flush - not for other failures", case_flush_other),
 ]
 
 def main():

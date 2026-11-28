@@ -9153,6 +9153,29 @@ nxv2_open_body:
     ret                          ; 3c: plain return to the cold
                                  ; orchestrator (B = verdict)
 
+; nxv2_open_body, then once more when it refused for want of pool banks (B = 2 no bank, 3 no
+; ring fits) while the picture cache held some: .fail has freed the attempt and closed the
+; file, so the cache is emptied (spa_cache_flush) and the file reopened. B = the verdict.
+vid_open_mem:
+    call nxv2_open_body
+    ld a, b
+    sub 2
+    cp 2
+    ret nc                       ; ready, or not a bank shortage
+    ld a, (gfxBankNext)
+    or a
+    ret z                        ; the cache holds no bank
+    push bc
+    call data_save
+    ld a, SPA_PAGE
+    call data_map_page
+    call spa_cache_flush
+    call data_restore
+    call vid_open_probe
+    pop bc
+    ret c                        ; not reopened: the first verdict
+    jp nxv2_open_body
+
 ; HL = hot body. Push it, hop back to VID_PAGE.
 vid_hop1:
     push hl
@@ -10404,7 +10427,7 @@ vid_snap_geom:
 ; ---------------------------------------------------------------------
 vid_run_orch_body:
     call vid_run_entry_body
-    call nxv2_open_body          ; B verdict: 0 = ready, 1 = bad
+    call vid_open_mem            ; B verdict: 0 = ready, 1 = bad
                                  ; header/read (VID FMT), 2 = no bank,
                                  ; 3 = no ring fits, 4 = too
                                  ; fragmented; failure paths freed the
@@ -11310,18 +11333,7 @@ vid_open_video_body:
     inc hl
     add a, '0'
     ld (hl), a                   ; ".VID",0 is the template's tail
-    ld a, (curPart)
-    dec a
-    jr z, .openroot
-    add a, '1'                   ; digit = curPart + '0'
-    ld (vidNamePart+4), a        ; "PARTn\" template, digit patched;
-    ld ix, vidNamePart           ; vidName is its tail
-    call vid_stream_open_body    ; same page - plain call
-    jr nc, .done                 ; PARTn open succeeded
-.openroot:
-    ld ix, vidName
-    call vid_stream_open_body
-.done:
+    call vid_open_probe
     ld b, 0
     jr nc, .haveresult
     ld b, 1
@@ -11333,6 +11345,21 @@ vid_open_video_body:
 .haveresult:
     ld hl, vid_play.openret
     jp vid_hop1
+
+; Open PARTn\NNN.VID, else NNN.VID (vidName built). CF = neither opened. Also vid_open_mem's
+; reopen. Corrupts AF, BC, DE, HL, IX.
+vid_open_probe:
+    ld a, (curPart)
+    dec a
+    jr z, .root
+    add a, '1'                   ; digit = curPart + '0'
+    ld (vidNamePart+4), a        ; "PARTn\" template, digit patched;
+    ld ix, vidNamePart           ; vidName is its tail
+    call vid_stream_open_body    ; same page - plain call
+    ret nc                       ; PARTn open succeeded
+.root:
+    ld ix, vidName
+    jp vid_stream_open_body
 
 ; Open-failure prints, DEBUG only (Release fails silently): vid_fail_body on NXB_PAGE,
 ; mapped at MMU6 for the call. Pre-arm at both call sites: the game's tilemap is mapped.
@@ -13492,6 +13519,21 @@ spa_cu_m:                        ; the word HL, MSB first
     ld a, l
     nextreg NR_COPPER_DATA16, a
     ret
+
+; From vid_open_mem (MMU6 = SPA_PAGE, MMU7 = VID_PAGE2): overlay0's gfx_cache_free_banks with
+; slot 7 swapped round the call, as resident sfx_open_tramp does. Corrupts AF, B, HL.
+spa_cache_flush:
+ IFDEF DEBUG
+    ld hl, spaFlushes
+    inc (hl)
+ ENDIF
+    nextreg NR_MMU7, OVL0_PAGE
+    call gfx_cache_free_banks
+    nextreg NR_MMU7, VID_PAGE2
+    ret
+ IFDEF DEBUG
+spaFlushes:  db 0                ; picture cache flushes by vid_open_mem
+ ENDIF
 
  IFDEF DEBUG
   IFNDEF NXB_QUIET
