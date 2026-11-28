@@ -978,9 +978,10 @@ MOUSE_Y_MAX     equ 255    ; accumulated mouse position ceiling (256-
 ;                 .direct_setup), bit2 = RESERVED band-palette
 ;                 experiment, bit3 = RETIRED OCOPY capability (see
 ;                 NXV2_FLAG_OCOPY), bit4 = raw frame layout (needs
-;                 bit1: a raw clip's flags are exactly $13), bits 5-7
-;                 reserved 0. Bit 2, 3 or 5-7 set, or bit4 without
-;                 bit1, = VID FMT? at open
+;                 bit1: a raw clip's flags are exactly $13), bits 5-6
+;                 sparse (flags exactly $73), bit 7 reserved 0. Bit 2,
+;                 3 or 5-7 set otherwise, or bit4 without bit1, = VID
+;                 FMT? at open
 ;    13      1    keyframe policy byte (encoder bookkeeping, ignored)
 ;    14      3    frame count LE24
 ;    17      2    audio bytes/frame LE (REAL, pre-pad; the wire block
@@ -1059,7 +1060,8 @@ NXV2_FLAG_OCOPY  equ 8      ; bit3 - RETIRED offset-copy capability
                             ; decoder that no longer implements the op.
                             ; Do NOT re-use bit3 for anything else.
 NXV2_FLAG_RAW    equ 16     ; bit4 - raw frame layout; needs bit1
-NXV2_FLAG_SPARSE equ 32     ; bit5 - sparse sections; only in flags $33 (bits 0, 1, 4, 5)
+NXV2_FLAG_SPARSE equ 32     ; bit5 - sparse sections; only in flags $73 (bits 0, 1, 4, 5, 6)
+NXV2_FLAG_SP3    equ 64     ; bit6 - sparse with three screens and page ops; $33 is refused
 
 ; Opcode values (v2 frozen set, x4-scaled). Reserved: $24/$30 (the
 ; retired T5a OCOPY8/OCOPY16 - decode withdrawn; a file declaring them

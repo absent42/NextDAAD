@@ -3,17 +3,19 @@
 
 Runs the EMITTED bytes of build\\nextdaad.nex on the tests\\vidraw_contract.py machine: the raw
 schedule page A built for a 320x256 clip (vid_raw_sched_build), the sparse block copied into it
-by vid_spa_install from VID_PAGE3, then vid_spa_kq (relq lists) against port $EB serving a
-sparse frame from tests\\sparse_proto.py. Checks the installer's entries (direct, the return to
-VID_PAGE2, and in DEBUG the bench's nxb_spa_install), the surface against apply_frame, the
-card position, confinement of writes and MMU2 pages under fuzzed lists, the sentinel, the raw
-stereo sound handler fired at every instruction boundary, the alternate set, IX and IY. The
-open of a sparse clip (flags $33): nxv2_open_body's parse and its raw staging from .nosched
+by vid_spa_install from VID_PAGE3, then vid_spa_kq against port $EB serving a sparse picture
+in the part 3 format (nxv2sparse.plan_picture: page ops, no per-entry check in the player).
+Checks the installer's entries (direct, the return to VID_PAGE2, and in DEBUG the bench's
+nxb_spa_install), the surface against apply_picture, the card position, writes and MMU2 pages
+under random legal lists, the stop at a page op on the last page, the entry cost and read
+spacing, the sentinel, the raw stereo sound handler fired at every instruction boundary, the
+alternate set, IX and IY. The
+open of a sparse clip (flags $73): nxv2_open_body's parse and its raw staging from .nosched
 against a raw open of the same shape, the refusals, the pump's kinds and sector count, and a
 raw open after a sparse one. The frame routine (vid_spa_frame, vid_spa_go in page A): alone
 against a staged session (counts, the hold against a served play pointer, the stop key), and
 the emitted vid_run from the preload through whole clips with CTC 0's handler modelled (the
-two screens against nxv2dec, the switch and paint times against the sound played, under-runs,
+two screens against nxv2dec with two screens, the switch and paint times against the sound played, under-runs,
 loop mode with vid_loop_rewind modelled). The vidraw_contract Z80 model gains the IX/IY
 opcodes KQ uses.
 
@@ -36,7 +38,6 @@ from vidraw_contract import (SYMS, S, SLOT, SCHED_PAGE, BACK_BANK, STACK, RET, P
 
 FIRST = BACK_BANK * 2               # the surface's first page: pages FIRST..FIRST+9
 DECODERS = ("vid_spa_kq",)
-FORM = {"vid_spa_kq": "relq"}
 ALT = {"b": 0x11, "c": 0x22, "d": 0x33, "e": 0x44, "h": 0x55, "l": 0x66, "a": 0x77}
 ALT_F = (1, 0, 1)
 
@@ -318,127 +319,145 @@ def case_install():
         raise Fail("the installer entries leave page A different")
 
 
+def page_op_pair(skip_pages=()):
+    """nxv2_selftest's page-op pair: 20-byte changes at 100, 3000 and 7000 of every page not in
+    skip_pages, on a zero surface."""
+    prev = np.zeros((320, 256), np.uint8)
+    tgt = prev.copy()
+    flat = tgt.reshape(-1)
+    for q in range(10):
+        if q not in skip_pages:
+            for o in (100, 3000, 7000):
+                flat[q * 8192 + o:q * 8192 + o + 20] = q + 1
+    return prev, tgt
+
+
+def ref_pairs():
+    """(name, prev, tgt): both synthetic frames, the page-op pairs (all ten pages; pages 4 and
+    5 unchanged), a run ending at a page end with a change at the next page's start."""
+    out = [(k,) + tuple(sp.synthetic(k)) for k in ("tiny", "big")]
+    out += [("page ops",) + page_op_pair(), ("page ops, 4 and 5 unchanged",) + page_op_pair((4, 5))]
+    prev = np.zeros((320, 256), np.uint8)
+    tgt = prev.copy()
+    tgt.reshape(-1)[8192 - 50:8192 + 10] = 7
+    return out + [("read to the page end", prev, tgt)]
+
+
 def case_reference():
-    """Both synthetic frames through KQ (relq): the surface apply_frame gives, the card at the
-    frame's end (the block installed by vid_spa_install)."""
-    for kind in ("tiny", "big"):
-        prev, tgt = sp.synthetic(kind)
+    """Format lists (plan_picture) of ref_pairs through KQ: the surface apply_picture gives (the
+    target), the card at the picture's end (the block installed by vid_spa_install)."""
+    for kind, prev, tgt in ref_pairs():
+        plan = sps.plan_picture(prev, tgt)
+        fb = sps.picture_bytes(plan)
+        want = sps.apply_picture(prev, fb)
+        if not np.array_equal(want, tgt):
+            raise Fail(f"{kind}: the reference does not round trip")
+        if kind.startswith("page ops") and plan.page_ops != 9:
+            raise Fail(f"{kind}: {plan.page_ops} page ops")
         for name in DECODERS:
-            form = FORM[name]
-            fb = sp.frame_bytes(sp.plan_frame(prev, tgt, form=form))
-            want = sp.apply_frame(prev, fb, form=form)
-            if not np.array_equal(want, tgt):
-                raise Fail(f"{kind} {form}: the reference does not round trip")
             _, got = decode_frame(name, prev, fb, f"{name} {kind}")
             if not np.array_equal(got, want):
                 bad = np.argwhere(got != want)[0]
                 raise Fail(f"{name} {kind}: surface differs first at x={bad[0]} y={bad[1]}")
 
 
-class FuzzCard:
-    """Port $EB: reads made from VID_PAGE (the sector open, its CRC and token wait) give the
-    token; every other read takes the next stream byte, zeros past its end."""
+def legal_pair(rng):
+    """A random surface pair: every page edge changed one of four ways (a page's last bytes,
+    the next page's first, both, a run across the edge), the surface's first and last bytes,
+    scattered bytes and runs on a random subset of pages (the others left unchanged)."""
+    size = 320 * 256
+    prev = rng.integers(0, 256, size, dtype=np.uint8)
+    tgt = prev.copy()
 
-    def __init__(self, data):
-        self.stream, self.pos, self.cpu = bytes(data), 0, None
-        self.data_reads = 0
-
-    def read(self):
-        if self.cpu.at >= 0xE000:
-            return 0xFE
-        self.data_reads += 1
-        if self.pos < len(self.stream):
-            self.pos += 1
-            return self.stream[self.pos - 1]
-        return 0
-
-
-def skip_to(pos):
-    """skip256 control ops (code k + 3) that advance a position by pos rounded down to 256."""
-    ops, k = [], pos // 256
-    while k:
-        step = min(252, k)
-        ops.append((step + 3, 0))
-        k -= step
-    return ops
-
-
-def fuzz_list(rng, i, q):
-    """A rel (q: relq) list sector: 256 ops and no terminator, skips that carry out of L at
-    H = $5F, reads at L = $FF on the last page (n 255; relq: j 2, $FE and odd), skip256 runs
-    past the last page, every odd j (relq), skip256 controls chained with large k then
-    carrying skips, junk."""
-    shape = i % 7
-
-    def rd(skip):
-        if q:
-            return (skip, rng.choice((rng.randrange(2, 256, 2), rng.randrange(1, 256, 2),
-                                      2, 0xFE, 0xF8)))
-        return (skip, rng.choice((rng.randint(1, 8), rng.randint(1, 255), 255)))
-
-    ops = []
-    if shape == 1:                              # near a page end: skips carry at H = $5F
-        ops += skip_to(rng.randrange(8) * 8192 + 7936)
-    elif shape == 2:                            # L = $FF on the last page
-        ops += skip_to(9 * 8192 + 7936)
-        last = (2, 0xFE, rng.randrange(1, 256, 2)) if q else (255, 1, 2)
-        ops += [(255, rng.choice(last))] + [rd(rng.choice((0, 1, 255))) for _ in range(2)]
-    elif shape == 3:                            # skip256 runs past the last page
-        ops += [(255, 0)] * rng.randint(1, 6) + [(rng.randint(4, 255), 0)] * rng.randint(0, 3)
-    elif shape == 5 and q:                      # every odd j
-        ops += [(rng.randint(0, 40), j) for j in range(1, 256, 2)]
-    elif shape == 6:                            # chained skip256 with large k lift H from
-        ops.append(rd(rng.randint(1, 40)))      # $40 to near $FF, then skips that carry
-        left = rng.choice((0xFF, 0xFF, 0xFE, 0xF0)) - 0x40
-        while left:
-            k = min(left, rng.randint(17, 31))
-            ops.append((k + 3, 0))
-            left -= k
-        ops += [rd(rng.randint(200, 255)) for _ in range(rng.randint(1, 4))]
-    count = 256 if shape == 0 else rng.randint(min(256, len(ops) + 1), 256)
-    while len(ops) < count:
-        r = rng.random()
-        if shape in (0, 1, 2) and r < 0.8 or r < 0.55:
-            ops.append(rd(rng.choice((0, rng.randint(0, 255), 255, rng.randint(150, 255)))))
-        elif r < 0.9 or shape == 0:
-            ops.append(rng.choice(((1, 0), (rng.randint(4, 40), 0), (rng.randint(4, 255), 0))))
-        elif r < 0.93:
-            ops.append((2, 0))
-        elif r < 0.96:
-            ops.append((rng.choice((0, 3)), 0))
-        else:
-            ops.append((rng.randint(0, 255), rng.randint(0, 255)))
-    lst = b"".join(bytes(op) for op in ops[:256])
-    return lst + bytes(512 - len(lst))
+    def chg(a, n):
+        a, b = max(0, a), min(size, a + n)
+        tgt[a:b] ^= rng.integers(1, 256, b - a, dtype=np.uint8)
+    for q in range(1, 10):
+        e, k, how = q * 8192, int(rng.integers(1, 9)), int(rng.integers(0, 4))
+        if how in (0, 2):
+            chg(e - k, k)
+        if how in (1, 2):
+            chg(e, k)
+        if how == 3:
+            chg(e - k, 2 * k + int(rng.integers(0, 200)))
+    chg(0, int(rng.integers(1, 4)))
+    chg(size - int(rng.integers(1, 4)), 3)
+    for q in range(10):
+        if rng.random() < 0.4:
+            continue
+        for _ in range(int(rng.integers(0, 40))):
+            chg(q * 8192 + int(rng.integers(0, 8192)), int(rng.integers(1, 3)))
+        for _ in range(int(rng.integers(0, 3))):
+            chg(q * 8192 + int(rng.integers(0, 8192)), int(rng.integers(1, 400)))
+    return prev.reshape(320, 256), tgt.reshape(320, 256)
 
 
-def case_fuzz():
-    """200 seeded random relq list sectors through KQ: no write outside the surface pages (and
-    the allowed cells), no MMU2 page past the picture's last, the routine returns, IX and IY
-    given back."""
-    rng = random.Random(0x5A5A)
-    for name in DECODERS:
-        one = 0xFE if FORM[name] == "relq" else 1                 # a 1-byte read
-        review = bytes((5, one) + (34, 0) * 6 + (8, 0, 255, one))   # H to $FF, then a carry
-        for i in range(-1, 200):
-            lst = review + bytes(512 - len(review)) if i < 0 else                 fuzz_list(rng, i, FORM[name] == "relq")
-            pix = bytes(rng.randint(0, 255) for _ in range(512 * 3))
-            prev = np.frombuffer(bytes(rng.randint(0, 255) for _ in range(256)) * 320,
-                                 np.uint8).reshape(320, 256)
+def case_legal_fuzz():
+    """60 seeded random surface pairs (legal_pair) planned by plan_picture, through KQ: the
+    surface apply_picture gives, the card at the picture's end, no write outside the surface
+    pages and the allowed cells, no MMU2 page past the picture's last, IX and IY given back."""
+    rng = np.random.default_rng(0x5A5A)
+    for i in range(60):
+        prev, tgt = legal_pair(rng)
+        fb = sps.picture_bytes(sps.plan_picture(prev, tgt))
+        want = sps.apply_picture(prev, fb)
+        if not np.array_equal(want, tgt):
+            raise Fail(f"pair {i}: the reference does not round trip")
+        for name in DECODERS:
+            what = f"pair {i} {name}"
             mc = base()
             put_surface(mc, prev)
             mc.sync()
             before = bytes(mc.phys)
-            card = FuzzCard(lst + pix)
+            card = frame_card(fb)
             mc.cpu.ix, mc.cpu.iy = 0x1234, 0x5678
-            try:
-                run(mc, name, card, budget=2_000_000)
-            except Stop as e:
-                raise Fail(f"fuzz {i} {name}: {e}") from None
+            run(mc, name, card)
+            if card.pos != len(card.stream):
+                raise Fail(f"{what}: card at {card.pos} of {len(card.stream)}")
             stray_writes(before, bytes(mc.phys), allow())
-            check_pages(mc, f"fuzz {i} {name}")
+            check_pages(mc, what)
             if (mc.cpu.ix, mc.cpu.iy) != (0x1234, 0x5678):
-                raise Fail(f"fuzz {i} {name}: IX ${mc.cpu.ix:04X} IY ${mc.cpu.iy:04X}")
+                raise Fail(f"{what}: IX ${mc.cpu.ix:04X} IY ${mc.cpu.iy:04X}")
+            got = get_surface(mc)
+            if not np.array_equal(got, want):
+                bad = np.argwhere(got != want)[0]
+                raise Fail(f"{what}: surface differs first at x={bad[0]} y={bad[1]}")
+
+
+def case_last_page():
+    """Nine (next page, advance $2000) pairs, a read at page 9 + 5, a tenth next-page op, then a
+    read and the end (apply_picture refuses the tenth): KQ stops at the tenth (the read before
+    it applied, nothing after), MMU2 written only with the surface's pages 1-9 in turn, the open
+    pixel sector drained (the card at its end), no stray write, IX and IY given back."""
+    lst = bytes((3, 0, 35, 0)) * 9 + bytes((5, 0xFE, 3, 0, 7, 0xFE, 0, 0))
+    pix = bytes((i * 13 + 1) & 0xFF for i in range(512))
+    try:
+        sps.apply_picture(np.zeros((320, 256), np.uint8), lst + bytes(512 - len(lst)) + pix)
+        raise Fail("apply_picture took the tenth next-page op")
+    except ValueError as e:
+        if "page 9" not in str(e):
+            raise Fail(f"apply_picture: {e}") from None
+    prev = np.zeros((320, 256), np.uint8)
+    want = prev.copy().reshape(-1)
+    want[9 * 8192 + 5] = pix[0]
+    for name in DECODERS:
+        mc = base()
+        put_surface(mc, prev)
+        mc.sync()
+        before = bytes(mc.phys)
+        card = frame_card(lst + bytes(512 - len(lst)) + pix)
+        mc.cpu.ix, mc.cpu.iy = 0x1234, 0x5678
+        run(mc, name, card)
+        if card.pos != len(card.stream):
+            raise Fail(f"{name}: card at {card.pos} of {len(card.stream)}")
+        stray_writes(before, bytes(mc.phys), allow())
+        pages = [v for n, v in mc.mmu_writes if n == 0x52]
+        if pages != list(range(FIRST + 1, FIRST + 10)):
+            raise Fail(f"{name}: MMU2 pages {pages}")
+        if (mc.cpu.ix, mc.cpu.iy) != (0x1234, 0x5678):
+            raise Fail(f"{name}: IX ${mc.cpu.ix:04X} IY ${mc.cpu.iy:04X}")
+        if not np.array_equal(get_surface(mc).reshape(-1), want):
+            raise Fail(f"{name}: surface is not the one read at page 9")
 
 
 def case_sentinel():
@@ -465,19 +484,20 @@ def case_sentinel():
             raise Fail(f"{name}: surface is not the 256 reads")
 
 
-def short_frame(form):
-    """One chunk: five reads across a page end, then the end; one pixel sector."""
+def short_frame():
+    """One chunk: five reads, the last two after a page op (page 0's run ends at 8120, then
+    8197 and 8492 on page 1), then the end; one pixel sector."""
     rng = np.random.default_rng(3)
     prev = rng.integers(0, 256, (320, 256), dtype=np.uint8)
     tgt = prev.copy()
     flat = tgt.reshape(-1)
     for a, n in ((10, 4), (100, 3), (8100, 20), (8192 + 5, 6), (8192 + 300, 2)):
         flat[a:a + n] ^= 0xA5
-    plan = sp.plan_frame(prev, tgt, form=form)
-    fb = sp.frame_bytes(plan)
-    if plan.list_sectors != 1 or plan.entries != 5:
-        raise Fail(f"short {form} frame: not one chunk of five reads")
-    return prev, fb, sp.apply_frame(prev, fb, form=form)
+    plan = sps.plan_picture(prev, tgt)
+    fb = sps.picture_bytes(plan)
+    if plan.list_sectors != 1 or plan.entries != 5 or plan.page_ops != 1:
+        raise Fail("short frame: not one chunk of five reads and a page op")
+    return prev, fb, sps.apply_picture(prev, fb)
 
 
 def case_irq():
@@ -486,7 +506,7 @@ def case_irq():
     by 2, BC' and DE' come back."""
     base_hl = S("vidAudBuf") + 0x40
     for name in DECODERS:
-        prev, fb, want = short_frame(FORM[name])
+        prev, fb, want = short_frame()
         mc = base()
         put_surface(mc, prev)
         mc.sync()
@@ -513,11 +533,80 @@ def case_irq():
             stray_writes(snap[0], bytes(mc.phys), allow())
 
 
+def kq_trace(data, prev=None):
+    """vid_spa_kq over data (a list sector and its pixel sectors) from base(), Zilog T summed
+    by tstep. -> (mc, card, T to the return, T of it at slot 7 (VID_PAGE: the sector open, the
+    slide), [(I/O start T, phase, address)] per card read)."""
+    mc = base()
+    put_surface(mc, prev if prev is not None else np.zeros((320, 256), np.uint8))
+    mc.sync()
+    card = frame_card(data)
+    mc.set_card(card)
+    cpu = mc.cpu
+    cpu.c, cpu.e = PORT_SPI, FIRST
+    cpu.sp = STACK
+    cpu.push(RET)
+    cpu.pc = S("vid_spa_kq")
+    stops = traps(mc)
+    t, hot, marks = 0, 0, []
+    while cpu.pc != RET:
+        if cpu.pc in stops:
+            raise Fail(f"kq_trace: reached ${cpu.pc:04X} (a trap)")
+        pc, n = cpu.pc, len(card.log)
+        op, sub = mc.mem[pc], mc.mem[(pc + 1) & 0xFFFF]
+        dt = tstep(mc)
+        if len(card.log) != n:
+            key = ("ini" if op == 0xED and sub == 0xA2 else
+                   "in r,(c)" if op == 0xED and sub & 0xC7 == 0x40 else
+                   "in a,(n)" if op == 0xDB else None)
+            if key is None or len(card.log) - n != 1:
+                raise Fail(f"kq_trace: card read by {op:02X} {sub:02X} at ${pc:04X}")
+            marks.append((t + vc.IO_START[key],) + card.log[-1])
+        t += dt
+        if pc >= 0xE000:
+            hot += dt
+        if t > 20_000_000:
+            raise Fail("kq_trace: did not return")
+    mc.sync()
+    return mc, card, t, hot, marks
+
+
+# ENTRY_LIST through vid_spa_kq on the part 2 decoder bytes (e2ab5f2, unchanged in be886a4),
+# with the per-entry bound check: 34813 T in all (kq_trace, DEBUG build of be886a4), of which
+# DEBUG's VID_PAGE (unchanged since) takes ENTRY_HOT_DEBUG. The rest is the same in every build.
+ENTRY_LIST = bytes((1, 0xFE)) * 100 + bytes(2)
+ENTRY_HOT_DEBUG = 328
+ENTRY_T_PART2 = 34813 - ENTRY_HOT_DEBUG
+
+
+def case_entry_cost():
+    """100 one-byte reads inside page 0, then the end: kq_trace's T outside VID_PAGE is
+    ENTRY_T_PART2 less 1800 (18 T an entry: ld a, h / cp $5F / jr nc gone); the surface and the
+    card as the reference; no card read gap under 15 T (under 16 only within a CRC pair), the
+    gap from one entry's read to the next printed."""
+    pix = bytes((i * 7 + 3) & 0xFF for i in range(512))
+    mc, card, t, hot, marks = kq_trace(ENTRY_LIST + bytes(512 - len(ENTRY_LIST)) + pix)
+    want = np.zeros(320 * 256, np.uint8)
+    want[1:200:2] = np.frombuffer(pix, np.uint8, 100)
+    if not np.array_equal(get_surface(mc).reshape(-1), want) or card.pos != len(card.stream):
+        raise Fail(f"surface or card ({card.pos} of {len(card.stream)}) not the 100 reads")
+    gaps = [b[0] - a[0] for a, b in zip(marks, marks[1:])]
+    for a, b in zip(marks, marks[1:]):
+        if b[0] - a[0] < 15 or b[0] - a[0] < 16 and not a[1] == b[1] == "crc":
+            raise Fail(f"{a[1]} read at ${a[2]:04X} to {b[1]} at ${b[2]:04X}: {b[0] - a[0]} T")
+    data = [m[0] for m in marks if m[1] == "data"]
+    entry = sorted({b - a for a, b in zip(data[512:611], data[513:612])})
+    print(f"  kq entry cost: {t} T, {hot} at VID_PAGE, {t - hot} outside (part 2 "
+          f"{ENTRY_T_PART2}); entry to entry read gap {entry} T, least gap {min(gaps)} T")
+    if t - hot != ENTRY_T_PART2 - 1800:
+        raise Fail(f"{t - hot} T outside VID_PAGE, expected {ENTRY_T_PART2} - 1800")
+
+
 def case_alt():
     """AF', BC', DE', HL', IX and IY hold sentinels before each decoder (no interrupts) and
     after."""
     for name in DECODERS:
-        prev, fb, want = short_frame(FORM[name])
+        prev, fb, want = short_frame()
         mc = base()
         put_surface(mc, prev)
         mc.sync()
@@ -541,7 +630,7 @@ MMU2_ENTRY = 9              # vidSvMmu2: the page the open's entry captured at M
 SHAPES = ((320, 256, 2), (320, 192, 1), (280, 224, 2))
 
 
-def header(flags=0x33, channels=2, w=320, h=256, fps=25, real=None):
+def header(flags=0x73, channels=2, w=320, h=256, fps=25, real=None):
     """A 512-byte raw header on the 320 surface (pack_header), its flags byte then flags."""
     areal = nxv2enc.audio_layout(fps, channels, raw=True)[2]
     hdr = bytearray(nxv2enc.pack_header(
@@ -637,7 +726,7 @@ def diffs(a, b, skip=()):
 
 
 def case_open_accepted():
-    """A $33 header passes the parse with vidP_Sparse 1, vidP_Raw 1 and the direct hint. For
+    """A $73 header passes the parse with vidP_Sparse 1, vidP_Raw 1 and the direct hint. For
     320x256 stereo, 320x192 mono and 280x224 stereo, the sparse open and the $13 open of the
     same shape on fresh machines both reach the handoff; against the raw one the sparse one
     differs on VID_PAGE only in vidSparse (1), vid_decode_any.raw's operand (vid_spa_frame),
@@ -649,7 +738,7 @@ def case_open_accepted():
     mc = machine()
     if not parse(mc, header()) or (mc.peek("vidP_Sparse"), mc.peek("vidP_Raw"),
                                    mc.peek("vidHdrDirectC")) != (1, 1, 2):
-        raise Fail(f"$33: vidP_Sparse {mc.peek('vidP_Sparse')}, vidP_Raw {mc.peek('vidP_Raw')}, "
+        raise Fail(f"$73: vidP_Sparse {mc.peek('vidP_Sparse')}, vidP_Raw {mc.peek('vidP_Raw')}, "
                    f"vidHdrDirectC {mc.peek('vidHdrDirectC')}")
     p3 = read_page(S("VID_PAGE3"))
     tmpl = p3[off("vidSpaT"):off("vidSpaT") + S("vidSpaLen")]
@@ -660,14 +749,14 @@ def case_open_accepted():
     for w, h, ch in SHAPES:
         what = f"{w}x{h} {'stereo' if ch == 2 else 'mono'}"
         runs = {}
-        for flags in (0x33, 0x13):
+        for flags in (0x73, 0x13):
             m = machine()
             v = stage(m, header(flags, ch, w, h), w, h)
             if v is not None:
                 raise Fail(f"{what} flags ${flags:02X}: the open failed, B = {v}")
             runs[flags] = (m, page(m, hot), page(m, p2), page(m, SCHED_PAGE),
                            page(m, SCHED_PAGE + 1))
-        (ms, hs, s2, sa, sb), (mr, hr, r2, ra, rb) = runs[0x33], runs[0x13]
+        (ms, hs, s2, sa, sb), (mr, hr, r2, ra, rb) = runs[0x73], runs[0x13]
         sp_ = off("vidSparse")
         dec = off("vid_decode_any.raw") + 1
         fr = off("vidFrames")
@@ -701,18 +790,21 @@ def case_open_accepted():
 
 def case_open_refused():
     """Every flags byte through the parse, stereo and mono: accepted exactly $01, $03, $13 and
-    $33 stereo, $13 and $33 mono (named: $23, $31, $32 and the mono $03 and $23 reach .badu,
-    as an unknown flag does); vidP_Sparse is 1 only for $33. A sparse clip whose sound leaves
-    fewer than 3 pad bytes (real & 511 = 510, 511) fails at .fail with B = 1, nothing written to
-    page A, MMU6 back, MMU2 the entry's; 509 opens."""
-    for ch, want in ((2, {0x01, 0x03, 0x13, 0x33}), (1, {0x13, 0x33})):
+    $73 stereo, $13 and $73 mono (named: the part 2 sparse $33, $53, $63, $F3, $23, $31, $32 and
+    the mono $03 and $23 reach .badu, as an unknown flag does); vidP_Sparse is 1 only for $73.
+    A sparse clip whose sound leaves fewer than 3 pad bytes (real & 511 = 510, 511) fails at
+    .fail with B = 1, nothing written to page A, MMU6 back, MMU2 the entry's; 509 opens."""
+    for ch, want in ((2, {0x01, 0x03, 0x13, 0x73}), (1, {0x13, 0x73})):
         mc = machine()
         got = set()
         for f in range(256):
             if parse(mc, header(f, ch)):
                 got.add(f)
-                if mc.peek("vidP_Sparse") != (f == 0x33):
+                if mc.peek("vidP_Sparse") != (f == 0x73):
                     raise Fail(f"flags ${f:02X}: vidP_Sparse {mc.peek('vidP_Sparse')}")
+        named = got & {0x33, 0x53, 0x63, 0xF3}
+        if named:
+            raise Fail(f"{ch} channels: accepted {sorted(hex(f) for f in named)}")
         if got != want:
             raise Fail(f"{ch} channels: accepted {sorted(hex(f) for f in got)}, expected "
                        f"{sorted(hex(f) for f in want)}")
@@ -837,18 +929,18 @@ def case_pump():
     spa_cells = vc.PUMP_CELLS + (("vidSpaSec", 1),)
     for ch in (2, 1):
         real, nsec, _snd, secs = sections(ch)
-        for flags in (0x33, 0x13):
+        for flags in (0x73, 0x13):
             for kind, count, area in secs:
-                what = f"{'sparse' if flags == 0x33 else 'raw'} {ch} channels kind {kind}"
+                what = f"{'sparse' if flags == 0x73 else 'raw'} {ch} channels kind {kind}"
                 stop, tag, cnt = pump_case(staged(flags, ch), real, nsec, area,
-                                           spa_cells if flags == 0x33 else vc.PUMP_CELLS)
+                                           spa_cells if flags == 0x73 else vc.PUMP_CELLS)
                 bad = kind > 3 or (flags == 0x13 and kind > 1)
                 if bad:
                     if stop is None or not vc.reached(stop, "vid_dec_abort") \
                             or stop.a != S("VID_ERR_OP"):
                         raise Fail(f"{what}: {stop or 'returned'}, expected VID_ERR_OP")
                     continue
-                want = (kind, count if flags == 0x33 else 0x5A)
+                want = (kind, count if flags == 0x73 else 0x5A)
                 if stop is not None or (tag, cnt) != want:
                     raise Fail(f"{what}: {stop}, (vidRawTag, vidSpaSec) = {(tag, cnt)}, "
                                f"expected {want}")
@@ -974,10 +1066,11 @@ def spa_clip(w, h, ch, kinds, seed=1, pal_seed=None):
 
 def ref_screens(buf, passes=1):
     """[(front, back, switched)] after each section, picture areas in memory form, both
-    screens kept as nxv2dec._iter_sparse_frames keeps them, passes times in a row."""
+    screens kept as nxv2dec._iter_sparse_frames keeps them with two screens (the player's until
+    its switch takes three), passes times in a row."""
     hdr = nxv2enc.unpack_header(buf)
     w, h = hdr["raw_width"], hdr["height"] or 256
-    got = list(nxv2dec._iter_sparse_frames(buf, hdr))
+    got = list(nxv2dec._iter_sparse_frames(buf, hdr, screens=2))
     front = back = sps.to_memory(np.zeros((w, h), np.uint8), w, h)
     out = []
     for _ in range(passes):
@@ -1260,12 +1353,12 @@ def case_frame_kinds():
 
 
 def spa_staged():
-    """A SpaMachine after a 320x256 stereo sparse open (flags $33), from a snapshot, MMU6
+    """A SpaMachine after a 320x256 stereo sparse open (flags $73), from a snapshot, MMU6
     page 12 and MMU7 VID_PAGE."""
-    key = ("spa", 0x33, 2)
+    key = ("spa", 0x73, 2)
     if key not in _STAGED:
         mc = machine(SpaMachine)
-        if stage(mc, header(0x33, 2), 320, 256) is not None:
+        if stage(mc, header(0x73, 2), 320, 256) is not None:
             raise Fail("the 320x256 sparse open failed")
         mapnr(mc, 6, 12)
         mapnr(mc, 7, S("VID_PAGE"))
@@ -1964,8 +2057,10 @@ def case_raw_no_copper():
 CASES = [
     (3, "installer entries", case_install),
     (3, "kq matches the reference", case_reference),
-    (3, "kq confined (fuzz)", case_fuzz),
+    (37, "kq legal lists (fuzz)", case_legal_fuzz),
+    (37, "kq page op at the last page", case_last_page),
     (3, "kq stops at the sentinel", case_sentinel),
+    (37, "kq entry cost", case_entry_cost),
     (3, "sound interrupt mid-decode", case_irq),
     (3, "alternate set untouched", case_alt),
     (3, "sparse open - accepted", case_open_accepted),

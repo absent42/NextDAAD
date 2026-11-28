@@ -3518,7 +3518,7 @@ vidFileEnd:      ds 3            ; file size in 512-byte BLOCKS (24-bit
                                  ; == last frame's rounded payload end;
                                  ; blocks, not bytes, for the 8GB reach
                                  ; - see CEILING LIFT above)
-vidSparse:       db 0            ; 1 = sparse session (flags $33), staged every open
+vidSparse:       db 0            ; 1 = sparse session (flags $73), staged every open
 
 ; Resident ring (source): allocated pool banks, in load order. The
 ; seam walker derives page = bank*2 + parity, so only banks are
@@ -8439,13 +8439,14 @@ nxv2_open_body:
     ; flags first (the channel rule needs bit4): bit0 set, bit1 = the
     ; direct-serve hint, bit4 = raw (needs bit1); bits 2, 3 (retired
     ; OCOPY) and 5-7 are refused. B, C, DE, HL are dead here.
-    ; Flags $33 (bit5 sparse) opens as $13 from here, vidP_Sparse = 1.
+    ; Flags $73 (bits 5, 6 sparse) opens as $13 from here, vidP_Sparse = 1; the part 2
+    ; sparse $33 keeps bit 5 through the mask and is refused.
     ld a, (DATA_WINDOW + NXV2_OFF_FLAGS)
     ld c, a
-    cp NXV2_FLAG_DELTA|NXV2_FLAG_DIRECT|NXV2_FLAG_RAW|NXV2_FLAG_SPARSE
+    cp NXV2_FLAG_DELTA|NXV2_FLAG_DIRECT|NXV2_FLAG_RAW|NXV2_FLAG_SPARSE|NXV2_FLAG_SP3
     ld a, 0
     jr nz, .nsp
-    res 5, c
+    ld c, NXV2_FLAG_DELTA|NXV2_FLAG_DIRECT|NXV2_FLAG_RAW
     inc a
 .nsp:
     ld (vidP_Sparse), a
@@ -10276,7 +10277,7 @@ vidP_ABytes:   dw 0
 vidP_ABytesPad: dw 0
 vidP_Frames:   dw 0
 vidP_FileEnd:  ds 3
-vidP_Sparse:   db 0              ; 1 = flags $33 (written at every parse)
+vidP_Sparse:   db 0              ; 1 = flags $73 (written at every parse)
 VIDP_LEN equ $ - vidP_HeightB
     ASSERT VIDP_LEN == vidSparse + 1 - vidHeightB && vidSparse == vidFileEnd + 3
 vidP_Shape:    db 0
@@ -12706,8 +12707,8 @@ nxbSesRt1End:
 ; ---------------------------------------------------------------------
 ; SPARSE FRAME ROUTINE AND DECODER - the block in schedule page A (VR_SPA..VR_SCHED_LIMIT).
 ; A frame is chunks: a list sector of 2-byte ops, then the pixel sectors its reads take. Read
-; (skip, j), j = (256 - 2n) & 255, n <= 127; control (code, 0): 0/3 end, 1 pixel sector,
-; 2 chunk, c > 3 skip (c - 3) * 256.
+; (skip, j), j = (256 - 2n) & 255, n <= 127; control (code, 0): 0 end, 1 pixel sector,
+; 2 chunk, 3 next page, c > 3 advance (c - 3) * 256. Position: (page, HL), $4000 its first byte.
 ; ---------------------------------------------------------------------
 
 vidSpaT:
@@ -12938,12 +12939,11 @@ vid_spa_kq:
     ld a, 255
     ld (spaLeft), a
 
-; KQ: the relq list in VR_SPA_RBUF. HL is one linear position from $4000 of the first page; a
-; read adds skip, then jumps to the slide entry whose low byte is j (VR_SPA_QSLD, IXH for the
-; whole frame): jp (ix), the slide ends jp (iy). H past $5F is folded into the next page only
-; before a read (spa_fit). H <= $60 on entry to every op, so .cy's inc h reaches at most $61.
-; IXH is never from the file, so any j lands in the slide page: an odd j runs a nop or and d
-; before the inis, so at most (256 - j) / 2 bytes go to HL; spa_fit checks (257 - j) / 2.
+; KQ: the relq list in VR_SPA_RBUF; HL the position in the page at MMU2 (spaPg). A read adds
+; skip, then jumps to the slide entry whose low byte is j (VR_SPA_QSLD, IXH for the whole
+; frame): jp (ix), the slide ends jp (iy). The file is trusted: reads and advances are not
+; checked against the page, only a next-page op against the tenth (spa_ctlr). IXH is never
+; from the file, so any j lands in the slide page (an odd j runs a nop or and d first).
 vid_spa_kqn:
     push ix
     push iy
@@ -12969,17 +12969,6 @@ vid_spa_kqn:
     or a
     jr z, .ctl
     ld ixl, a
-    ld a, h
-    cp $5F                       ; H < $5F: the read stays inside the page
-    jr nc, .edge
-    jp (ix)
-.edge:
-    ld a, ixl
-    neg
-    inc a
-    srl a                        ; n = (257 - j) / 2, at least the bytes the slide reads
-    call spa_fit
-    jr c, spa_stopq
     jp (ix)
 
 ; DE past the stop op, IX and IY given back: the reads since the last pixel sector open
@@ -13024,24 +13013,7 @@ spa_tail:
     ld hl, VR_SCRATCH
     ret                          ; into the slide, its ret ours
 
-; HL = a read's start, A = n: H folded into $40-$5F first (spa_nrm). CF: past the picture's
-; last page, or the read passes $5FFF. Keeps A. Corrupts B.
-spa_fit:
-    ld b, a
-    call spa_nrm
-    ld a, b
-    scf
-    ret z
-    dec a
-    add a, l
-    ld a, h
-    adc a, 0
-    cp $60
-    ccf
-    ld a, b
-    ret
-
-; The next surface page at MMU2. Z: already at the limit, none mapped.
+; The next surface page at MMU2. Z: already at the limit, none mapped. Corrupts A.
 spa_pgc:
     ld a, (spaPg)
 .lim:
@@ -13052,19 +13024,9 @@ spa_pgc:
     nextreg NR_MMU2, a
     ret
 
-; H folded into $40-$5F, a page stepped for each $20. Z: past the picture's last page.
-spa_nrm:
-    ld a, h
-    cp $60
-    ret c                        ; NZ
-    sub $20
-    ld h, a
-    call spa_pgc
-    jr nz, spa_nrm
-    ret
-
-; Control op, DE past it, its code already added to HL: undone, then end (0, 3), pixel
-; sector (1), chunk (2) or HL + (code - 3) * 256. CF: an end or a refused page.
+; Control op, DE past it, its code already added to HL: undone, then end (0), pixel sector
+; (1), chunk (2), next page (3: H - $20, refused at the tenth page) or H + code - 3, no page
+; step. CF: an end or a refused page.
 spa_ctlr:
     dec de
     dec de
@@ -13086,23 +13048,18 @@ spa_ctlr:
     dec a
     jr z, spa_ldr                ; chunk
     dec a
-    jr z, .x
-.k:
-    cp 32
-    jr c, .kr
-    sub 32
-    ld b, a
-    call spa_pgc
-    jr z, .x
-    ld a, b
-    jr .k
-.kr:
-    add a, h                     ; H <= $60 on entry: at most $7F, no carry
+    jr z, .pg
+    add a, h                     ; advance
+.h:
     ld h, a
-    call spa_nrm                 ; H back to $40-$5F
-    jr z, .x                     ; past the picture's last page
     or a                         ; NC
     ret
+.pg:
+    call spa_pgc
+    jr z, .x                     ; at the tenth page: none mapped
+    ld a, h
+    sub $20
+    jr .h
 .x:
     scf
     ret
