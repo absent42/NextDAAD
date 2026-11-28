@@ -5350,7 +5350,8 @@ if ($Font) {
 # 'raw2' in video.ps1.
 # BUMP raw2 -> raw3: auto sound falls back to mono on close scene cuts; admitted clips byte-identical.
 # BUMP raw3 -> sp1: the compressed route writes sparse clips; raw clips byte-identical.
-$vidLegSettlementTag = 'sp1'
+# BUMP sp1 -> sp2: sparse timeline recalibrated to KS3 playback; raw and delta clips byte-identical.
+$vidLegSettlementTag = 'sp2'
 
 # INVARIANT: $vidLegSettlementTag MUST equal $encoderGeneration in
 # authoring-kit/lib/video.ps1. They are one stamp with two homes - the
@@ -6117,7 +6118,7 @@ if ($VidSparse) {
     if ($h040 -eq $h051) { throw "-VidSparse 051: byte-identical to 040 - --sparse-hold previous changed nothing" }
     "VIDSP 051 differs from 040 (hold previous vs hidden)"
     # Controls, not re-encoded: raw 129 (-VidRaw) and delta 004 (-Vid), this era's cache else raw3's
-    # (raw3 -> sp1 left raw and delta bytes unchanged).
+    # (raw3 -> sp1 -> sp2 left raw and delta bytes unchanged).
     $spCtl = [ordered]@{}
     foreach ($c in @(@('129', 'tests\out\vidraw2\129_sinsnd_320x192_25_stereo_off_0-10_{0}.vid', 0x13, 1, 192, 'raw 320x192@25 stereo, sintel sound (-VidRaw 129)'),
                      @('004', 'tests\out\004_scope_{0}_leg_cache.vid', 0x01, 1, 144, 'delta scope 320x144@25, Sintel 1.7 s (-Vid 004)'))) {

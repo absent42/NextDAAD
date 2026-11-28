@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""tests/sparse_replay.py - replay an encoded sparse clip on the encoder's timeline.
+
+Reads the clip's own sections (kind, sector count, list entries) and walks
+them with the encoder's cost model (nxv2enc.sparse_costs, sparse_picture_t)
+and the player's pacing: picture k is released at its release point (kP
+until a slip), paints, then switches at max(due, paint end); a loop top a
+whole period or more past its release point drops the deficit (SLIP=) and
+moves every later release point. late counts pictures ending past their
+due point (the play log's SPA middle field), slips the SLIP= field.
+Stress terms: a scale on every section's work per sound form, a scale on
+kind 2 work, extra T a list entry or card byte of a kind 2 picture. Kind 2
+work includes SPARSE_K["play"]: a clip planned at another play replays its
+own prediction at --sparse-scale (its play / the current one).
+
+Usage: python tests/sparse_replay.py [--scale-stereo S] [--scale-mono S]
+           [--sparse-scale S] [--extra-te T] [--extra-tb T] CLIP.VID...
+"""
+import argparse
+import pathlib
+import sys
+from types import SimpleNamespace
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "authoring-kit" / "lib"))
+
+import nxv2enc as E          # noqa: E402
+import nxv2sparse as S       # noqa: E402
+
+
+def read_sections(path):
+    """(hdr, [(kind, sectors, entries)]) of a sparse clip, the opening section included."""
+    buf = pathlib.Path(path).read_bytes()
+    hdr = E.unpack_header(buf)
+    if not hdr["sparse"]:
+        raise ValueError(f"{path}: not a sparse clip")
+    apad = E.audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    pos, out = E.HEADER_SIZE, []
+    for _ in range(hdr["frame_count"] + 1):
+        count, kind = buf[pos + apad - 2], buf[pos + apad - 1]
+        pos += apad
+        entries = picture_entries(buf, pos) if kind == S.KIND_SPARSE else 0
+        out.append((kind, count, entries))
+        pos += count * S.SECTOR
+    return hdr, out
+
+
+def picture_entries(buf, at=0):
+    """Read ops in the sparse picture starting at buf[at]."""
+    entries = 0
+    while True:
+        lst, nsec = buf[at:at + S.SECTOR], 1
+        for i in range(S.LIST_OPS):
+            skip, j = lst[2 * i], lst[2 * i + 1]
+            if j:
+                entries += 1
+            elif skip in (0, 3):
+                return entries
+            elif skip == 1:
+                nsec += 1
+            elif skip == 2:
+                break
+        at += S.SECTOR * (1 + nsec)
+
+
+def timeline_sections(tl):
+    """[(kind, sectors, entries)] of an nxv2enc.sparse_timeline result."""
+    out = []
+    for s in tl.sections:
+        n = (len(s.picture) + S.SECTOR - 1) // S.SECTOR + (s.kind == S.KIND_FULL_PAL)
+        out.append((s.kind, n, picture_entries(s.picture) if s.kind == S.KIND_SPARSE else 0))
+    return out
+
+
+def form_of(hdr):
+    return "stereo" if hdr["channels"] == 2 else "mono"
+
+
+def replay(hdr, sections, scale=1.0, extra_tb=0.0, margin=None, post=0.0, extra_te=0.0,
+           sparse_scale=1.0):
+    """Walk the sections. extra_tb, extra_te: added T a card byte, a list
+    entry of a sparse picture; sparse_scale: a sparse picture's work only;
+    post: periods a held picture's switch delays the next loop top.
+    margin: also flag pictures ending past (f + 1 - margin) P. Returns a dict."""
+    form = form_of(hdr)
+    w, h, fps = hdr["raw_width"], hdr["height"], hdr["fps_x10"] / 10.0
+    c = E.sparse_costs(w, h, fps, form)
+    P, tax = c["period"], 1.0 / (1.0 - c["share"])
+    margin = E.SPARSE_LATE_MARGIN if margin is None else margin
+    rel0 = 0.0                       # release point of picture k is rel0 + kP
+    t_free = 0.0
+    scene, scr = 0, [None, None]     # scene of each screen's picture
+    shown_i = 0
+    late = slips = forced_n = on_unforced = unforced = over_margin = 0
+    worst = 0.0
+    lates = []
+    for i, (kind, sectors, entries) in enumerate(sections[1:]):
+        k, f = i, i + 1
+        rel = rel0 + k * P
+        if t_free - rel >= P - 1e-6:          # vid_run.paced drops the deficit
+            slips += 1
+            rel0 = t_free - k * P
+            rel = t_free
+        start = max(rel, t_free)
+        due = rel + P
+        if kind == S.KIND_NONE:
+            t_free = start + c["none"] * tax * scale
+            continue
+        if kind == S.KIND_FULL_PAL:
+            scene += 1
+        hid_i = 1 - shown_i
+        forced = scr[hid_i] != scene
+        if kind == S.KIND_SPARSE:
+            plan = SimpleNamespace(entries=entries, sectors=sectors)
+            work = sparse_scale * (E.sparse_picture_t(plan, form) + extra_tb * 512 * sectors
+                                   + extra_te * entries)
+        else:
+            work = c["full"][kind == S.KIND_FULL_PAL]
+        end = start + work * tax * scale
+        switch = max(due, end)
+        lt = (switch - due) / P
+        lates.append(lt)
+        worst = max(worst, lt)
+        if end > due + 1e-6:
+            late += 1
+        if end > due + (1 - margin) * P + 1e-6:
+            over_margin += 1
+        if forced:
+            forced_n += 1
+        else:
+            unforced += 1
+            on_unforced += end <= due + 1e-6
+        scr[hid_i] = scene
+        shown_i = hid_i
+        t_free = switch + (post * P if end <= due else 0.0)
+    pics = sum(1 for s in sections[1:] if s[0] != S.KIND_NONE)
+    n = len(sections) - 1
+    return dict(form=form, frames=n, pictures=pics, none=n + 1 - pics, left_out=n - pics,
+                late=late, slips=slips, forced=forced_n, worst=worst, over_margin=over_margin,
+                on_time=on_unforced / unforced if unforced else 1.0,
+                avg_fps=fps * pics / n if n else 0.0, lates=lates)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("clips", nargs="+")
+    ap.add_argument("--scale-stereo", type=float, default=1.0)
+    ap.add_argument("--scale-mono", type=float, default=1.0)
+    ap.add_argument("--sparse-scale", type=float, default=1.0)
+    ap.add_argument("--extra-te", type=float, default=0.0)
+    ap.add_argument("--extra-tb", type=float, default=0.0)
+    a = ap.parse_args(argv)
+    print("clip\tsound\tframes\tpictures\tnone\tavg_fps\ton_time\tleft_out\tforced\tlate\tworst\tslips")
+    for p in a.clips:
+        hdr, secs = read_sections(p)
+        sc = a.scale_stereo if form_of(hdr) == "stereo" else a.scale_mono
+        r = replay(hdr, secs, sc, a.extra_tb, extra_te=a.extra_te, sparse_scale=a.sparse_scale)
+        print("%s\t%s\t%d\t%d\t%d\t%.2f\t%.3f\t%d\t%d\t%d\t%.3f\t%d" % (
+            pathlib.Path(p).stem, r["form"], r["frames"], r["pictures"], r["none"], r["avg_fps"],
+            r["on_time"], r["left_out"], r["forced"], r["late"], r["worst"], r["slips"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

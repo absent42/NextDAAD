@@ -156,7 +156,8 @@ if (-not $sources) { exit 0 }
 # differently (280x224@25 is now stereo). Raw bytes per form unchanged.
 # raw3: BUMP - --direct-sound auto encodes mono when the clip's scene cuts outrun stereo; explicit stereo warns and encodes.
 # sp1: BUMP - the compressed route writes sparse clips (flags $33); old compressed options dropped, 256-wide compressed shapes get --direct.
-$encoderGeneration = 'sp1'
+# sp2: BUMP - sparse timeline recalibrated to KS3 playback (kind 2 work scaled, wider late margin): more frames left out on heavy clips.
+$encoderGeneration = 'sp2'
 
 # vidtune's settingsmodel.normalize_args mirrors this: same vector, same hash.
 $deltaOnly = @{ '--byte-cap' = 1; '--stream-budget' = 1; '--budget-target' = 1

@@ -8,11 +8,11 @@ from vidtune.kitmodel import read_generation_stamp
 REPO = Path(__file__).resolve().parents[2]
 
 
-def test_era_pair_is_sp1_in_both_homes():
-    assert read_generation_stamp(REPO / "authoring-kit") == "sp1"
+def test_era_pair_is_sp2_in_both_homes():
+    assert read_generation_stamp(REPO / "authoring-kit") == "sp2"
     text = (REPO / "tests" / "build-tests.ps1").read_text(errors="replace")
     m = re.search(r"(?m)^\$vidLegSettlementTag = '([^']+)'", text)
-    assert m and m.group(1) == "sp1"
+    assert m and m.group(1) == "sp2"
 
 
 def test_version():

@@ -5438,8 +5438,11 @@ SPARSE_K = dict(
     armed={"stereo": 1.06177, "mono": 1.00747},
     sec_sparse=720.0,    # vid_spa_frame a kind 2 section
     sec_full=430.0,      # a kind 0 or 1 section, beyond vid_raw_frame
-    sec_none=200.0)      # a kind 3 section
-SPARSE_LATE_MARGIN = 0.1        # periods: paint must end by (f + 1) P less this
+    sec_none=200.0,      # a kind 3 section
+    play=1.01)           # kind 2 work over these terms: KS3 playback 2026-11-28 late counts
+# periods: paint must end by (f + 1) P less this. 0.25 keeps the KS3 playback
+# fixtures slip-free with kind 2 work up to 1% over play (tests/sparse_replay.py).
+SPARSE_LATE_MARGIN = 0.25
 SPARSE_AUTO_STEREO = 0.90       # auto sound: stereo when this share is on time
 SPARSE_HOLDS = ("hidden", "previous")
 _SPARSE_EPS = 1e-6
@@ -5461,8 +5464,9 @@ def sparse_picture_t(plan, form):
     """Armed T of a kind 2 section without its sound term: the picture and
     the frame routines at the armed ratio, the raw per-frame remainder and glue."""
     a = SPARSE_K["armed"][form]
-    return (a * (sparse_kq_t(plan.entries, plan.sectors) + RAW_FRAME_OV_T + SPARSE_K["sec_sparse"])
-            + RAW_K[form]["tf"] + _sparse_glue_t())
+    return SPARSE_K["play"] * (
+        a * (sparse_kq_t(plan.entries, plan.sectors) + RAW_FRAME_OV_T + SPARSE_K["sec_sparse"])
+        + RAW_K[form]["tf"] + _sparse_glue_t())
 
 
 def sparse_costs(width, height, fps, form):

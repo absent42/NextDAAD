@@ -60,7 +60,7 @@ def test_video_ps1_retires_old_options_like_vidtune(tmp_path):
 
     cfg = parse_config(tmp_path / "CONFIG.BAT")
     stamp = read_generation_stamp(tmp_path)
-    assert stamp == "sp1"
+    assert stamp == "sp2"
     for clip in list_clips(tmp_path):
         want = build_arg_vector(cfg, clip.num3)
         got = json.loads(Path(str(clip.vid) + ".argv.json").read_text())
