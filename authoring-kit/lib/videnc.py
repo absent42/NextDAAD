@@ -110,6 +110,10 @@ RETIME_FPS_TOLERANCE = 0.02
 # the motion, which blending straight at the target resolution loses.
 RETIME_INTERMEDIATE_SCALE = 4
 
+# Route of a clip given no route option (resolve_route).
+ROUTES = ("compressed", "uncompressed")
+DEFAULT_ROUTE = "compressed"    # provisional: set after test builds
+
 
 def fps_arg(fps: Fraction) -> str:
     """ffmpeg -r argument string for an exact rational frame rate."""
@@ -326,7 +330,7 @@ def extract_audio(ffmpeg, input_path, start, duration, channels, rate):
     return run_ffmpeg(ffmpeg, args, "audio")
 
 
-def main(argv):
+def build_parser():
     import nxv2enc
 
     ap = argparse.ArgumentParser(
@@ -455,6 +459,25 @@ def main(argv):
                           "The gate is unconditional - over 1.00 refuses "
                           "and names the tallest picture that plays, "
                           "with no slow-playback override")
+    ap.add_argument("--compressed", action="store_true",
+                     help="compressed route (sparse, full screen, variable "
+                          "frame rate), carried out even when it plays fewer "
+                          "frames a second than the uncompressed route, with "
+                          "a warning then. Not with --direct")
+    ap.add_argument("--default-route", dest="default_route",
+                     choices=ROUTES, default=None,
+                     help=f"route of a clip given neither --direct, "
+                          f"--compressed nor --sparse-hold (default: "
+                          f"{DEFAULT_ROUTE}). compressed falls back to the "
+                          f"uncompressed route when that plays more frames "
+                          f"a second; uncompressed encodes at the fastest of "
+                          f"25, 16.67, 12.5 fps up to --fps that holds rate, "
+                          f"compressed when none does")
+    ap.add_argument("--no-route-fallback", dest="no_route_fallback",
+                     action="store_true",
+                     help="with the compressed default, keep the clip "
+                          "compressed and print a warning instead of "
+                          "falling back to uncompressed")
     ap.add_argument("--direct-surface", dest="direct_surface",
                      choices=("auto", "256", "320"), default=None,
                      help="Layer 2 surface of a --direct picture (default: "
@@ -529,7 +552,45 @@ def main(argv):
                                       "this path (default: none)")
     ap.add_argument("--ffmpeg", default=str(DEFAULT_FFMPEG),
                      help=f"ffmpeg binary (default: {DEFAULT_FFMPEG})")
-    args = ap.parse_args(argv[1:])
+    return ap
+
+
+def resolve_route(args):
+    """(route, explicit, fallback) of an argument vector (list, without the
+    input and output) or parsed arguments. Explicit: --direct (uncompressed),
+    --compressed or --sparse-hold (compressed). Otherwise --default-route or
+    DEFAULT_ROUTE; fallback when that is compressed without --no-route-fallback."""
+    if not isinstance(args, argparse.Namespace):
+        args = build_parser().parse_args(["input", "output", *args])
+    if args.compressed and args.direct:
+        raise SystemExit("error: --compressed and --direct choose different routes; give one of them")
+    if args.direct:
+        return "uncompressed", True, False
+    if args.compressed or args.sparse_hold is not None:
+        return "compressed", True, False
+    route = args.default_route or DEFAULT_ROUTE
+    return route, False, route == "compressed" and not args.no_route_fallback
+
+
+def _route_why(args, route, explicit, fallback):
+    """The start line's reason for the route."""
+    if explicit:
+        flag = "--direct" if args.direct else "--compressed" if args.compressed else "--sparse-hold"
+        return f"{flag} asks for it"
+    why = ("no route given, " + (f"--default-route {args.default_route}" if args.default_route
+                                 else "the kit default"))
+    if fallback:
+        return why + "; uncompressed instead when that plays more frames a second"
+    if route == "compressed":
+        return why + "; --no-route-fallback keeps it compressed"
+    return why + "; at the fastest rate it holds, compressed when it holds none"
+
+
+def main(argv):
+    import nxv2enc
+
+    args = build_parser().parse_args(argv[1:])
+    route, explicit, fallback = resolve_route(args)
     sparse = not args.direct and nxv2enc.COMPRESSED_LAYOUT == "sparse"
     given = [name for name, v in (("--direct-surface", args.direct_surface),
                                   ("--direct-sound", None if sparse else args.direct_sound),
@@ -632,8 +693,11 @@ def main(argv):
         print(f"  source {src_w}x{src_h} aspect already matches "
               f"{width}x{height} - no crop, straight scale")
 
-    print(f"encoding {width}x{height} @ {args.fps} fps "
-          f"({'raw direct' if raw_direct else 'sparse' if sparse else 'stereo'}) -> {args.output}")
+    label = ("raw direct" if raw_direct else "stereo" if not sparse
+             else "sparse" if route == "compressed" else "uncompressed")
+    why = (f" - {route} route: {_route_why(args, route, explicit, fallback)}"
+           if sparse or raw_direct else "")
+    print(f"encoding {width}x{height} @ {args.fps} fps ({label}) -> {args.output}{why}")
     report = nxv2enc.encode(
         str(input_path), args.output, shape=(width, height), fps=args.fps,
         quality_profile="max", report_path=args.report,
@@ -649,7 +713,8 @@ def main(argv):
         direct_surface=args.direct_surface or "auto",
         direct_sound=args.direct_sound or "auto",
         stall_budget=args.stall_budget or "off",
-        sparse_hold=args.sparse_hold or "hidden")
+        sparse_hold=args.sparse_hold or "hidden",
+        route=route if sparse else None, fallback=fallback)
 
     stream_line = ""
     if report.mode == "sparse":

@@ -10392,6 +10392,230 @@ def t18_videnc_delta_options():
             _raises(ValueError, enc.encode, "dummy.mp4", str(out), shape=(320, 256), **kw)
 
 
+_ROUTE_HEAVY = dict(n=14, cut_every=2)     # sparse plan under 16.67 fps, raw cuts fine at 16.67
+_ROUTE_STILL = dict(n=10, same=True)       # sparse plan above 16.67 fps
+
+
+@contextlib.contextmanager
+def _route_run(n=14, cut_every=None, same=False, seed=4):
+    """videnc.main over a synthetic 320x256 clip (no ffmpeg); yields
+    run(name, extra) -> (rc, stdout, out path, report dict, calls)."""
+    import json
+    import videnc
+    frames = _blocky(n, seed, same=same)
+    cuts = [] if cut_every is None else list(range(cut_every, n, cut_every))
+    calls = dict(extract=[], timeline=0)
+    rng = np.random.default_rng(1)
+
+    def fake(src, w, h, fps, start, dur, ffmpeg, dither, **kw):
+        ch = kw.get("channels", 2)
+        calls["extract"].append((w, h, float(fps), ch))
+        rate, _s, real, pad = enc.audio_layout(fps, ch, raw=True)
+        return dict(orig=frames[:, :h, :w], chg=np.zeros(n), channels=ch, rate=rate,
+                    audio_bytes=bytes(rng.integers(0, 256, n * real, dtype=np.uint8)),
+                    abytes_real=real, abytes_pad=pad, nframes=n)
+
+    real_tl = enc.sparse_timeline
+
+    def counted(*a, **kw):
+        calls["timeline"] += 1
+        return real_tl(*a, **kw)
+
+    saved = (enc._extract_source, enc.detect_scene_cuts, enc.sparse_timeline, videnc.probe_dimensions)
+    enc._extract_source, enc.detect_scene_cuts = fake, (lambda chg: list(cuts))
+    enc.sparse_timeline, videnc.probe_dimensions = counted, (lambda *a, **k: (320, 256))
+    try:
+        with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+            def run(name, extra=()):
+                calls["extract"], calls["timeline"] = [], 0
+                out, rp = Path(td) / f"{name}.vid", Path(td) / f"{name}.json"
+                rc, text = _quiet(videnc.main, ["videnc", str(LIB / "videnc.py"), str(out),
+                                                "--ffmpeg", sys.executable, "--report", str(rp),
+                                                *extra])
+                return rc, text, out, json.loads(rp.read_text()), dict(calls)
+            yield run
+    finally:
+        (enc._extract_source, enc.detect_scene_cuts, enc.sparse_timeline,
+         videnc.probe_dimensions) = saved
+
+
+def _route_lines(text, head):
+    return [l.strip() for l in text.splitlines() if l.strip().startswith(head)]
+
+
+_ROUTE_BODY = (r"compressed plays this clip at (\d+\.\d+) frames a second on average, below the "
+               r"16\.67 the uncompressed route gives it at 320x256")
+
+
+@case(18, "route - best fit")
+def t18_route_best_fit():
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        got = [enc.uncompressed_best_fit(320, 256, 25, "auto"),
+               enc.uncompressed_best_fit(320, 195, 25, "auto"),
+               enc.uncompressed_best_fit(320, 200, 25, "auto"),
+               enc.uncompressed_best_fit(320, 256, 25, "mono"),
+               enc.uncompressed_best_fit(320, 256, 20, "auto"),
+               enc.uncompressed_best_fit(320, 256, 12, "auto")]
+    expect(got == [(16.67, "stereo"), (25, "stereo"), (25, "mono"), (16.67, "mono"),
+                   (16.67, "stereo"), None], f"best fits {got}")
+    expect(buf.getvalue() == "", f"notes printed: {buf.getvalue()!r}")
+
+
+@case(18, "route - resolve")
+def t18_route_resolve():
+    import videnc
+    saved = videnc.DEFAULT_ROUTE
+    try:
+        for default in ("compressed", "uncompressed"):
+            videnc.DEFAULT_ROUTE = default
+            dflt = (default, False, default == "compressed")
+            for argv, want in (
+                    ([], dflt),
+                    (["--fps", "16.67", "--shape", "320x192", "--dither", "0.3", "--direct-sound",
+                      "mono", "--start", "00:00:01", "--duration", "2"], dflt),
+                    (["--direct"], ("uncompressed", True, False)),
+                    (["--direct", "--default-route", "compressed"], ("uncompressed", True, False)),
+                    (["--compressed"], ("compressed", True, False)),
+                    (["--compressed", "--default-route", "uncompressed"], ("compressed", True, False)),
+                    (["--sparse-hold", "previous"], ("compressed", True, False)),
+                    (["--sparse-hold=hidden"], ("compressed", True, False)),
+                    (["--default-route", "uncompressed"], ("uncompressed", False, False)),
+                    (["--default-route", "compressed"], ("compressed", False, True)),
+                    (["--no-route-fallback"], (default, False, False)),
+                    (["--default-route", "compressed", "--no-route-fallback"],
+                     ("compressed", False, False))):
+                got = videnc.resolve_route(argv)
+                expect(got == want, f"DEFAULT_ROUTE {default} {argv}: {got}, want {want}")
+        msg = _exit_text(videnc.resolve_route, ["--compressed", "--direct"])
+        expect(msg.startswith("error: ") and "--compressed" in msg and "--direct" in msg
+               and "\n" not in msg, f"--compressed --direct: {msg!r}")
+        with tempfile.TemporaryDirectory() as td:
+            msg = _exit_text(videnc.main, _videnc_base(Path(td) / "x.vid") + ["--compressed", "--direct"])
+            expect("--compressed" in msg and "--direct" in msg, f"videnc --compressed --direct: {msg!r}")
+    finally:
+        videnc.DEFAULT_ROUTE = saved
+    expect(saved == "compressed", f"shipped DEFAULT_ROUTE {saved!r}")
+
+
+@case(18, "route - default compressed falls back")
+def t18_route_default_falls_back():
+    import re
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, calls = run("a")
+        notes = _route_lines(text, "note: compressed")
+        m = re.fullmatch(r"note: " + _ROUTE_BODY + r"; encoding uncompressed\. --compressed keeps "
+                         r"it compressed\.", notes[0]) if len(notes) == 1 else None
+        expect(m and float(m.group(1)) < 16.67, f"the note:\n{text}")
+        expect(rc == 0 and r["mode"] == "raw" and r["fps"] == 16.67 and r["route"] == "raw"
+               and r["route_fallback"] is True and r["uncompressed_fps"] == 16.67,
+               f"report {r['mode']} {r['fps']} {r.get('route')} {r.get('route_fallback')} "
+               f"{r.get('uncompressed_fps')}")
+        hdr = out.read_bytes()[:512]
+        expect((hdr[12] & 0x60) == 0 and hdr[9] == 2 and dec.validate(out) == [],
+               f"raw stereo file: flags {hdr[12]:#x} channels {hdr[9]}")
+        expect(calls["timeline"] >= 1 and calls["extract"][-1] == (320, 256, 16.67, 2),
+               f"calls {calls}")
+        expect(not _route_lines(text, "warning: compressed"), f"no warning:\n{text}")
+        start = [l for l in text.splitlines() if l.startswith("encoding ")]
+        expect(len(start) == 1 and "compressed route" in start[0] and "kit default" in start[0],
+               f"start line {start}")
+
+
+@case(18, "route - default compressed keeps sparse")
+def t18_route_default_keeps_sparse():
+    with _route_run(**_ROUTE_STILL) as run:
+        rc, text, out, r, _calls = run("a")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+               and r["route_fallback"] is False and r["uncompressed_fps"] == 16.67
+               and r["sparse_avg_fps"] >= 16.67 and out.read_bytes()[12] == 0x73,
+               f"report {r['mode']} {r.get('route')} {r['sparse_avg_fps']}")
+        expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:"),
+               f"no note:\n{text}")
+
+
+def _route_warns(extra):
+    import re
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, calls = run("a", extra)
+        w = _route_lines(text, "warning: compressed")
+        m = re.fullmatch(r"warning: " + _ROUTE_BODY + r"\.", w[0]) if len(w) == 1 else None
+        expect(m and float(m.group(1)) == round(r["sparse_avg_fps"], 1) < 16.67, f"the warning:\n{text}")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+               and r["route_fallback"] is False and r["uncompressed_fps"] == 16.67
+               and out.read_bytes()[12] == 0x73 and all(c[2] == 25.0 for c in calls["extract"]),
+               f"{extra}: report {r['mode']} {r.get('route')}, extract {calls['extract']}")
+        expect(not _route_lines(text, "note: compressed"), f"{extra}: no fallback note:\n{text}")
+        return text
+
+
+@case(18, "route - explicit compressed warns")
+def t18_route_explicit_warns():
+    text = _route_warns(["--compressed"])
+    start = [l for l in text.splitlines() if l.startswith("encoding ")]
+    expect(len(start) == 1 and "--compressed" in start[0], f"start line {start}")
+
+
+@case(18, "route - no-route-fallback warns")
+def t18_route_no_fallback_warns():
+    _route_warns(["--no-route-fallback"])
+
+
+@case(18, "route - default uncompressed")
+def t18_route_default_uncompressed():
+    import videnc
+    saved = videnc.DEFAULT_ROUTE
+    try:
+        with _route_run(**_ROUTE_STILL) as run:
+            for name, extra, default in (("a", ["--default-route", "uncompressed"], "compressed"),
+                                         ("b", [], "uncompressed")):
+                videnc.DEFAULT_ROUTE = default
+                rc, text, out, r, calls = run(name, extra)
+                expect(rc == 0 and r["mode"] == "raw" and r["fps"] == 16.67 and r["route"] == "raw"
+                       and r["route_fallback"] is False and r["uncompressed_fps"] == 16.67
+                       and calls["timeline"] == 0 and calls["extract"] == [(320, 256, 16.67, 2)],
+                       f"{name}: report {r['mode']} {r['fps']} {r.get('route')}, calls {calls}")
+                expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:"),
+                       f"{name}: quiet:\n{text}")
+            # no rate of RAW_RATES at or under --fps: compressed with a note
+            videnc.DEFAULT_ROUTE = "uncompressed"
+            rc, text, out, r, calls = run("c", ["--fps", "12"])
+            notes = _route_lines(text, "note: the uncompressed route")
+            expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+                   and r["route_fallback"] is True and r["uncompressed_fps"] is None
+                   and len(notes) == 1 and "320x256" in notes[0] and "compressed" in notes[0],
+                   f"c: report {r['mode']} {r.get('route')} {r.get('route_fallback')}:\n{text}")
+    finally:
+        videnc.DEFAULT_ROUTE = saved
+
+
+@case(18, "route - fallback refused by raw keeps sparse")
+def t18_route_fallback_refused():
+    real = enc.raw_debt_check
+
+    def never_ok(*a, **kw):
+        return dict(real(*a, **kw), ok=False, frame=0)
+
+    with _route_run(**_ROUTE_HEAVY) as run:
+        enc.raw_debt_check = never_ok
+        try:
+            rc, text, out, r, _calls = run("a")
+        finally:
+            enc.raw_debt_check = real
+        first = _route_lines(text, "note: compressed")
+        second = _route_lines(text, "note: the uncompressed route")
+        expect(len(first) == 1 and first[0].endswith("encoding uncompressed. --compressed keeps it compressed."),
+               f"first note:\n{text}")
+        expect(second == ["note: the uncompressed route cannot play this clip's scene cuts at 320x256 "
+                          "and 16.67 frames a second; keeping it compressed."], f"second note:\n{text}")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+               and r["route_fallback"] is False and r["uncompressed_fps"] == 16.67
+               and out.read_bytes()[12] == 0x73 and dec.validate(out) == [],
+               f"report {r['mode']} {r.get('route')} {r.get('route_fallback')}")
+        expect(not any(l.strip().startswith("error:") for l in text.splitlines()), f"no error line:\n{text}")
+
+
 def main():
     passed, failed, skipped = 0, 0, 0
     last_step = None
