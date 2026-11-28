@@ -1027,6 +1027,8 @@ class ClockNr(dict):
 
     def get(self, n, default=0):
         if n in (0x1E, 0x1F):
+            if n == 0x1F:
+                self.mc.lsb_reads.append(self.mc.abs_t())
             v = self.mc.cvc()
             return v >> 8 if n == 0x1E else v & 0xFF
         return dict.get(self, n, default)
@@ -1056,7 +1058,7 @@ class SpaMachine(vc.LoopMachine):
         self.phase, self.now = phase, 0
         t248 = TICK_CVC * line_t + TICK_T
         self.next_tick = phase + (t248 - phase) % self.field
-        self.progs, self.shots, self.wlog = [], [], []
+        self.progs, self.shots, self.wlog, self.lsb_reads = [], [], [], []
 
     def abs_t(self):
         return self.phase + self.now
@@ -1259,7 +1261,8 @@ def spa_session(buf, w, h, ch, loop=False, passes=1, lines=311, line_t=1824, cop
                       "early": want_early(lines, h, 0 if ch == 2 else 1)}
 
 
-def spa_run(mc, card, info, stop_loops, delays=None, budget=60_000_000, teardown=False):
+def spa_run(mc, card, info, stop_loops, delays=None, budget=60_000_000, teardown=False,
+            extra=None):
     """vid_run from ld (vidDecSp),sp before .ixp1 (the preload, the CTC arm at the field tick)
     through the frame loop until its stop_loops-th return to .frameloop, vid_run.restore or an
     abort, on the clock (the copper and frameCounter stepped). CTC 0's raw handler is
@@ -1267,8 +1270,8 @@ def spa_run(mc, card, info, stop_loops, delays=None, budget=60_000_000, teardown
     when it reads a byte the pump has not written. delays: {section: T} spent once,
     interrupts on, at that section's paint entry. teardown: from vid_run.restore on into the
     restore body (vid_win_close_h and the DEBUG vid_play_close skipped, the frees trapped) to
-    its hop back. Records label arrivals, spa_post's due point and ready time, interrupt-off
-    spans in SPA_PAGE code. -> dict."""
+    its hop back. Records label arrivals (extra: more, {address: (name, MMU6 page or None)}),
+    spa_post's due point and ready time, interrupt-off spans in SPA_PAGE code. -> dict."""
     cpu = mc.cpu
     start = S("vid_run.ixp1") - 4
     cpu.sp = STACK
@@ -1287,7 +1290,8 @@ def spa_run(mc, card, info, stop_loops, delays=None, budget=60_000_000, teardown
     for n in SPA_LABELS:
         labels[S(n)] = (n, None if S(n) >= 0xE000 else
                         SCHED_PAGE if n == "vid_spa_go" else S("SPA_PAGE"))
-    paint = {a: (None if a >= 0xE000 else SCHED_PAGE) for a in paint}
+    labels.update(extra or {})
+    paint = {a:(None if a >= 0xE000 else SCHED_PAGE) for a in paint}
     post, ready = S("spa_post"), S("spa_post.ready")
     spa_pg = S("SPA_PAGE")
     skip = {S(n) for n in ("vid_win_close_h", "vid_play_close") if n in SYMS}
@@ -1550,12 +1554,14 @@ def check_counts(mc, r, kinds, n, what, slip=0):
 
 
 def run_clip(kinds, w=320, h=256, ch=2, seed=1, delays=None, what="clip", loop=False,
-             passes=1, stop_loops=999, urun_ok=False, **kw):
+             passes=1, stop_loops=999, urun_ok=False, extra=None, **kw):
     """A clip of the kinds through vid_run to its drain's end (or stop_loops), every switch
-    invariant checked. -> (mc, card, info, r, buf, switches)."""
+    invariant checked; extra: spa_run's, or a function of the machine giving it.
+    -> (mc, card, info, r, buf, switches)."""
     buf, _ = spa_clip(w, h, ch, kinds, seed=seed)
     mc, card, info = spa_session(buf, w, h, ch, loop=loop, passes=passes, **kw)
-    r = spa_run(mc, card, info, stop_loops=stop_loops, delays=delays)
+    r = spa_run(mc, card, info, stop_loops=stop_loops, delays=delays,
+                extra=extra(mc) if callable(extra) else extra)
     if not loop and (r["why"] is None or r["why"][0] != "vid_run.restore"):
         raise Fail(f"{what}: ended with {r['why']}")
     if not loop and card.pos != len(card.stream):
@@ -2280,45 +2286,310 @@ def case_switch_other_rasters():
                      what=f"L {lines} h {h}", urun_ok=True)
 
 
-def model_check(mc, r, info, sws, poll_t, arm_t):
-    """Each picture's machine switch against SwitchModel.switch for the machine's own ready
-    time, due point and previous switch. A direct switch is the sample of the pass that
-    decided it. -> [(section, machine s, model s, how, model how, decision to write T)]."""
-    lines, lt = info["lines"], info["line_t"]
-    arm = r["arm"]
-    lat = (arm - (TICK_CVC * lt + TICK_T)) % (lines * lt)
-    ras = sw.Raster(lines, lt, TICK_CVC, TICK_T, lat)
-    form = form_of(info["ch"])
-    m = sw.SwitchModel(info["h"], form, ras, poll_t=poll_t, arm_t=arm_t)
-    tpb = TICK / (2 if info["ch"] == 2 else 1)
-    m.early_t = info["early"] * tpb
+RD_HL = 10                  # vid_raw_rdv entry to its HL' read (jp, then di): the play position
+
+
+def call_after(mem, start, target, n=200):
+    """The address after the first call target at or after start; mem(a, n) -> bytes."""
+    want = bytes((0xCD, target & 0xFF, target >> 8))
+    for a in range(start, start + n):
+        if mem(a, 3) == want:
+            return a + 3
+    raise Fail(f"no call ${target:04X} within {n} bytes of ${start:04X}")
+
+
+def cost_labels(mc):
+    """spa_run's extra labels for the cost walk: the frame loop's return from vid_decode_any,
+    the trampoline's from vid_spa_go, vid_raw_frame, KQ and its return in vid_spa_go (page A),
+    spa_direct, the copper loads A and B, spa_confirm."""
+    pa = SCHED_PAGE * SLOT - 0xC000
+    sp = S("SPA_PAGE")
+
+    def hot(a, n):
+        return bytes(mc.mem[a:a + n])
+
+    def pga(a, n):
+        return bytes(mc.phys[pa + a:pa + a + n])
+    return {call_after(hot, S("vid_run.fed"), S("vid_decode_any")): ("dec_ret", None),
+            call_after(hot, S("vid_spa_frame"), S("vid_spa_go")): ("go_ret", None),
+            S("vid_raw_frame"): ("rawf", None), S("vid_spa_kqn"): ("kqn", SCHED_PAGE),
+            call_after(pga, S("vid_spa_go"), S("vid_spa_kqn")): ("kqn_ret", SCHED_PAGE),
+            S("spa_direct"): ("spa_direct", sp), S("spa_cu_A"): ("cu_a", sp),
+            S("spa_cu_B"): ("cu_b", sp), S("spa_confirm"): ("conf", sp)}
+
+
+def _at(ms, name, after=-1):
+    return next((t for n, t in ms if n == name and t > after), None)
+
+
+def walk_sections(mc, r, kinds, info):
+    """Per section from a cost_labels run: T samples of the switch path (dict of lists, names
+    as SPARSE_K: pre_t, post_t, pend (post_t after a confirmed copper switch), scr_t (previous
+    switch to step 2 after a screen wait), w2_t, poll_t, sec_sparse, sec_full, sec_none,
+    arm_direct, arm_copper, arm_next and the path offsets; wrap: cu_a when the line is below
+    bot_c; stale: a step 3 pass on topm in a window that is not fresh), and one row a picture: (section, kind, ready = step 2's start, NR $12 change T,
+    how, return T, due tick T, the clip's last section)."""
+    marks = {}
+    for n, s, t, _c in r["marks"]:
+        marks.setdefault(s, []).append((n, t))
+    wl = {}
+    for n, v, _c, s, t, src in mc.wlog:
+        wl.setdefault(s, []).append((n, v, t, src))
+    lsb = sorted(mc.lsb_reads)
+
+    def lsb_at(t):
+        return next(x for x in lsb if x >= t)
+    sws = l2_switches(mc)
     ticks = r["ticks"]
-    out, prev_s = [], None
-    for k, p in enumerate(r["posts"]):
-        if k >= len(sws) or "ready" not in p:
+    bot = info["win"].bot_c
+    out ={k: [] for k in ("pre_t", "post_t", "pend", "scr_t", "w2_t", "poll_t", "sec_sparse",
+                           "sec_full", "sec_none", "arm_direct", "arm_copper", "arm_next")
+           + sw.PATH_KEYS}
+    rows, pic, prev_src = [], 0, None
+    posts = {p["section"]: p for p in r["posts"]}
+    for s in range(len(kinds)):
+        ms = marks.get(s, [])
+        k = kinds[s]
+        t0 = _at(ms, "vid_spa_frame")
+        ret = _at(ms, "dec_ret", t0 if t0 is not None else -1)
+        if t0 is None or ret is None:
             break
-        due = next((t for c, t in ticks if c >= p["due"]), None)
-        if due is None:
-            break
-        t, v, src, _c = sws[k]
-        lat = 0
+        last = s == len(kinds) - 1
+        if k == 3:
+            if 0 < s and not last:
+                out["sec_none"].append(ret - t0)
+            continue
+        go, post = _at(ms, "vid_spa_go"), _at(ms, "spa_post")
+        if _at(ms, "conf", t0) > go:                    # no palette wait in spa_pre
+            out["pre_t"].append(go - t0)
+        if k == 2:
+            out["sec_sparse"].append(_at(ms, "kqn") - go + post - _at(ms, "kqn_ret"))
+        else:
+            out["sec_full"].append(_at(ms, "rawf") - go + post - _at(ms, "go_ret"))
+        w2 = _at(ms, "spa_post.w2", post)
+        conf, ready = _at(ms, "conf", post), _at(ms, "spa_post.ready", post)
+        sw_t, sw_v, src, _c = sws[pic]
+        if ready - conf < 150:
+            out["pend" if prev_src == "cu" else "post_t"].append(w2 - post)
+        elif prev_src == "cu":
+            out["scr_t"].append(w2 - sws[pic - 1][0])
+        seq = [(n, t) for n, t in ms if t >= w2]
+        w2s = [t for n, t in seq if n == "spa_post.w2"]
+        polls = [t for n, t in seq if n == "spa_post.poll"]
+        out["w2_t"] += [b - a for a, b in zip(w2s, w2s[1:])]
+        out["w2_s"].append(_at(seq, "vid_raw_rdv", w2) + RD_HL - w2)
+        if polls:
+            lw = max(t for t in w2s if t < polls[0])
+            out["w2_x"].append(_at(seq, "vid_raw_rdv", polls[0]) - _at(seq, "vid_raw_rdv", lw))
+        for a, b in zip(polls, polls[1:]):
+            if not any(n in ("spa_post.due", "spa_direct") and a < t < b for n, t in seq):
+                cv = _at(seq, "spa_cvc", a)
+                stale = cv < b and mc.raster(lsb_at(cv))[0] == info["win"].topm
+                out["stale" if stale else "poll_t"].append(b - a)
+                if cv < b:
+                    out["cvc"].append(lsb_at(cv) - _at(seq, "vid_raw_rdv", a) - RD_HL)
+        due, dr = _at(seq, "spa_post.due"), _at(seq, "spa_direct")
+        rd = (max(t for n, t in seq if n == "vid_raw_rdv" and t < due) + RD_HL
+              if due is not None else None)
+        if due is not None and (dr is None or due < dr):
+            out["due_cvc"].append(lsb_at(_at(seq, "spa_cvc", due)) - rd)
+        cu = [t for n, v, t, sr in wl.get(s, []) if n == 0x62 and v == 0x40 and sr == "cpu"]
         if src == "cpu":
             how = "direct"
-            # the deciding pass's sample: its play pointer read when D had passed, else its
-            # cvc read (the topm line)
-            ps = [m[2] for m in r["marks"] if m[0] == "spa_post.poll" and m[2] < t][-1]
-            rd = min(m[2] for m in r["marks"] if m[0] == "vid_raw_rdv" and m[2] > ps)
-            cv = min(m[2] for m in r["marks"] if m[0] == "spa_cvc" and m[2] > rd)
-            dec = rd if rd >= due else cv
-            lat, t = t - dec, dec
+            rr = lsb_at(_at(seq, "spa_cvc", dr))
+            if due is not None and due < dr:
+                out["due_rr"].append(rr - rd)
+                out["due_wr"].append(sw_t - rd)
+            else:
+                cv = lsb_at(_at(seq, "spa_cvc", max(t for t in polls if t < dr)))
+                out["topm_rr"].append(rr - cv)
+                out["topm_wr"].append(sw_t - cv)
+            if not last:
+                out["arm_direct"].append(ret - sw_t)
         else:
-            prog = [w for tp, w in mc.progs if tp < t][-1]
+            prog = [w for tp, w in mc.progs if tp < sw_t][-1]
             how = "next" if prog[1] & 0x8000 else "copper"
-        res = m.switch(p["ready"] - arm, due - arm,
-                       None if prev_s is None else m.window_id(prev_s), prev_s)
-        out.append((p["section"], t - arm, res.s, how, res.how, lat))
-        prev_s = t + lat - arm
+            # spa_inw's wrap branch (the line below bot_c): the terms are the branch not taken
+            wrap = mc.raster(lsb_at(_at(seq, "spa_cvc", due)))[0] < bot
+            if how == "copper":
+                out["wrap" if wrap else "cu_a"].append(cu[-1] - rd)
+            if not last and not wrap:
+                out["arm_" + how].append(ret - rd)
+        dt = next((t for c, t in ticks if c >= posts[s]["due"]), None)
+        rows.append((s, k, w2, sw_t, how, ret, dt, last))
+        prev_src = src
+        pic += 1
+    return out, rows
+
+
+COST_RUNS = (((3, 1, 0, 0, 2, 2, 3, 2, 2, 3, 2, 2, 1, 0, 0, 2, 2), 52, None),
+             ((3, 1, 0, 0) + (2,) * 36, 49, (49, 0.0, 1.2, 4, 40)),
+             ((3, 1, 0, 0) + (2,) * 12, 51, (51, 0.85, 0.2, 4, 16)))
+_COSTS = {}
+
+
+def cost_run(i):
+    """COST_RUNS[i] through run_clip with cost_labels, cached: (mc, info, r, samples, rows).
+    Delays (seed, base, spread, first, end): base + spread x random periods at sections
+    first..end - 1."""
+    if i not in _COSTS:
+        kinds, seed, dl = COST_RUNS[i]
+        delays = None
+        if dl:
+            rng = random.Random(dl[0])
+            real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+            delays = {g: int((dl[1] + dl[2] * rng.random()) * real * 896)
+                      for g in range(dl[3], dl[4])}
+        mc, _card, info, r, _buf, _sws = run_clip(kinds, seed=seed, delays=delays,
+                                                  what=f"costs {seed}", urun_ok=True,
+                                                  extra=cost_labels)
+        out, rows = walk_sections(mc, r, kinds, info)
+        _COSTS[i] = (mc, info, r, out, rows)
+    return _COSTS[i]
+
+
+def page_op_t():
+    """T of each next-page op of page_op_pair through vid_spa_kq: from the decoder loop's
+    .lp that reads it to the next .lp (dispatch, spa_ctlr, spa_pgc)."""
+    prev, tgt = page_op_pair()
+    plan = sps.plan_picture(prev, tgt)
+    mc = base()
+    put_surface(mc, prev)
+    mc.sync()
+    mc.set_card(frame_card(sps.picture_bytes(plan)))
+    cpu = mc.cpu
+    cpu.c, cpu.e = PORT_SPI, FIRST
+    cpu.sp = STACK
+    cpu.push(RET)
+    cpu.pc = S("vid_spa_kq")
+    lp, pgc = S("vid_spa_kqn.lp"), S("spa_pgc")
+    t, ev = 0, []
+    while cpu.pc != RET:
+        if cpu.pc in (lp, pgc):
+            ev.append((cpu.pc, t))
+        t += tstep(mc)
+        if t > 20_000_000:
+            raise Fail("page_op_t: did not return")
+    got = []
+    for i, (pc, tt) in enumerate(ev):
+        if pc == pgc:
+            got.append(next(x for p, x in ev[i:] if p == lp)
+                       - max(x for p, x in ev[:i] if p == lp))
+    if len(got) != plan.page_ops:
+        raise Fail(f"page_op_t: {len(got)} page ops timed, the plan has {plan.page_ops}")
+    return got
+
+
+def _med(v):
+    v = sorted(v)
+    return v[len(v) // 2] if v else None
+
+
+def player_costs():
+    """The image's switch path T as SPARSE_K names them (medians over COST_RUNS; page_t from
+    page_op_t; pend_t = post_t after a confirmed copper switch less post_t; path offsets in
+    "path", arm_t a dict), with sound handlers at 0 T: unarmed CPU T."""
+    if "player" not in _COSTS:
+        sm = {}
+        for i in range(len(COST_RUNS)):
+            for k, v in cost_run(i)[3].items():
+                sm.setdefault(k, []).extend(v)
+        c = {k: _med(sm[k]) for k in ("pre_t", "post_t", "scr_t", "sec_sparse", "sec_full",
+                                      "sec_none")}
+        # passes: the mean (DEBUG's divider call makes one in 250 longer)
+        c.update({k: round(sum(sm[k]) / len(sm[k]), 2) for k in ("w2_t", "poll_t")})
+        c["pend_t"] = _med(sm["pend"]) - c["post_t"]
+        c["page_t"] = _med(page_op_t())
+        c["arm_t"] = {n: _med(sm["arm_" + n]) for n in ("direct", "copper", "next")}
+        c["path"] = {k: _med(sm[k]) for k in sw.PATH_KEYS if sm[k]}
+        c["path"]["wrap"] = _med(sm["wrap"]) - c["path"]["cu_a"]
+        c["path"]["stale"] = _med(sm["stale"]) - _med(sm["poll_t"])
+        _COSTS["player"] = c
+    return _COSTS["player"]
+
+
+def model_rows(i, k):
+    """COST_RUNS[i]'s pictures against SwitchModel (nxv2enc.sparse_switch_model with the terms
+    k, cpu 1) given the machine's own step 2 start, due tick, previous switch and palette:
+    [(section, machine s, model s, how, model how, machine return, model return)]."""
+    mc, info, r, _out, rows = cost_run(i)
+    lines, lt = info["lines"], info["line_t"]
+    arm = r["arm"]
+    ras = sw.Raster(lines, lt, TICK_CVC, TICK_T, (arm - (TICK_CVC * lt + TICK_T)) % (lines * lt))
+    m = nxv2enc.sparse_switch_model(info["h"], form_of(info["ch"]), ras, k)
+    m.early_t = info["early"] * TICK / (2 if info["ch"] == 2 else 1)
+    got, prev = [], None
+    for s, kind, ready, sw_t, how, ret, dt, last in rows:
+        if dt is None:
+            break
+        res = m.switch(ready - arm, dt - arm, None if prev is None else m.window_id(prev), prev,
+                       pal=kind == 1)
+        # the last section's return carries spa_end's confirm and the drain's pacing: not compared
+        got.append((s, sw_t - arm, res.s, how, res.how, ret - arm, ret - arm if last else res.ret))
+        prev = sw_t - arm
+    return got
+
+
+# T: model write and return against the machine's. A read meeting D - E within a pass's spread
+# can land a pass apart (97 T seen); the first picture polls with the stop key not yet armed
+# (117 T); the rest agree within 60 T.
+AGREE_S, AGREE_RET = 100, 120
+
+
+def case_switch_model():
+    """Model agreement: COST_RUNS 1 and 2 (40 sections with paint delays of 0 to 1.2 periods;
+    16 with 0.85 to 1.05), 320x256 stereo: for every picture SwitchModel (the player_costs
+    terms) given the machine's step 2 start, due point, previous switch and palette gives the
+    same how, the NR $12 write within AGREE_S T of the machine's and the return to the frame
+    loop within AGREE_RET."""
+    k = player_costs()
+    rows = model_rows(1, k) + model_rows(2, k)
+    bad = [x for x in rows if x[3] != x[4] or abs(x[1] - x[2]) > AGREE_S
+           or abs(x[5] - x[6]) > AGREE_RET]
+    hows = {h: sum(x[3] == h for x in rows) for h in ("direct", "copper", "next")}
+    print(f"    agreement: {len(rows)} pictures {hows}, write within "
+          f"{max(abs(x[1] - x[2]) for x in rows):.0f} T, return within "
+          f"{max(abs(x[5] - x[6]) for x in rows):.0f} T")
+    if bad or len(rows) < 45 or not all(hows.values()):
+        raise Fail(f"model: {len(rows)} pictures {hows}, disagreements (section, machine s, "
+                   f"model s, how, model how, machine ret, model ret): {bad[:6]}")
+
+
+def _flat(c):
+    """{name: T}: arm_t and path entries as arm_t.<n> and path.<n>."""
+    out = {}
+    for k, v in c.items():
+        if isinstance(v, dict):
+            out.update({f"{k}.{n}": x for n, x in v.items()})
+        else:
+            out[k] = v
     return out
+
+
+PIN = ("pre_t", "post_t", "pend_t", "scr_t", "w2_t", "poll_t", "sec_sparse", "sec_full",
+       "sec_none", "page_t", "arm_t.direct", "arm_t.copper", "arm_t.next") \
+    + tuple("path." + k for k in sw.PATH_KEYS if k != "back")
+
+
+def case_costs_pinned():
+    """SPARSE_K against the DEBUG player (the build whose play log a sitting is judged by): the
+    trampoline and spa_pre (no wait), spa_post to step 2 (no wait, and after a confirmed copper
+    switch), the screen wait's tail, a step 2 and a step 3 pass, the paint sections outside
+    the decoder and vid_raw_frame, a kind 3 section, one next-page op, the returns after a
+    direct, copper and next-window switch, the path offsets: each within 5 percent, or 30 T
+    when that is more. Skipped on another build."""
+    if not bench_image() or "nxbQuietImage" in SYMS:
+        raise Skip("SPARSE_K is pinned to the DEBUG build")
+    got = _flat(player_costs())
+    k = _flat(nxv2enc.SPARSE_K)
+    bad = []
+    for n in PIN:
+        m, want = got.get(n), k.get(n)
+        if m is None or want is None or abs(m - want) > max(0.05 * want, 30):
+            bad.append(f"{n} {want} against {m}")
+    print("    player: " + ", ".join(f"{n} {got.get(n)}" for n in PIN))
+    if bad:
+        raise Fail("SPARSE_K off the player: " + "; ".join(bad))
 
 
 def pass_t(r, label):
@@ -2328,31 +2599,8 @@ def pass_t(r, label):
     return d[len(d) // 2] if d else None
 
 
-def case_switch_model():
-    """Model agreement: 40 sections (kinds 3, 1, 0, 0 then kind 2), random paint delays (0 to
-    1.2 periods), 320x256 stereo: for every picture the machine's switch is within poll_t +
-    100 T of SwitchModel.switch given the machine's ready time, due point and previous switch
-    (poll_t the machine's measured poll pass, arm_t its copper arm), and how is equal; a
-    direct switch is compared at the deciding sample of its pass (the play pointer read, or
-    the cvc read on the topm line); its write follows by the decision-to-write path."""
-    kinds = (3, 1, 0, 0) + (2,) * 36
-    rng = random.Random(49)
-    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
-    delays = {g: int(rng.random() * 1.2 * real * 896) for g in range(4, 40)}
-    mc, card, info, r, buf, sws = run_clip(kinds, seed=49, delays=delays, what="model",
-                                           urun_ok=True)
-    poll_t = pass_t(r, "spa_post.poll")
-    rows = model_check(mc, r, info, sws, poll_t, SPA_COST.get("arm", 0))
-    bad = [x for x in rows if x[3] != x[4] or abs(x[1] - x[2]) > poll_t + 100]
-    MODEL_ROWS[:] = rows
-    if bad or len(rows) < 30:
-        raise Fail(f"model: poll {poll_t} T, {len(rows)} pictures compared, disagreements "
-                   f"(section, machine, model, how, model how): {bad[:6]}")
-
-
 SPA_COST = {}
 SAMPLES = ("vid_raw_rdv", "spa_cvc")
-MODEL_ROWS = []
 
 
 def case_switch_costs():
@@ -3061,6 +3309,7 @@ CASES = [
     (38, "switch - end of clip while pending", case_switch_end_pending),
     (38, "switch - other rasters", case_switch_other_rasters),
     (38, "switch - model agreement", case_switch_model),
+    (40, "sparse costs - pinned to the player", case_costs_pinned),
     (39, "report - switch row", case_report_switch_row),
     (40, "cache flush - open succeeds after the flush", case_flush_succeeds),
     (40, "cache flush - third screen run", case_flush_third_screen),

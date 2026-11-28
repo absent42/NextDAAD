@@ -9723,8 +9723,8 @@ def _sw_line(r, t):
 def t17_switch_rows():
     import nxv2switch as sw
     expect(sw.START_LAT_T == 700 and sw.BENCH == sw.Raster(311, 1824, 248, 8, 700), "BENCH")
-    expect((sw.COPPER_T, sw.T_PER_BYTE, sw.TO_FIELDS)
-           == (56, {"stereo": 896.0, "mono": 1799.64}, 3), "constants")
+    expect((sw.COPPER_T, sw.COPPER_PAL_T, sw.COPPER_NOW_T, sw.T_PER_BYTE, sw.TO_FIELDS)
+           == (52, 1, 5, {"stereo": 896.0, "mono": 1799.64}, 3), "constants")
     # E = one byte under the row gap G = L - window lines
     got = [sw.early_bytes(h, f, sw.BENCH) for h in (256, 136) for f in ("stereo", "mono")]
     expect(got == [522, 259, 277, 137], f"early_bytes {got}")
@@ -9935,6 +9935,66 @@ def t17_switch_pending_previous():
         s2 = m.switch(max(end2, s1.s), d2, s1.window, prev_s=s1.s)
         expect(s2.window is not None and s2.window > s1.window and s2.s > s1.s,
                f"D {(d2 - s1.s) / r.line_t:.0f} lines after: {s2} against {s1}")
+
+
+@case(17, "switch model - player path")
+def t17_switch_player_path():
+    import random
+    import nxv2switch as sw
+    k = enc.SPARSE_K
+    p = k["path"]
+    for r in (sw.BENCH, sw.Raster(312, 1792, 248, 8, 700), sw.Raster(264, 1824, 216, 8, 700)):
+        for h in (256, 136):
+            m = enc.sparse_switch_model(h, "stereo", r, k)
+            w = m.window
+            tag = f"L={r.lines} h={h}"
+            # a late picture ready across the window's last two lines: a direct write only when
+            # the re-read under DI still sees the window, else the player backs off and the
+            # model gives program A at the next window
+            got = set()
+            base = _sw_t(r, 3, w.topm - 1)
+            win = m.window_id(base)
+            for i in range(0, 2 * r.line_t, 16):
+                ready = base + i
+                s = m.switch(ready, ready - 10 * r.line_t, None)
+                if s.how == "direct":
+                    w1 = m._wrap(s.decided + p["due_cvc"])
+                    rr = s.decided + p["due_rr"] + w1
+                    expect(w.in_window(_sw_line(r, rr)) and s.window == win
+                           and abs(s.s - s.decided - p["due_wr"] - w1 - m._wrap(rr)) < 1e-6
+                           and abs(s.ret - s.s - k["arm_t"]["direct"]) < 1e-6,
+                           f"{tag} ready topm-1+{i}: {s}, re-read on line {_sw_line(r, rr)}")
+                    got.add("direct")
+                else:
+                    c1 = s.decided + p["due_cvc"]
+                    expect(s.how == "copper" and s.window == win + 1
+                           and abs(s.ret - s.decided - k["arm_t"]["copper"] - m._wrap(c1)
+                                   - m._wrap(s.decided + p["cu_a"] + m._wrap(c1))) < 1e-6,
+                           f"{tag} ready topm-1+{i}: {s}")
+                    # backed off: the first read saw the window, its re-read did not
+                    c0 = ready + p["w2_s"] + p["w2_x"] + p["due_cvc"]
+                    got.add("back" if w.in_window(_sw_line(r, c0)) else "copper")
+            expect(got == {"direct", "back", "copper"}, f"{tag}: outcomes {got}")
+            # random ready and D: every write in the window or topm + 1 (after a re-read on
+            # topm), one switch a window, never before ready
+            rng = random.Random(r.lines + h)
+            field = r.lines * r.line_t
+            prev, last, hows = None, field, set()
+            for i in range(300):
+                ready = last + (rng.uniform(0, 3 * r.line_t) if rng.random() < 0.25
+                                else rng.uniform(0, 2 * field))
+                d = ready + rng.uniform(-field, 2 * field)
+                s = m.switch(ready, d, None if prev is None else prev.window,
+                             None if prev is None else prev.s, pal=rng.random() < 0.2)
+                hows.add(s.how)
+                ln = _sw_line(r, s.s)
+                expect(w.in_window(ln) or ln == (w.topm + 1) % r.lines,
+                       f"{tag} #{i}: {s} on line {ln}")
+                expect(s.window is not None and (prev is None or s.window > prev.window),
+                       f"{tag} #{i}: {s} after {prev}")
+                expect(s.s >= ready and s.ret >= s.decided >= ready, f"{tag} #{i}: {s}")
+                prev, last = s, max(s.s, s.ret)
+            expect(hows == {"direct", "copper", "next"}, f"{tag}: kinds {hows}")
 
 
 # =======================================================================
@@ -10230,6 +10290,7 @@ def t18_sparse_sound_sections():
 def t18_sparse3_gate():
     import json
     import nxv2sparse as sps
+    import nxv2switch as sw
     fit = json.loads((ROOT / "tests" / "core303" / "results" / "2026-11-27-ks3-legSPA1"
                       / "fit.json").read_text())
     q, k = fit["fit"]["QA"], enc.SPARSE_K
@@ -10238,9 +10299,12 @@ def t18_sparse3_gate():
            and abs(q["tf"] - k["tf"]) < 1.0
            and all(abs(fit["armed"][f] - k["armed"][f]) < 1e-5 for f in ("stereo", "mono")),
            f"SPARSE_K {k} against the fit")
-    expect((k["open_t"], k["sec_sparse"], k["sec_full"], k["sec_none"], k["fast_open"])
-           == (50.0, 720.0, 430.0, 200.0, 104.0), "the part 2 listing terms")
-    expect(all(k[t] > 0 for t in ("page_t", "pre_t", "post_t", "arm_t", "poll_t")),
+    expect((k["open_t"], k["fast_open"]) == (50.0, 104.0), "the part 2 listing terms")
+    # the section and switch path terms are pinned to the player by sparse_contract
+    expect(all(k[t] > 0 for t in ("sec_sparse", "sec_full", "sec_none", "page_t", "pre_t",
+                                  "post_t", "poll_t", "w2_t"))
+           and all(v > 0 for v in k["arm_t"].values())
+           and set(k["path"]) == set(sw.PATH_KEYS),
            "the three-screen terms")
     expect(k["play"] == 1.03 and enc.SPARSE_LATE_MARGIN == 0.1,
            f"KS3 playback terms: play {k['play']}, margin {enc.SPARSE_LATE_MARGIN}")
@@ -10260,7 +10324,7 @@ def t18_sparse3_gate():
             a = k["armed"][form]
             old = (a * (g["entries"] * q["te"] + sec * (512 * q["tb"] - 104) + q["tf"] + enc.RAW_FRAME_OV_T)
                    + enc.RAW_K[form]["tf"] + glue)
-            new = enc.sparse_picture_t(plan, form, old_k) / k["play"] - a * (50 * sec + 720)
+            new = enc.sparse_picture_t(plan, form, old_k) / k["play"] - a * (50 * sec + k["sec_sparse"])
             expect(abs(new / old - 1) < 2e-4, f"slot {slot} {form}: {new:.0f} against {old:.0f}")
             plan.page_ops = 3
             more = enc.sparse_picture_t(plan, form) - enc.sparse_picture_t(
@@ -10324,7 +10388,9 @@ def t18_sparse3_parity():
     paths = {c: cache / f"VIDEO_{c}_ex.npz" for c in want}
     if not all(p.exists() for p in paths.values()):
         skip(f"extraction cache absent: {cache}")
-    proto = dict(te=92.83, play=1.0, page_t=0.0, pre_t=0.0, post_t=0.0, arm_t=0.0, poll_t=0.0)
+    proto = dict(te=92.83, play=1.0, page_t=0.0, pre_t=0.0, post_t=0.0, arm_t=0.0, poll_t=0.0,
+                 w2_t=None, path={}, pend_t=0.0, scr_t=0.0,
+                 sec_sparse=720.0, sec_full=430.0, sec_none=200.0)
     for c, (fps, out) in want.items():
         z = np.load(paths[c])
         ex = dict(orig=z["orig"], chg=z["chg"], nframes=len(z["orig"]))

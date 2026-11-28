@@ -5524,16 +5524,25 @@ SPARSE_K = dict(
     fast_open=104.0,     # T less a sector: the player's open (VR_ENT_FAST)
     open_t=50.0,         # T more a sector: spa_sec counts spaLeft
     armed={"stereo": 1.06177, "mono": 1.00747},
-    sec_sparse=720.0,    # vid_spa_frame a kind 2 section
-    sec_full=430.0,      # a kind 0 or 1 section, beyond vid_raw_frame
-    sec_none=200.0,      # a kind 3 section
     play=1.03,           # kind 2 work over these terms: KS3 playback 2026-11-28 slips
-    # three-screen switch, provisional estimates until measured on the player
-    page_t=320.0,        # one next-page op: dispatch, spa_ctlr, spa_pgc
-    pre_t=200.0,         # spa_pre and the trampoline, a picture
-    post_t=250.0,        # spa_post up to the first poll
-    arm_t=350.0,         # direct write and marker load, or a copper load, to the return
-    poll_t=200.0)        # one poll pass
+    # the DEBUG player's section and switch path, unarmed CPU T measured on the clocked
+    # machine (tests/sparse_contract.py, "sparse costs - pinned to the player")
+    sec_sparse=366.0,    # vid_spa_go a kind 2 section, outside the decoder
+    sec_full=102.0,      # vid_spa_go a kind 0 or 1 section, outside vid_raw_frame
+    sec_none=483.0,      # a kind 3 section, vid_spa_frame to the frame loop
+    page_t=325.0,        # one next-page op: dispatch, spa_ctlr, spa_pgc
+    pre_t=453.0,         # vid_spa_frame and spa_pre to vid_spa_go
+    post_t=426.0,        # spa_post to step 2
+    pend_t=103.0,        # more when spa_confirm finds the copper switch made
+    scr_t=221.0,         # a screen wait: the copper switch to step 2
+    w2_t=422.03,         # one step 2 pass
+    poll_t=514.03,       # one step 3 pass
+    # to the frame loop: from the write (direct), from the deciding read (programs A, B)
+    arm_t={"direct": 612.0, "copper": 1520.0, "next": 1431.0},
+    # nxv2switch.PATH_KEYS; back is the listing's (re-read to the next pass's read)
+    path={"w2_s": 207.0, "w2_x": 444.0, "cvc": 205.0, "due_cvc": 210.0, "due_rr": 464.0,
+          "due_wr": 686.0, "topm_rr": 188.0, "topm_wr": 410.0, "cu_a": 1011.0, "wrap": 26.0,
+          "stale": 24.0, "back": 418.0})
 SPARSE_LATE_MARGIN = 0.1        # periods: paint must end by (f + 1) P less this
 SPARSE_AUTO_STEREO = 0.90       # auto sound: stereo when this share is on time
 SPARSE_HOLDS = ("hidden", "previous")
@@ -5545,6 +5554,18 @@ SPARSE_LEAVE_RULES = ("return", "switch")    # the first is the default
 
 def _sparse_k(costs=None):
     return dict(SPARSE_K, **costs) if costs else SPARSE_K
+
+
+def sparse_switch_model(height, form, raster=nxv2switch.BENCH, k=None, cpu=1.0):
+    """nxv2switch.SwitchModel with the player's switch path terms of k (SPARSE_K), each
+    CPU T scaled by cpu (elapsed T a T of switch code)."""
+    k = k or SPARSE_K
+    arm = k["arm_t"]
+    arm = {n: v * cpu for n, v in arm.items()} if isinstance(arm, dict) else arm * cpu
+    w2 = k.get("w2_t")
+    return nxv2switch.SwitchModel(height, form, raster, poll_t=max(k["poll_t"], 1.0) * cpu,
+                                  arm_t=arm, w2_t=None if w2 is None else max(w2, 1.0) * cpu,
+                                  path={n: v * cpu for n, v in (k.get("path") or {}).items()})
 
 
 def sparse_kq_t(entries, sectors, fast=True, task4=True, page_ops=0, k=None):
@@ -5598,9 +5619,7 @@ class SparseClock:
         self.cpu = self.k["armed"][form] * self.tax      # elapsed T a T of switch code
         self.palette_wait = palette_wait
         # a poll pass of 0 T (prototype parity) polls every T
-        self.model = nxv2switch.SwitchModel(height, form, raster,
-                                            poll_t=max(self.k["poll_t"], 1.0) * self.cpu,
-                                            arm_t=self.k["arm_t"] * self.cpu)
+        self.model = sparse_switch_model(height, form, raster, self.k, self.cpu)
         self.t_cpu = 0.0
         self.prev = None                                # last switched picture
 
@@ -5612,15 +5631,19 @@ class SparseClock:
                 and pv["kind"] == nxv2sparse.KIND_FULL_PAL and pv["s"] > start:
             wait_pal, start = pv["s"] - start, pv["s"]
         end = start + work * self.tax + self.k["pre_t"] * self.cpu
-        ready = end + self.k["post_t"] * self.cpu
+        ready = end + self.k["post_t"] * self.cpu     # step 2 starts
         wait_screen = 0.0
-        if pv is not None and pv["s"] > ready:
-            wait_screen, ready = pv["s"] - ready, pv["s"]
+        if pv is not None and pv["how"] != "direct":
+            # spa_confirm on a copper switch: made already, or waited for, then the rest
+            ready += self.k.get("pend_t", 0.0) * self.cpu
+            conf = pv["s"] + self.k.get("scr_t", 0.0) * self.cpu
+            if conf > ready:
+                wait_screen, ready = conf - ready, conf
         sw = self.model.switch(ready, due, pv["window"] if pv else None,
-                               prev_s=pv["s"] if pv else None)
+                               prev_s=pv["s"] if pv else None,
+                               pal=kind == nxv2sparse.KIND_FULL_PAL)
         return dict(kind=kind, start=start, end=end, ready=ready, s=sw.s, how=sw.how,
-                    decided=sw.decided, window=sw.window,
-                    ret=sw.decided + self.k["arm_t"] * self.cpu,
+                    decided=sw.decided, window=sw.window, ret=sw.ret,
                     wait_pal=wait_pal, wait_screen=wait_screen)
 
     def commit(self, r):

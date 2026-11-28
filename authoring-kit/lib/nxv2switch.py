@@ -8,9 +8,14 @@ import math
 from collections import namedtuple
 
 START_LAT_T = 700           # clock start after the ULA field tick (provisional)
-COPPER_T = 56               # WAIT fires 12 hc_ula into its line, then the MOVE
+COPPER_T = 52               # line start to NR $12: WAIT at hc_ula 12, NOP, MOVE, 2 cycles
+COPPER_PAL_T = 1            # more when the NOP is MOVE NR $43 (a MOVE leaves an idle cycle)
+COPPER_NOW_T = 5            # start write to NR $12 when the WAIT is already met
 T_PER_BYTE = {"stereo": 896.0, "mono": 1799.64}
 TO_FIELDS = 3               # screen wait that takes the copper to be absent
+# player switch path offsets (T): reads are the play pointer's HL' read and NR $1F's
+PATH_KEYS = ("w2_s", "w2_x", "cvc", "due_cvc", "due_rr", "due_wr", "topm_rr", "topm_wr",
+             "cu_a", "wrap", "stale", "back")
 
 
 class Raster(namedtuple("Raster", "lines line_t int_cvc int_t start_lat_t")):
@@ -67,17 +72,27 @@ def early_bytes(h, form, raster=BENCH):
     return math.floor(g * raster.line_t / T_PER_BYTE[form]) - 1
 
 
-Switch = namedtuple("Switch", "s how decided window")
+Switch = namedtuple("Switch", "s how decided window ret", defaults=(None,))
 
 
 class SwitchModel:
-    """D2 steps 2-4 for one picture shape and sound form on one raster."""
+    """D2 steps 2-4 for one picture shape and sound form on one raster.
 
-    def __init__(self, h, form, raster=BENCH, poll_t=200.0, arm_t=0.0):
+    poll_t: a step 3 pass; w2_t: a step 2 pass (None: polls start at max(ready, D - E));
+    arm_t: decision to return, a number or {"direct": from the write, "copper", "next": from
+    the decision}; path: PATH_KEYS offsets (missing ones 0)."""
+
+    def __init__(self, h, form, raster=BENCH, poll_t=200.0, arm_t=0.0, w2_t=None, path=None):
         self.raster = raster
         self.window = Window(h, raster)
         self.poll_t = float(poll_t)
-        self.arm_t = float(arm_t)
+        if isinstance(arm_t, dict):
+            self.arm = {k: float(arm_t[k]) for k in ("direct", "copper", "next")}
+        else:
+            self.arm = dict.fromkeys(("direct", "copper", "next"), float(arm_t))
+        self.arm_t = self.arm["copper"]
+        self.w2_t = None if w2_t is None else float(w2_t)
+        self.path = {k: float((path or {}).get(k, 0.0)) for k in PATH_KEYS}
         self.early_t = early_bytes(h, form, raster) * T_PER_BYTE[form]
         # window ids count from the first window at or after clip time 0
         self._id0 = self._raw_id(0.0) + (not self.window.in_window(raster.abs_line(0.0) % raster.lines))
@@ -105,43 +120,73 @@ class SwitchModel:
         """Start of the first bot_c line after t; the WAIT's MOVE lands COPPER_T later."""
         return self._next_line(t, self.window.bot_c)
 
-    def switch(self, ready_t, due_t, prev_window, prev_s=None):
-        """Switch instant for a picture painted by ready_t with due point due_t.
+    def _line(self, t):
+        return self.raster.abs_line(t) % self.raster.lines
+
+    def _wrap(self, t):
+        """The window test's wrap branch (a line below bot_c) after a read at t."""
+        return self.path["wrap"] if self._line(t) < self.window.bot_c else 0.0
+
+    def _direct(self, s, d, rr):
+        """A direct write at s decided at d, the line re-read at rr (in the window: the write
+        may follow on topm + 1, still clear of the picture)."""
+        return Switch(s, "direct", d, self.window_id(rr), s + self.arm["direct"])
+
+    def switch(self, ready_t, due_t, prev_window, prev_s=None, pal=False):
+        """Switch for a picture whose step 2 starts at ready_t, due point due_t.
 
         prev_window: window of the previous switch (None: no previous switch).
         prev_s: its instant; ready_t before it is refused (D2 step 1 waits).
-        how: "direct" (CPU write at the poll), "copper" (program A),
-        "next" (program B: the bot_c after the next top_c)."""
+        s: the NR $12 write; decided: the deciding read (the play pointer's when due, else
+        NR $1F's on topm); ret: the return to the frame loop. how: "direct" (CPU write after
+        a re-read of the line under DI), "copper" (program A), "next" (program B: the bot_c
+        after the next top_c); pal: the switch carries NR $43."""
         if prev_s is not None and ready_t < prev_s:
             raise ValueError(f"ready {ready_t:.1f} T before the pending switch at {prev_s:.1f} T")
-        r, w = self.raster, self.window
-        t0 = max(ready_t, due_t - self.early_t)
-        k = 0
+        w, p = self.window, self.path
+        cop = COPPER_T + (COPPER_PAL_T if pal else 0)
+        if self.w2_t is None:
+            p0 = max(ready_t, due_t - self.early_t)
+        else:                                   # step 2 reads, then the first step 3 read
+            r0 = ready_t + p["w2_s"]
+            k = max(0, math.ceil((due_t - self.early_t - r0) / self.w2_t))
+            p0 = r0 + k * self.w2_t + p["w2_x"]
+        t = p0
         while True:
-            t = t0 + k * self.poll_t
-            cvc = r.abs_line(t) % r.lines
-            in_w = w.in_window(cvc)
-            fresh = in_w and self.window_id(t) != prev_window
-            due = t >= due_t
-            if in_w and fresh and (due or cvc == w.topm):
-                return Switch(t, "direct", t, self.window_id(t))
-            if due:
+            if t >= due_t:
+                c1 = t + p["due_cvc"]
+                in_w = w.in_window(self._line(c1))
+                w1 = self._wrap(c1)
+                if in_w and self.window_id(c1) != prev_window:
+                    rr = t + p["due_rr"] + w1
+                    if w.in_window(self._line(rr)):
+                        return self._direct(t + p["due_wr"] + w1 + self._wrap(rr), t, rr)
+                    t = rr + p["back"]                     # left the window: poll again
+                    continue
                 if in_w:
-                    s = self.next_copper(self._next_line(t, w.top_c)) + COPPER_T
-                    return Switch(s, "next", t, self.window_id(s))
-                c = self.next_copper(t)
-                done = t + self.arm_t
-                if done >= c:
-                    # step 4: the beam reached bot_c while loading: write directly
-                    return Switch(done, "direct", t, self.window_id(done))
-                s = c + COPPER_T
-                return Switch(s, "copper", t, self.window_id(s))
-            # nothing changes until the next event: jump to the first poll after it
-            if not in_w:
-                ev = self.next_copper(t)
-            elif fresh:
-                ev = self._next_line(t, w.topm)
-            else:
-                ev = self.next_copper(t)
-            ev = min(ev, due_t)
-            k = max(k + 1, math.ceil((ev - t0) / self.poll_t))
+                    s = self.next_copper(self._next_line(c1, w.top_c)) + cop
+                    return Switch(s, "next", t, self.window_id(s), t + self.arm["next"] + w1)
+                c = self.next_copper(c1)
+                x = t + p["cu_a"] + w1                     # program A started
+                if x >= c + self.raster.line_t:            # step 4: bot_c passed while loading
+                    return self._direct(x + p["due_wr"] - p["due_cvc"], t, x)
+                # a start inside the bot_c line past the WAIT's hc fires at once
+                s = max(c + cop, x + COPPER_NOW_T + (COPPER_PAL_T if pal else 0))
+                return Switch(s, "copper", t, self.window_id(s),
+                              t + self.arm["copper"] + w1 + self._wrap(x))
+            q = t + p["cvc"]
+            if self._line(q) == w.topm:
+                if self.window_id(q) != prev_window:
+                    rr = q + p["topm_rr"]
+                    if w.in_window(self._line(rr)):
+                        return self._direct(q + p["topm_wr"] + self._wrap(rr), q, rr)
+                    t = rr + p["back"]                     # re-read on topm + 1: poll on
+                else:                                      # NR $7F read too: not fresh
+                    step = self.poll_t + p["stale"]
+                    end = self.raster.line_start(self.raster.abs_line(q) + 1)
+                    n = max(1, min(math.ceil((end - q) / step), math.ceil((due_t - t) / step)))
+                    t += n * step
+                continue
+            # nothing changes before D or the next topm read: jump to the first read after
+            ev = min(due_t, self._next_line(q, w.topm) - p["cvc"])
+            t += max(1, math.ceil((ev - t) / self.poll_t)) * self.poll_t
