@@ -9686,7 +9686,7 @@ def t18_sparse_gate():
            f"SPARSE_K {k} against the fit")
     expect((k["open_t"], k["sec_sparse"], k["sec_full"], k["sec_none"], k["fast_open"])
            == (50.0, 720.0, 430.0, 200.0, 104.0), "the Task 4 listing terms")
-    expect(k["play"] == 1.01 and enc.SPARSE_LATE_MARGIN == 0.25,
+    expect(k["play"] == 1.03 and enc.SPARSE_LATE_MARGIN == 0.1,
            f"KS3 playback terms: play {k['play']}, margin {enc.SPARSE_LATE_MARGIN}")
     worst = 0.0
     glue = enc.TMODEL_COEFFS["glue_t"] / enc.TMODEL_COEFFS["audio_factor"]
