@@ -9966,9 +9966,11 @@ def _walk(frames, scene_of, form="stereo", **kw):
     return enc.sparse_timeline(frames, scene_of, form, palettes=pals, **kw)
 
 
-def _sound_bound_ok(tl, tag):
-    """D9 and the switch rules on a three-screen timeline: every shown picture
-    switches inside a safe window, one a window, in order, within the bound."""
+def _sound_bound_ok(tl, tag, rule="return"):
+    """The leave rule and the switch rules on a three-screen timeline: every
+    shown picture switches inside a safe window, one a window, in order, within
+    the bound ("return": t_ret - D within (1 - margin) P and S by D + P;
+    "switch": max(S, t_ret) - D within (1 - margin) P)."""
     import math
     import nxv2switch as sw
     P, m = tl.period_t, enc.SPARSE_LATE_MARGIN
@@ -9980,8 +9982,10 @@ def _sound_bound_ok(tl, tag):
         win = sw.Window(s.idx.shape[0], sw.BENCH)
         expect(s.src == i - 1 and s.start >= (i - 1) * P - 1e-6,
                f"{tag} section {i}: frame {s.src}, starts {s.start / P:.3f} P")
-        expect(max(s.switch, s.ret) - d <= (1 - m) * P + 1e-6 and abs(s.late - (s.switch - d) / P) < 1e-9,
-               f"{tag} section {i}: switch {s.late:.3f} P, return {(s.ret - d) / P:.3f} P past D")
+        ok = (s.ret - d <= (1 - m) * P + 1e-6 and s.switch - d <= P + 1e-6 if rule == "return"
+              else max(s.switch, s.ret) - d <= (1 - m) * P + 1e-6)
+        expect(ok and abs(s.late - (s.switch - d) / P) < 1e-9,
+               f"{tag} section {i}: switch {s.late:.3f} P, return {(s.ret - d) / P:.3f} P past D ({rule})")
         expect(win.in_window(int(math.floor(sw.BENCH.cvc_at(s.switch)))) and s.how in ("direct", "copper", "next"),
                f"{tag} section {i}: switch at line {sw.BENCH.cvc_at(s.switch):.2f} ({s.how})")
         expect(s.switch >= s.end and s.ret >= s.end, f"{tag} section {i}: switch before the paint ends")
@@ -10026,9 +10030,12 @@ def t18_sparse3_still():
         tl = _walk(frames, [0] * 10, form)
         _first_three_full(tl, [0] * 10, f"256 {form}")
         _sound_bound_ok(tl, f"256 {form}")
+        # kind 2 on time; a switch the late fulls left pending may delay the
+        # first ones, then every switch is direct
         k2 = [s for s in tl.sections if s.kind == 2]
-        expect(k2 and all(s.on_time and s.how == "direct" for s in k2[1:]),
-               f"256 {form}: kind 2 {[(s.on_time, s.how) for s in k2]}")
+        hows = "".join("d" if s.how == "direct" else "x" for s in k2)
+        expect(k2 and all(s.on_time for s in k2) and hows.lstrip("x") == "d" * len(hows.lstrip("x"))
+               and hows.count("x") <= 2, f"256 {form}: kind 2 {[(s.on_time, s.how) for s in k2]}")
 
 
 @case(18, "sparse3 timeline - heavy clip")
@@ -10043,6 +10050,26 @@ def t18_sparse3_heavy():
         _sound_bound_ok(tl, form)
     st, mo = _walk(frames, [0] * 14, "stereo"), _walk(frames, [0] * 14, "mono")
     expect(mo.avg_fps >= st.avg_fps, f"mono {mo.avg_fps} below stereo {st.avg_fps}")
+
+
+@case(18, "sparse3 timeline - leave rule")
+def t18_sparse3_leave_rule():
+    # full screen: a late full picture's copper switch lands between D + 0.9 P
+    # and D + P while its return is inside the bound
+    frames = _blocky(10, 3, same=True)
+    P_m = 1 - enc.SPARSE_LATE_MARGIN
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, [0] * 10, form)
+        sw_ = _walk(frames, [0] * 10, form, leave_rule="switch")
+        _sound_bound_ok(tl, f"default {form}", "return")
+        _sound_bound_ok(sw_, f"switch {form}", "switch")
+        P = tl.period_t
+        kept = [s for s in tl.sections if s.kind != 3 and P_m < s.late <= 1.0
+                and s.ret - (s.src + 1) * P <= P_m * P]
+        expect(kept and all(s.how == "copper" for s in kept), f"{form}: no picture between the rules")
+        expect(all(s.src in sw_.left_out_frames for s in kept) and tl.left_out <= sw_.left_out,
+               f"{form}: switch rule keeps {[s.src for s in kept]}, left out {sw_.left_out_frames}")
+    _raises(ValueError, enc.sparse_timeline, frames, [0] * 10, "stereo", leave_rule="late")
 
 
 @case(18, "sparse replay - reproduces the timeline")
@@ -10290,7 +10317,7 @@ def t18_sparse3_parity():
         ex = dict(orig=z["orig"], chg=z["chg"], nframes=len(z["orig"]))
         scene_of, pals, _ = enc.sparse_scenes(ex, 0.5)
         tl = enc.sparse_timeline(ex["orig"], scene_of, "stereo", 0.5, palettes=pals,
-                                 costs=proto, palette_wait=False)
+                                 costs=proto, palette_wait=False, leave_rule="switch")
         print(f"    note: {c}: {tl.avg_fps:.2f} fps, {tl.left_out} left out "
               f"(P3 {fps}, {out}); direct {tl.direct} copper {tl.copper} next {tl.next_window}")
         expect(abs(tl.avg_fps - fps) <= 0.3 and abs(tl.left_out - out) <= 3,

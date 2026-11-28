@@ -5460,7 +5460,7 @@ SPARSE_HOLDS = ("hidden", "previous")
 _SPARSE_EPS = 1e-6
 
 
-SPARSE_LEAVE_RULES = ("switch", "return")
+SPARSE_LEAVE_RULES = ("return", "switch")    # the first is the default
 
 
 def _sparse_k(costs=None):
@@ -5628,7 +5628,7 @@ def _sparse_guarantee(c, form, field_t=0.0):
 
 def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, palettes=None,
                     dither_mode=None, fps=25.0, costs=None, palette_wait=True,
-                    raster=nxv2switch.BENCH, leave_rule="switch"):
+                    raster=nxv2switch.BENCH, leave_rule="return"):
     """Walk a clip as the player plays it on three screens. frames_rgb
     (N, H, W, 3); scene_of one non-decreasing scene id a frame; palettes one
     (256, 3) a scene; costs overrides SPARSE_K entries.
@@ -5641,8 +5641,9 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
     full. It is quantised hold-steady against that screen's picture, or with
     hold "previous" against picture j - 1. SparseClock gives the paint, the
     switch (nxv2switch) and the return. Left out (kind 3, screens untouched):
-    leave_rule "switch" when max(S, t_ret) - D > (1 - SPARSE_LATE_MARGIN) P;
-    "return" when t_ret - D passes that or S lands after the next due point."""
+    leave_rule "return" (default) when t_ret - D > (1 - SPARSE_LATE_MARGIN) P
+    or S lands after the next due point D + P; "switch" (comparison only) when
+    max(S, t_ret) - D passes that bound."""
     sp = nxv2sparse
     if hold not in SPARSE_HOLDS:
         raise ValueError(f"hold must be hidden or previous, got {hold!r}")

@@ -89,7 +89,7 @@ def replay(hdr, sections, scale=1.0, extra_tb=0.0, margin=None, extra_te=0.0,
     """Walk the sections on three screens (nxv2enc.SparseClock). extra_tb,
     extra_te: added T a card byte, a list entry of a sparse picture;
     sparse_scale: a sparse picture's work only. margin: also flag pictures
-    whose switch or return is past D + (1 - margin) P. Returns a dict."""
+    returning past D + (1 - margin) P or switching past D + P. Returns a dict."""
     form = form_of(hdr)
     w, h, fps = hdr["raw_width"], hdr["height"], hdr["fps_x10"] / 10.0
     clock = E.SparseClock(w, h, fps, form)
@@ -129,7 +129,7 @@ def replay(hdr, sections, scale=1.0, extra_tb=0.0, margin=None, extra_te=0.0,
         worst = max(worst, lt)
         if end > due + 1e-6:
             late += 1
-        if max(r["s"], r["ret"]) > due + (1 - margin) * P + 1e-6:
+        if r["ret"] > due + (1 - margin) * P + 1e-6 or r["s"] > due + P + 1e-6:
             over_margin += 1
         if forced:
             forced_n += 1

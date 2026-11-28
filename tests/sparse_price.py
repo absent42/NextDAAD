@@ -85,9 +85,9 @@ def run_of(tl):
                 screen_waits=tl.screen_waits, palette_waits=tl.palette_waits)
 
 
-def price_clip(src, cache, dithers, hold, settings=None, rules=("switch",)):
+def price_clip(src, cache, dithers, hold, settings=None, rules=(E.SPARSE_LEAVE_RULES[0],)):
     """{dither: {form: run}} of one clip; settings [(form, dither)] in place of
-    every form at every dither; a rule other than "switch" keys its runs form/rule."""
+    every form at every dither; a rule other than the default keys its runs form/rule."""
     cache = pathlib.Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -100,7 +100,7 @@ def price_clip(src, cache, dithers, hold, settings=None, rules=("switch",)):
         runs = out["runs"].setdefault(str(amp), {})
         for form in [f for f, a in pairs if a == amp]:
             for rule in rules:
-                key = form if rule == "switch" else "%s/%s" % (form, rule)
+                key = form if rule == E.SPARSE_LEAVE_RULES[0] else "%s/%s" % (form, rule)
                 runs[key] = run_of(E.sparse_timeline(ex["orig"], scene_of, form, amp, hold,
                                                      palettes=pals, leave_rule=rule))
         out["scenes_%s" % amp] = int(scene_of.max()) + 1
@@ -139,7 +139,7 @@ def rule_table(results, out=print):
         for d, runs in r["runs"].items():
             for key, x in runs.items():
                 form, _, rule = key.partition("/")
-                rows.append((name_of(r["src"]), "%s %s" % (form, d), rule or "switch", x))
+                rows.append((name_of(r["src"]), "%s %s" % (form, d), rule or E.SPARSE_LEAVE_RULES[0], x))
     for nm, st, rule, x in rows:
         out("| %s | %s | %s | %.2f | %d | %.0f%% | %+.1f | %+.1f | %d | %d | %d | %d | %d |" % (
             nm, st, rule, x["fps"], x["left_out"], 100 * x["on_time"], x["off_worst_ms"],
@@ -219,7 +219,7 @@ def main(argv=None):
     ap.add_argument("--summary")
     ap.add_argument("--settings", help="form:dither pairs in place of every form at every "
                     "dither, e.g. stereo:0.5,mono:0")
-    ap.add_argument("--leave-rule", default="switch",
+    ap.add_argument("--leave-rule", default=E.SPARSE_LEAVE_RULES[0],
                     help="comma list of nxv2enc.SPARSE_LEAVE_RULES to price")
     ap.add_argument("--rules-summary", help="RESULTS.json: the per-rule table")
     a = ap.parse_args(argv)
