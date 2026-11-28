@@ -12821,6 +12821,8 @@ spaDue: dw 0                     ; spa_slip's last due point
     db 1, 0                      ; guard op below VR_SPA_RBUF: a pixel sector op
     ENT
 vidSpaLen equ $ - vidSpaT
+VR_SPA          equ VR_SPA_RBUF - vidSpaLen
+VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
     ASSERT VR_SPA + vidSpaLen == VR_SPA_RBUF && VR_SPA_RBUF + 512 == VR_SPA_QSLD
     ASSERT VR_SPA_QSLD + 258 <= VR_SCHED_LIMIT && low VR_SPA_QSLD == 0 && low VR_SPA_RBUF == 0
     ASSERT low VR_SLIDE_END == 0 && VR_SPA_LEN <= 3072 && PORT_SPI_DAT == $EB

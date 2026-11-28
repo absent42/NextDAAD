@@ -1379,12 +1379,10 @@ VR_BPG          equ VR_XIN - 8          ; 8 bytes: the train's page end, ret
 VR_BEND         equ VR_BS1
 ; Sparse block in page A, VR_SPA up to VR_SCHED_LIMIT: the decoder (ending in a guard op),
 ; the list buffer (page aligned), KQ's slide page (its two nops are op 256 of the list) and
-; its jp (iy).
+; its jp (iy). VR_SPA and VR_SPA_LEN sit beside vidSpaLen in video.asm.
 VR_SPA_QSLD     equ (VR_SCHED_LIMIT - 258) & $FF00
 VR_SPA_RBUF     equ VR_SPA_QSLD - 512
-VR_SPA          equ VR_SPA_RBUF - vidSpaLen
-VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
-VR_SPA_TAG      equ VR_SPA_QSLD + 258   ; vid_spa_tag (sparse sessions), after the jp (iy)
+VR_SPA_TAG     equ VR_SPA_QSLD + 258   ; vid_spa_tag (sparse sessions), after the jp (iy)
 
 ; Layer 2 mode select (NR $70), matching l2_mode_set's own literals
 ; (overlay2.asm).
