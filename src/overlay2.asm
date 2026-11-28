@@ -456,6 +456,8 @@ GFX_SRC_END equ DATA_WINDOW+$2000   ; first address past the slot 6 window
 h_picture:
     call eng_set_done
     call spr_stop_all
+    xor a
+    ld (gfxPendPic), a           ; this picture replaces one a video's flush left
     ld a, b
     jp gfx_load                  ; every gfx_load exit leaves CF = condition result
 
@@ -3615,6 +3617,14 @@ gfx_row_buf:
     jp ddma_end
 
 
+; A = picture + 1 from gfxPendPic: stage it again as PICTURE does, the cell cleared first. A
+; failed load leaves nothing staged, so DISPLAY goes on as for an empty stage. Corrupts all.
+gfx_pend_load:
+    dec a
+    ld hl, gfxPendPic
+    ld (hl), 0
+    jp gfx_load
+
 ; Draw the staged cache entry, double-buffered: everything renders to
 ; the BACK surface (invisible - the old picture stays intact on the
 ; front throughout), then the surfaces flip. Sequence: stage the mode
@@ -3634,6 +3644,9 @@ gfx_row_buf:
 ; (gfx_pos_rows_at). The source is row-major; the column-major 320-wide
 ; surface takes each row as a 2D transfer, one byte per column.
 gfx_blit:
+    ld a, (gfxPendPic)
+    or a
+    call nz, gfx_pend_load       ; a video's cache flush unstaged a picture
     ld a, (stagedEntry)
     inc a                        ; GFX_EMPTY -> 0: nothing staged
     jp z, gfx_pos_consume        ; but an armed override is still spent

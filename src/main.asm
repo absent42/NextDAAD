@@ -254,6 +254,10 @@ coreGateEnd:
 ; these draw on the resident tail the ASSERT below guards instead.
 ; interrupts.asm's audio-cell block carries a pointer comment to here.
 
+gfxPendPic:   db 0               ; picture + 1 a video's cache flush unstaged, 0 = none: DISPLAY
+                                 ; loads it first (gfx_blit); PICTURE, RESTART, game start,
+                                 ; LOAD, RAMLOAD and a cache flush or part switch clear it
+
 ; Build the bank allocator's table: everything reserved, then the pools
 ; freed. MOVED HERE from banks.asm (2026-08-12): it runs once at boot,
 ; and banks.asm is entirely pre-anchor, so 53 bytes of one-shot boot
@@ -1541,6 +1545,7 @@ gfx_drawtarget_clear:
     call spr_stop_all           ; sets are transient like pictures; the cache
                                 ; stays. Preserves every register.
     call cyc_stop               ; the colour cycle is transient the same way
+    ld (gfxPendPic), a          ; and a picture a video's flush left for DISPLAY
     ld hl, gfxDrawTarget
     ld (hl), a
     inc hl

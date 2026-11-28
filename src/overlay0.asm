@@ -186,6 +186,7 @@ h_restart:                      ; 117: wipe the process stack and the
                                 ; would need to re-issue it each turn.
                                 ; It still resets at game start, part
                                 ; switch and same-part LOAD/RAMLOAD.
+    ld (gfxPendPic), a          ; A=0: no picture left for DISPLAY by a video
     ld a, $FF
     ld (doallObj), a
     ret
@@ -2480,8 +2481,10 @@ xms_boot_reset:
 
 ; Free every picture-cache bank (gfxBankList[0 .. gfxBankNext-1]), then
 ; empty the cache (gfx_cache_empty: draw target and L2 roles kept).
-; Corrupts AF, B, HL.
+; Also clears gfxPendPic. Corrupts AF, B, HL.
 gfx_cache_free_banks:
+    xor a
+    ld (gfxPendPic), a
     ld a, (gfxBankNext)
     or a
     jr z, .reset

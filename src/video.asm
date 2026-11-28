@@ -13513,9 +13513,9 @@ spa_cu_m:                        ; the word HL, MSB first
     nextreg NR_COPPER_DATA16, a
     ret
 
-; From vid_open_mem (MMU6 = SPA_PAGE, MMU7 = VID_PAGE2), B = the open's verdict. On 2 or 3 (no
-; bank, no ring fits) with cache banks held: overlay0's gfx_cache_free_banks with slot 7 swapped
-; round the call (as resident sfx_open_tramp), CF. Else NC. Corrupts AF, B, HL.
+; From vid_open_mem (MMU6 = SPA_PAGE, MMU7 = VID_PAGE2), B = its verdict. On 2 or 3 with cache banks
+; held: gfx_cache_free_banks with slot 7 swapped round the call (as resident sfx_open_tramp), the
+; staged picture left in gfxPendPic, CF. Else NC. Corrupts AF, B, HL.
 spa_cache_flush:
     ld a, b
     sub 2
@@ -13528,9 +13528,17 @@ spa_cache_flush:
     ld hl, spaFlushes
     inc (hl)
  ENDIF
+    ld a, (stagedPic)
+    inc a                        ; GFX_EMPTY -> 0: nothing staged
+    jr nz, .pend
+    ld a, (gfxPendPic)           ; an earlier flush's picture stays pending
+.pend:
+    push af
     nextreg NR_MMU7, OVL0_PAGE
-    call gfx_cache_free_banks
+    call gfx_cache_free_banks    ; clears gfxPendPic
     nextreg NR_MMU7, VID_PAGE2
+    pop af
+    ld (gfxPendPic), a           ; DISPLAY stages it again (gfx_blit)
     scf
     ret
  IFDEF DEBUG

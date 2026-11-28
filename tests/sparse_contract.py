@@ -2753,12 +2753,12 @@ CACHE_RUN = 16                      # banks a cache entry holds in these pools
 
 
 def cache_machine(free, cache, taken=()):
-    """machine() with OVL0_PAGE loaded; bankTable: free BT_FREE, the cache banks and taken
+    """machine() with OVL0_PAGE and OVL2_PAGE loaded; bankTable: free BT_FREE, the cache banks and taken
     BT_USED, every other bank BT_RESERVED; the picture cache holds the cache banks in entries
     of CACHE_RUN (pictures 1, 2, ...), picture 1 staged."""
     mc = machine()
-    o = S("OVL0_PAGE")
-    mc.phys[o * SLOT:(o + 1) * SLOT] = read_page(o)
+    for o in (S("OVL0_PAGE"), S("OVL2_PAGE")):
+        mc.phys[o * SLOT:(o + 1) * SLOT] = read_page(o)
     set_pool(mc, set(free))
     t = S("bankTable")
     for b in tuple(cache) + tuple(taken):
@@ -2989,6 +2989,203 @@ def case_flush_other():
                 or bank_table(mc) != before:
             raise Fail(f"{what}: B {b}, expected {want}; calls {n}, cache changed "
                        f"{cache_state(mc) != st}, table changed {bank_table(mc) != before}")
+
+
+# ----- the picture a flush unstaged comes back at DISPLAY (no other host harness runs overlay2's
+# picture paths: this one runs the real DISPLAY entry and gfx_load with esxDOS stubbed)
+
+PIC_ROWS = 8
+
+
+def pic_file(rows=PIC_ROWS):
+    """A raw 320-wide NX2: the 512-byte palette, then rows x 320 pixel bytes."""
+    return bytes(k & 0xFF for k in range(512)) + bytes((k * 7) & 0xFF for k in range(320 * rows))
+
+
+def pend(mc):
+    return mc.peek("gfxPendPic")
+
+
+def esx_traps(mc, files, log):
+    """esxDOS stubbed: files {name: bytes} open by exact name, reads served from them."""
+    open_ = {}
+
+    def cstr(a):
+        s = ""
+        while mc.mem[a]:
+            s, a = s + chr(mc.mem[a]), a + 1
+        return s
+
+    def getsetdrv(c):
+        c.a, c.fc = ord("C"), 0
+
+    def fopen(c):
+        name = cstr(c.ix)
+        log.append(name)
+        if name in files:
+            h = len(open_) + 1
+            open_[h] = [files[name], 0]
+            c.a, c.fc = h, 0
+        else:
+            c.a, c.fc = 5, 1
+
+    def fread(c):
+        data, pos = open_[c.a]
+        n = min(c.b << 8 | c.c, len(data) - pos)
+        mc.mem[c.ix:c.ix + n] = data[pos:pos + n]
+        open_[c.a][1] = pos + n
+        c.b, c.c, c.fc = n >> 8, n & 0xFF, 0
+
+    def fclose(c):
+        c.fc = 0
+    return {S("esx_getsetdrv"): vc.ret_trap(getsetdrv), S("esx_fopen"): vc.ret_trap(fopen),
+            S("esx_fread"): vc.ret_trap(fread), S("esx_fclose"): vc.ret_trap(fclose)}
+
+
+def display(mc, files=None):
+    """DISPLAY 0 (h_display, B = 0) on overlay2 to the draw: gfx_rows_blit or gfx_blit_pos ends it
+    as "drawn" (the stage it draws), gfx_pos_consume as "empty". -> (end, gfx_load entries,
+    names opened)."""
+    mapnr(mc, 7, S("OVL2_PAGE"))
+    mapnr(mc, 6, 12)
+    got, n, names = [], {"load": 0}, []
+    traps = esx_traps(mc, files or {}, names)
+
+    def end(what):
+        def t(c):
+            got.append((what, mc.peek("stagedPic"), mc.peek("stagedEntry")))
+            c.pc = RET
+        return t
+
+    def load(c):
+        n["load"] += 1
+        c.step()
+    traps.update({S("spr_stop_all"): vc.ret_trap(lambda c: None), S("gfx_load"): load,
+                  S("gfx_rows_blit"): end("drawn"), S("gfx_blit_pos"): end("drawn"),
+                  S("gfx_pos_consume"): end("empty")})
+    mc.run("h_display", traps=traps, b=0, budget=6_000_000)
+    return got[0], n["load"], names
+
+
+def staged_entry(mc):
+    """(picture, count, height) of the staged cache entry, None when nothing is staged."""
+    e = mc.peek("stagedEntry")
+    if e == S("GFX_EMPTY"):
+        return None
+    a = S("gfxCache") + e * S("GFX_ENTRY_SIZE")
+    return mc.mem[a], mc.mem[a + 2], mc.mem[a + 4]
+
+
+def flushed(flags=0x73, staged=True, free=(), cache=range(48, 112), taken=(), pending=0):
+    """A machine after an open that flushed the picture cache (picture 1 staged unless not
+    staged; gfxPendPic preset to pending). -> (mc, B)."""
+    mc = cache_machine(free, list(cache), taken)
+    if not staged:
+        mc.poke("stagedPic", S("GFX_EMPTY"))
+        mc.poke("stagedEntry", S("GFX_EMPTY"))
+    mc.poke("gfxPendPic", pending)
+    b, n = full_open(mc, header(flags))
+    if n["flush"] != 1:
+        raise Fail(f"the open did not flush: B {b}, calls {n}")
+    return mc, b
+
+
+def case_pend_back():
+    """PICTURE 1 staged, a sparse open that succeeds after a flush: gfxPendPic = 2 (picture
+    + 1), nothing staged. DISPLAY then loads 001.NX2 through gfx_load once and draws picture 1
+    (a cache entry of one bank, 8 rows); gfxPendPic 0. The same after a flush whose second
+    attempt is refused (B = 2): the picture comes back at DISPLAY."""
+    for what, kw, want_b in (("opened", {}, 0),
+                             ("refused twice", {"cache": [60], "taken": [x for x in range(48, 112)
+                                                                         if x != 60]}, 2)):
+        mc, b = flushed(**kw)
+        if b != want_b or pend(mc) != 2 or mc.peek("stagedPic") != S("GFX_EMPTY"):
+            raise Fail(f"{what}: B {b}, gfxPendPic {pend(mc)}, stagedPic {mc.peek('stagedPic')}")
+        got, loads, names = display(mc, {"001.NX2": pic_file()})
+        if got[:2] != ("drawn", 1) or loads != 1 or staged_entry(mc) != (1, 1, PIC_ROWS) \
+                or pend(mc) or "001.NX2" not in names:
+            raise Fail(f"{what}: DISPLAY ended {got}, {loads} loads, entry {staged_entry(mc)}, "
+                       f"gfxPendPic {pend(mc)}, opened {names}")
+
+
+def case_pend_none():
+    """A flush with nothing staged records nothing (gfxPendPic stays 0) and keeps an earlier
+    flush's pending picture (5 stays 5); DISPLAY with nothing pending loads nothing and finds
+    nothing staged."""
+    mc, _ = flushed(staged=False)
+    if pend(mc):
+        raise Fail(f"nothing staged: gfxPendPic {pend(mc)}")
+    got, loads, names = display(mc, {"001.NX2": pic_file()})
+    if got[0] != "empty" or loads or names:
+        raise Fail(f"nothing pending: DISPLAY ended {got}, {loads} loads, opened {names}")
+    mc, _ = flushed(staged=False, pending=5)
+    if pend(mc) != 5:
+        raise Fail(f"an earlier pending picture: gfxPendPic {pend(mc)}, expected 5")
+
+
+def case_pend_noflush():
+    """An open that needs no flush leaves gfxPendPic 0; DISPLAY never enters gfx_load and draws
+    the staged picture 1 from the cache as before."""
+    mc = cache_machine(range(48, 96), list(range(96, 112)))
+    b, n = full_open(mc, header(0x73))
+    if b or n["flush"] or pend(mc):
+        raise Fail(f"healthy open: B {b}, calls {n}, gfxPendPic {pend(mc)}")
+    got, loads, names = display(mc)
+    if got[:3] != ("drawn", 1, 0) or loads or names:
+        raise Fail(f"no flush: DISPLAY ended {got}, {loads} loads, opened {names}")
+
+
+def case_pend_picture():
+    """A new PICTURE (h_picture, B = 7) clears gfxPendPic before gfx_load starts; a later
+    DISPLAY then has nothing pending."""
+    mc, _ = flushed()
+    mapnr(mc, 7, S("OVL2_PAGE"))
+    seen = []
+
+    def load(c):
+        seen.append((c.a, pend(mc)))
+        c.pc = RET
+    mc.run("h_picture", traps={S("spr_stop_all"): vc.ret_trap(lambda c: None),
+                               S("gfx_load"): load}, b=7)
+    if seen != [(7, 0)]:
+        raise Fail(f"PICTURE 7: gfx_load entered with (A, gfxPendPic) {seen}, expected [(7, 0)]")
+
+
+def case_pend_reset():
+    """gfxPendPic 2 is cleared by RESTART (h_restart, overlay0), by the resident reset walker
+    gfx_drawtarget_clear (game start, same-part LOAD and RAMLOAD call it) and by a part
+    switch's gfx_cache_free_banks (overlay0)."""
+    for name, page, regs in (("h_restart", "OVL0_PAGE", {}),
+                             ("gfx_drawtarget_clear", None, {"a": 0}),
+                             ("gfx_cache_free_banks", "OVL0_PAGE", {})):
+        mc = cache_machine((), list(range(48, 64)))
+        if page:
+            mapnr(mc, 7, S(page))
+        mc.poke("gfxPendPic", 2)
+        noop = vc.ret_trap(lambda c: None)
+        mc.run(name, traps={S("spr_stop_all"): noop, S("cyc_stop"): noop}, **regs)
+        if pend(mc):
+            raise Fail(f"{name}: gfxPendPic {pend(mc)}, expected 0")
+
+
+def case_pend_fails():
+    """The deferred load fails quietly: with no file DISPLAY loads once, finds nothing staged
+    (as for an empty stage), gfxPendPic 0; with a compressed file and no free bank (no fallback
+    for a compressed picture) the same, every bank as it was."""
+    mc, _ = flushed()
+    got, loads, names = display(mc, {})
+    if got[0] != "empty" or loads != 1 or pend(mc) or mc.peek("stagedPic") != S("GFX_EMPTY"):
+        raise Fail(f"no file: DISPLAY ended {got}, {loads} loads, gfxPendPic {pend(mc)}")
+    mc, _ = flushed()
+    t = S("bankTable")
+    for x in range(S("BANK_TABLE_SIZE")):
+        if mc.mem[t + x] == S("BT_FREE"):
+            mc.mem[t + x] = S("BT_USED")
+    before = bank_table(mc)
+    got, loads, names = display(mc, {"001.NX2.ZX0": pic_file()})
+    if got[0] != "empty" or loads != 1 or pend(mc) or bank_table(mc) != before:
+        raise Fail(f"no bank: DISPLAY ended {got}, {loads} loads, gfxPendPic {pend(mc)}, table "
+                   f"changed {bank_table(mc) != before}, opened {names}")
 
 
 # --------------------------------------------------------------------------- session room (task 6)
@@ -3319,6 +3516,12 @@ CASES = [
     (40, "cache flush - not for a healthy open", case_flush_healthy),
     (40, "cache flush - still refused", case_flush_refused),
     (40, "cache flush - not for other failures", case_flush_other),
+    (40, "cache flush - staged picture comes back at DISPLAY", case_pend_back),
+    (40, "cache flush - nothing staged, nothing pending", case_pend_none),
+    (40, "cache flush - no flush, DISPLAY loads nothing", case_pend_noflush),
+    (40, "cache flush - new PICTURE cancels the pending one", case_pend_picture),
+    (40, "cache flush - restart and part switch cancel", case_pend_reset),
+    (40, "cache flush - deferred load fails quietly", case_pend_fails),
 ]
 
 def main():
