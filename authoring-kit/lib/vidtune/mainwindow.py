@@ -1182,7 +1182,7 @@ class MainWindow(QMainWindow):
 
     def _quiet_unsaved(self, num3, settings):
         """True when an author left the opening route for the kit defaults
-        (Quiet scene) and no VIDROUTE_NNN records that choice yet."""
+        (no options) and no VIDROUTE_NNN records that choice yet."""
         return (num3 in self._opened_fresh
                 and num3 not in self._opening_untouched
                 and num3 not in self.cfg.per_clip
@@ -1629,7 +1629,7 @@ class MainWindow(QMainWindow):
         dev = self._guarded(settingsmodel.deviations, settings, self.cfg)
         if dev is None:
             return None
-        # Kit defaults are the Quiet scene route: remember it as chosen.
+        # No options left (kit defaults): the VIDROUTE_NNN marker records the choice.
         return self._write_clip_line(num3, " ".join(dev),
                                      None if dev else "quiet", action)
 

@@ -142,13 +142,44 @@ def test_accepting_the_untouched_opening_route_saves_it(fixture_kit, qtbot):
     assert "001" not in win.cfg.routes
 
 
-def test_accepted_quiet_scene_is_remembered_and_builds_as_no_settings(
-        fixture_kit, qtbot):
+def test_accepted_quiet_scene_saves_compressed(fixture_kit, qtbot):
     from vidtune.kitmodel import parse_config
     win = _fresh_kit_window(fixture_kit, qtbot)
     no_settings = build_arg_vector(win.cfg, "001")
     win.select_clip("001")
     win.settings_panel._on_route_chosen("quiet")
+    assert _rail_status(win, "001") == "edited"
+    _accept_current(win)
+
+    local = (fixture_kit / "CONFIG.local.BAT").read_bytes()
+    assert b"SET VIDOPTS_001=--compressed\r\n" in local
+    assert b"VIDROUTE" not in local                  # the route is in the options
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert cfg.routes == {} and cfg.per_clip["001"] == "--compressed"
+    assert build_arg_vector(cfg, "001") == no_settings + ["--compressed"]
+
+    again = MainWindow(fixture_kit)
+    qtbot.addWidget(again)
+    again.stamp = "pal9k"
+    again._populate_clip_list()
+    again.select_clip("001")
+    got = again.settings_panel.get_settings()
+    assert got == effective_settings(cfg, "001")
+    assert got["direct"] is False and got["compressed"] is True
+    assert _rail_status(again, "001") == "tuned"
+    assert again._stale_clips() == []
+    assert not again.revert_button.isEnabled()        # nothing unsaved, no marker
+
+
+def test_accepted_kit_defaults_are_remembered_and_build_as_no_settings(
+        fixture_kit, qtbot):
+    # Quiet scene with compressed unticked leaves no options: the marker records the choice
+    from vidtune.kitmodel import parse_config
+    win = _fresh_kit_window(fixture_kit, qtbot)
+    no_settings = build_arg_vector(win.cfg, "001")
+    win.select_clip("001")
+    win.settings_panel._on_route_chosen("quiet")
+    win.settings_panel._rows["compressed"]["widget"].setChecked(False)
     assert _rail_status(win, "001") == "edited"      # choice not yet saved
     _accept_current(win)
 
@@ -175,7 +206,7 @@ def test_accepted_quiet_scene_is_remembered_and_builds_as_no_settings(
     assert build_arg_vector(again.cfg, "001") == no_settings
 
 
-def test_encode_all_saves_a_chosen_quiet_scene(fixture_kit, qtbot, monkeypatch):
+def test_encode_all_saves_a_chosen_quiet_scene_as_compressed(fixture_kit, qtbot, monkeypatch):
     monkeypatch.setattr(vt_mainwindow, "EncodeJob", _RecordingEncodeJob)
     _RecordingEncodeJob.runs = []
     win = _fresh_kit_window(fixture_kit, qtbot)
@@ -185,8 +216,9 @@ def test_encode_all_saves_a_chosen_quiet_scene(fixture_kit, qtbot, monkeypatch):
     win.on_encode_all_stale()
     qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
     assert [name for name, _ in _RecordingEncodeJob.runs] == [win.clips[0].vid.name]
-    assert win.cfg.routes == {"001": "quiet"}
-    assert _rail_status(win, "001") == "default"
+    assert "--compressed" in _RecordingEncodeJob.runs[0][1]
+    assert win.cfg.per_clip["001"] == "--compressed" and win.cfg.routes == {}
+    assert _rail_status(win, "001") == "tuned"
 
 
 def test_success_warnings_not_shown_as_failure(fixture_kit, qtbot, monkeypatch):
