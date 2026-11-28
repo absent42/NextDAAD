@@ -10,8 +10,8 @@ frameCounter; s = the sound path, S stereo or non-raw, C mono from CTC 0, D mono
 zxnDMA, - when no open staged a session; v = the raw reader, T column train, I inline, - on a
 non-raw session) and the non-empty screen rows 23-29: the open-refusal row, then the timeline
 report rows (FRM, RING, PLAY, LATE, SPA: sparse pictures switched / painted past the due point /
-kind 3 sections, SLIP the pacing deficit drops; on sparse sessions SW: direct / copper / of
-them next-window switches, WAIT screen / palette waits, TO copper timeouts, LN lines a field,
+kind 3 sections, SLIP the pacing deficit drops; on sparse sessions SW: direct / copper at bot_c /
+copper at the next window switches (disjoint), WAIT screen / palette waits, TO copper timeouts, LN lines a field,
 PH the raster line at the first section). A header without s and v (an older image)
 gives "-" for both. The table's Step is the capture number; raw_fit.read_playback reads its Step, Clip, SND,
 VAR, PLAY, FRM, LATE and URUN columns. Absent fields print "-".

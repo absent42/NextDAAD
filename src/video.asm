@@ -9153,24 +9153,20 @@ nxv2_open_body:
     ret                          ; 3c: plain return to the cold
                                  ; orchestrator (B = verdict)
 
-; nxv2_open_body, then once more when it refused for want of pool banks (B = 2 no bank, 3 no
-; ring fits) while the picture cache held some: .fail has freed the attempt and closed the
-; file, so the cache is emptied (spa_cache_flush) and the file reopened. B = the verdict.
+; nxv2_open_body, then once more when spa_cache_flush emptied the picture cache after a refusal
+; for want of pool banks: .fail has freed the attempt and closed the file, so the file is
+; reopened. B = the verdict.
 vid_open_mem:
     call nxv2_open_body
-    ld a, b
-    sub 2
-    cp 2
-    ret nc                       ; ready, or not a bank shortage
-    ld a, (gfxBankNext)
-    or a
-    ret z                        ; the cache holds no bank
     push bc
     call data_save
     ld a, SPA_PAGE
     call data_map_page
-    call spa_cache_flush
-    call data_restore
+    call spa_cache_flush         ; CF = flushed, retry
+    call data_restore            ; keeps F
+    pop bc
+    ret nc
+    push bc
     call vid_open_probe
     pop bc
     ret c                        ; not reopened: the first verdict
@@ -12199,10 +12195,7 @@ vid_tl_report_body:
     call dbg_puts
     ld a, (vidSpaSlipL)
     call dbg_hex8
-    ld a, (vidP_Sparse)          ; SW row: sparse sessions only, from the SPA_PAGE counters
-    or a
-    jr z, .done
-    call data_save
+    call data_save               ; SW row (spa_tl_row: sparse sessions only)
     ld a, SPA_PAGE
     call data_map_page
     call spa_tl_row
@@ -13520,9 +13513,17 @@ spa_cu_m:                        ; the word HL, MSB first
     nextreg NR_COPPER_DATA16, a
     ret
 
-; From vid_open_mem (MMU6 = SPA_PAGE, MMU7 = VID_PAGE2): overlay0's gfx_cache_free_banks with
-; slot 7 swapped round the call, as resident sfx_open_tramp does. Corrupts AF, B, HL.
+; From vid_open_mem (MMU6 = SPA_PAGE, MMU7 = VID_PAGE2), B = the open's verdict. On 2 or 3 (no
+; bank, no ring fits) with cache banks held: overlay0's gfx_cache_free_banks with slot 7 swapped
+; round the call (as resident sfx_open_tramp), CF. Else NC. Corrupts AF, B, HL.
 spa_cache_flush:
+    ld a, b
+    sub 2
+    cp 2
+    ret nc                       ; ready, or not a bank shortage
+    ld a, (gfxBankNext)
+    or a
+    ret z                        ; the cache holds no bank (NC)
  IFDEF DEBUG
     ld hl, spaFlushes
     inc (hl)
@@ -13530,6 +13531,7 @@ spa_cache_flush:
     nextreg NR_MMU7, OVL0_PAGE
     call gfx_cache_free_banks
     nextreg NR_MMU7, VID_PAGE2
+    scf
     ret
  IFDEF DEBUG
 spaFlushes:  db 0                ; picture cache flushes by vid_open_mem
@@ -13558,9 +13560,13 @@ spa_slip:
     inc (hl)
     ret
 
-; Report row SW from vid_tl_report_body (MMU6 = SPA_PAGE): direct / copper / of them next
-; window, WAIT screen / palette and TO saturating at $FF, LN = L, PH = cvc at the first section.
+; Report row SW from vid_tl_report_body (MMU6 = SPA_PAGE, MMU7 = VID_PAGE2), sparse sessions
+; only: direct / copper at bot_c / copper at the next window, WAIT screen / palette and TO
+; saturating at $FF, LN = L, PH = cvc at the first section.
 spa_tl_row:
+    ld a, (vidP_Sparse)
+    or a
+    ret z
     ld bc, (VID_TL_ROW0 + 5) << 8
     call dbg_at
     ld hl, spaMsgSw
@@ -13569,8 +13575,6 @@ spa_tl_row:
     call dbg_hex16
     call .slash
     ld hl, (spaSwCop)
-    ld de, (spaSwNext)
-    add hl, de
     call dbg_hex16
     call .slash
     ld hl, (spaSwNext)

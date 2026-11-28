@@ -2705,10 +2705,12 @@ def tl_report(mc):
 
 
 def want_sw(mc):
-    """The switch row from the SPA_PAGE counters: c = all copper switches, n of them at the
-    next window, waits and timeouts saturating at $FF, L and the phase as three digits."""
+    """The switch row from the SPA_PAGE counters: d direct, c copper at bot_c, n copper at the
+    next window (disjoint, as the encoder's sparse_direct / sparse_copper /
+    sparse_next_window), waits and timeouts saturating at $FF, L and the phase as three
+    digits."""
     v = {n: spa_peek(mc, n, 2) for n in SPA_DBG + ("spaLines", "spaPh")}
-    return (f"SW     ={v['spaSwDir']:04X}/{(v['spaSwCop'] + v['spaSwNext']) & 0xFFFF:04X}/"
+    return (f"SW     ={v['spaSwDir']:04X}/{v['spaSwCop']:04X}/"
             f"{v['spaSwNext']:04X} WAIT={min(v['spaWScr'], 255):02X}/{min(v['spaWPal'], 255):02X} "
             f"TO={min(v['spaTo'], 255):02X} LN={v['spaLines'] & 0xFFF:03X} "
             f"PH={v['spaPh'] & 0xFFF:03X}")
@@ -2717,7 +2719,8 @@ def want_sw(mc):
 def case_report_switch_row():
     """The DEBUG report after a short sparse session prints the switch row on row 29 (the
     seventh capture row) from the SPA_PAGE counters, at most 53 characters, the other report
-    rows on 24-28; with counters poked past a byte the waits and TO print FF; after a raw
+    rows on 24-28; with counters poked past a byte the waits and TO print FF and the copper
+    count prints alone (not plus the next-window count); after a raw
     open's parse (vidP_Sparse 0) the row is absent."""
     if "spaSwDir" not in SYMS or "vid_tl_report_body" not in SYMS:
         raise Skip("no switch counters in this image")
@@ -2728,7 +2731,7 @@ def case_report_switch_row():
     if not spa_peek(mc, "spaSwDir", 2) or not spa_peek(mc, "spaLines", 2):
         raise Fail("report: the session left no direct switch or no L")
     for poke in (None, {"spaWScr": 0x123, "spaWPal": 0x100, "spaTo": 0x2FF, "spaSwDir": 0xBEEF,
-                        "spaSwCop": 0x8001, "spaSwNext": 0x7FFF, "spaPh": 0x13F}):
+                        "spaSwCop": 0x1234, "spaSwNext": 0x0042, "spaPh": 0x13F}):
         for n, v in (poke or {}).items():
             spa_poke(mc, n, v.to_bytes(2, "little"))
         rows = tl_report(mc)
