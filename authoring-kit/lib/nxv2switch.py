@@ -61,10 +61,10 @@ class Window:
 
 
 def early_bytes(h, form, raster=BENCH):
-    """E in sound bytes: the row gap G = lines - window lines, 2 G stereo, G mono.
-    Just under the gap, so polling never starts inside the window before D's."""
+    """E in sound bytes: one byte under the row gap G = lines - window lines,
+    so polling never starts inside the window before D's on any raster."""
     g = raster.lines - Window(h, raster).length
-    return 2 * g if form == "stereo" else g
+    return math.floor(g * raster.line_t / T_PER_BYTE[form]) - 1
 
 
 Switch = namedtuple("Switch", "s how decided window")
@@ -105,12 +105,15 @@ class SwitchModel:
         """Start of the first bot_c line after t; the WAIT's MOVE lands COPPER_T later."""
         return self._next_line(t, self.window.bot_c)
 
-    def switch(self, ready_t, due_t, prev_window):
+    def switch(self, ready_t, due_t, prev_window, prev_s=None):
         """Switch instant for a picture painted by ready_t with due point due_t.
 
         prev_window: window of the previous switch (None: no previous switch).
+        prev_s: its instant; ready_t before it is refused (D2 step 1 waits).
         how: "direct" (CPU write at the poll), "copper" (program A),
         "next" (program B: the bot_c after the next top_c)."""
+        if prev_s is not None and ready_t < prev_s:
+            raise ValueError(f"ready {ready_t:.1f} T before the pending switch at {prev_s:.1f} T")
         r, w = self.raster, self.window
         t0 = max(ready_t, due_t - self.early_t)
         k = 0

@@ -9725,11 +9725,17 @@ def t17_switch_rows():
     expect(sw.START_LAT_T == 700 and sw.BENCH == sw.Raster(311, 1824, 248, 8, 700), "BENCH")
     expect((sw.COPPER_T, sw.T_PER_BYTE, sw.TO_FIELDS)
            == (56, {"stereo": 896.0, "mono": 1799.64}, 3), "constants")
-    # E = the row gap G = L - window lines: 2 G bytes stereo, G mono
+    # E = one byte under the row gap G = L - window lines
     got = [sw.early_bytes(h, f, sw.BENCH) for h in (256, 136) for f in ("stereo", "mono")]
-    expect(got == [514, 257, 274, 137], f"early_bytes {got}")
+    expect(got == [522, 259, 277, 137], f"early_bytes {got}")
     m = sw.SwitchModel(136, "mono")
     expect(abs(m.early_t - 137 * 1799.64) < 1e-6, f"early_t {m.early_t}")
+    for r in (sw.BENCH, sw.Raster(312, 1792, 248, 8, 700), sw.Raster(264, 1824, 216, 8, 700)):
+        for h in (256, 136):
+            g = (r.lines - sw.Window(h, r).length) * r.line_t
+            for f in ("stereo", "mono"):
+                e = sw.early_bytes(h, f, r) * sw.T_PER_BYTE[f]
+                expect(g - 2 * sw.T_PER_BYTE[f] < e < g, f"L={r.lines} h={h} {f}: E {e} gap {g}")
     expect(sw.picture_rows(256) == (0, 255), f"rows 256 {sw.picture_rows(256)}")
     w = sw.Window(256, sw.BENCH)
     expect((w.bot_c, w.top_c, w.topm) == (224, 279, 277), f"256: {w.bot_c} {w.top_c} {w.topm}")
@@ -9821,8 +9827,9 @@ def _sw_rows_sweep(sw, h, form, step=0.25):
 def t17_switch_due_in_rows():
     import nxv2switch as sw
     widths = {(h, f): _sw_rows_sweep(sw, h, f) for h in (256, 136) for f in ("stereo", "mono")}
-    expect(0 < widths[(256, "stereo")] < 6, f"missed-window band {widths}")
-    expect(all(v < 6 for v in widths.values()), f"missed-window bands {widths}")
+    # band = G - E / line_t: under 2 lines with E one byte under the gap
+    expect(all(0 < v < 2.5 for v in widths.values()), f"missed-window bands {widths}")
+    print(f"    note: missed-window bands {widths}")
 
 
 @case(17, "switch model - late")
@@ -9893,6 +9900,41 @@ def t17_switch_other_rasters():
                 expect(s.s >= ready and s.s >= d - m.early_t, f"{tag} #{i}: early {s}")
                 prev, last = s.window, s.s
             expect(hows == {"direct", "copper", "next"}, f"{tag}: kinds {hows}")
+
+
+@case(17, "switch model - never early other rasters")
+def t17_switch_never_early_rasters():
+    import nxv2switch as sw
+    for r in (sw.BENCH, sw.Raster(312, 1792, 248, 8, 700), sw.Raster(264, 1824, 216, 8, 700)):
+        for h in (256, 136):
+            for form in ("stereo", "mono"):
+                m = sw.SwitchModel(h, form, raster=r)
+                w = m.window
+                for i in range(w.length):
+                    for frac in (0.02, 0.37, 0.6, 0.9):
+                        d = _sw_t(r, 3, w.bot_c + i, frac)
+                        s = m.switch(0.0, d, None)
+                        expect(s.window == m.window_id(d),
+                               f"L={r.lines} h={h} {form} line +{i + frac}: window {s.window}, "
+                               f"D's {m.window_id(d)}, {(s.s - d) / r.line_t:.2f} lines from D")
+
+
+@case(17, "switch model - pending previous")
+def t17_switch_pending_previous():
+    import nxv2switch as sw
+    r = sw.BENCH
+    m = sw.SwitchModel(256, "stereo")
+    # picture 1 late in the rows: copper at the next bot_c, still pending
+    r1 = _sw_t(r, 3, 150.0)
+    s1 = m.switch(r1, r1 - 30 * r.line_t, None)
+    expect(s1.how == "copper", f"first {s1}")
+    # picture 2 painted before that fires: D2 step 1 waits for it
+    end2 = s1.s - 10 * r.line_t
+    _raises(ValueError, m.switch, end2, end2 - r.line_t, s1.window, prev_s=s1.s)
+    for d2 in (end2 - r.line_t, s1.s + 5 * r.line_t, s1.s + 200 * r.line_t):
+        s2 = m.switch(max(end2, s1.s), d2, s1.window, prev_s=s1.s)
+        expect(s2.window is not None and s2.window > s1.window and s2.s > s1.s,
+               f"D {(d2 - s1.s) / r.line_t:.0f} lines after: {s2} against {s1}")
 
 
 # =======================================================================
