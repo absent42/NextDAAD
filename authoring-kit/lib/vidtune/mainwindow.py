@@ -55,7 +55,7 @@ from .configwrite import (ConfigConflict, LocalOverride, StarterProtected,
                           write_vidopts_line)
 from .encoderun import (EncodeJob, encoder_warnings, resolve_encoder, summarize_report,
                         videnc_names)
-from .kitmodel import (clip_state, game_paths, list_clips, parse_config,
+from .kitmodel import (KitConfig, clip_state, game_paths, list_clips, parse_config,
                        read_generation_stamp)
 from .preview import extract_source, probe_source_seconds, sound_form
 from .previewpane import PreviewPane, SOURCE_PREVIEW_HINT
@@ -545,7 +545,7 @@ class SettingsPanel(QWidget):
         # floating free above the panel.
         self._source_seconds = None
         self._auto_result = None   # route an Auto encode took, until the next edit
-        self.kit_route = ""        # CONFIG.BAT VIDROUTE, for the Auto line
+        self.vector_for = None     # settings -> clip vector (MainWindow); None: settings alone
         self._route_button = RouteMenuButton(self._route_context,
                                              seconds_for=self.clip_seconds)
         self._route_button.route_chosen.connect(self._on_route_chosen)
@@ -814,11 +814,21 @@ class SettingsPanel(QWidget):
 
     def _refresh_size(self):
         settings = self.get_settings()
-        if settingsmodel.is_auto(settings):
-            text = self._auto_result or presets.auto_text(self.kit_route)
+        route = self._route_of(settings)
+        if route is not None and not route[1]:
+            text = self._auto_result or presets.auto_text(route[0], route[2])
         else:
             text = presets.size_text(settings, self.clip_seconds(settings))
         self.size_label.setText(text)
+
+    def _route_of(self, settings):
+        """videnc.resolve_route of the vector these settings encode with."""
+        try:
+            tokens = self.vector_for(settings) if self.vector_for \
+                else settingsmodel.deviations(settings, KitConfig())
+        except (ValueError, VidprofileUnsupported):
+            return None
+        return settingsmodel.vector_route(tokens)
 
     def set_auto_result(self, text):
         """The route an encode of an Auto clip took; dropped on the next edit."""
@@ -916,7 +926,7 @@ class MainWindow(QMainWindow):
         self.full_ok: dict = {}
         self.segments: dict = {}
         self.source_seconds: dict = {}
-        # Settings-less clips opened on the opening route this session, and
+        # Settings-less clips opened on Auto (kit default) this session, and
         # the subset whose controls are untouched (not an edit, not queued).
         self._opened_fresh: set = set()
         self._opening_untouched: set = set()
@@ -960,6 +970,7 @@ class MainWindow(QMainWindow):
         self.clip_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         self.settings_panel = SettingsPanel()
+        self.settings_panel.vector_for = self._argv_for_settings
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_scroll.setWidget(self.settings_panel)
@@ -1195,8 +1206,8 @@ class MainWindow(QMainWindow):
             or self._quiet_unsaved(num3, settings)
 
     def _quiet_unsaved(self, num3, settings):
-        """True when an author left the opening route for the kit defaults
-        (no options) and no VIDROUTE_NNN records that choice yet."""
+        """True when an author touched a fresh clip and left it on the kit
+        defaults (no options) and no VIDROUTE_NNN records that choice yet."""
         return (num3 in self._opened_fresh
                 and num3 not in self._opening_untouched
                 and num3 not in self.cfg.per_clip
@@ -1267,7 +1278,6 @@ class MainWindow(QMainWindow):
                 self._opened_fresh.add(num3)
                 self._opening_untouched.add(num3)
         clip = self._clip_by_num3(num3)
-        self.settings_panel.kit_route = self.cfg.vid_route
         self.settings_panel.set_source_seconds(
             self._source_seconds(clip) if clip is not None else None)
         self.settings_panel.set_settings(settings, self.kit_base)
@@ -1574,8 +1584,8 @@ class MainWindow(QMainWindow):
         clip, settings = self._all_queue.pop(0)
         argv = self._guarded(self._argv_for_settings, settings)
         if argv is None:
+            # _guarded left the banner up and the buttons as a bad config wants
             self._all_queue = []
-            self._set_actions_enabled(True)
             if self._all_notes:
                 self.metrics_bar.show_warning("\n".join(self._all_notes))
             return
@@ -1743,18 +1753,30 @@ class MainWindow(QMainWindow):
             # window status bar, per the brief.
             self.metrics_bar.set_status("budget provisional (derived on segment)")
             self.statusBar().showMessage("budget provisional (derived on segment)")
-        if self._show_auto_result(num3, summary) and self.segments.get(num3) is not None:
+        if self._show_auto_result(num3, summary, output) and self.segments.get(num3) is not None:
             # the encoder picks the route on what it is given: here the segment
             self.metrics_bar.set_status(
                 "segment preview: the whole clip's route is decided on the whole clip")
         self._load_preview(num3, output, argv)
 
-    def _show_auto_result(self, num3, summary):
+    def _show_auto_result(self, num3, summary, output):
         """Auto clip on screen: the size line names the route the encode took."""
-        if num3 != self._current_clip \
-                or not settingsmodel.is_auto(self.settings_panel.get_settings()):
+        if num3 != self._current_clip:
             return False
-        self.settings_panel.set_auto_result(presets.auto_result_text(summary))
+        try:
+            auto = settingsmodel.is_auto(self._argv_for_settings(self.settings_panel.get_settings()))
+        except (ValueError, VidprofileUnsupported):
+            return False
+        if not auto:
+            return False
+        sound = None
+        try:
+            with open(output, "rb") as f:
+                sound = {1: "mono", 2: "stereo"}.get(
+                    nxv2enc.unpack_header(f.read(nxv2enc.HEADER_SIZE))["channels"])
+        except (OSError, TypeError, ValueError):
+            pass
+        self.settings_panel.set_auto_result(presets.auto_result_text(summary, sound))
         return True
 
     def _on_full_success(self, num3, output, argv, summary):
@@ -1767,7 +1789,7 @@ class MainWindow(QMainWindow):
         # never provisional - so any stale "provisional" label from an
         # earlier segment preview must not linger.
         self.metrics_bar.set_status("")
-        self._show_auto_result(num3, summary)
+        self._show_auto_result(num3, summary, output)
         self._load_preview(num3, output, argv)
         self._update_accept_enabled()
 

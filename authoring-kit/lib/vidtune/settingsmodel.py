@@ -151,12 +151,24 @@ def normalize_args(tokens):
     return kept + (["--direct"] if needs_direct(kept) else [])
 
 
-def is_auto(settings):
-    """True when settings choose no route: the kit's default route applies."""
-    extra = settings.get("extra") or []
-    return (not settings.get("direct") and not settings.get("compressed")
-            and settings.get("sparse_hold") in (None, "hidden")
-            and not any(t in ("--direct",) + COMPRESSED_ONLY for t in extra))
+def vector_route(tokens):
+    """videnc.resolve_route of a clip vector: (route, explicit, fallback), or
+    None when the encoder would refuse the vector."""
+    import contextlib
+    import io
+    import videnc
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            args = videnc.build_parser().parse_known_args(["input", "output", *tokens])[0]
+            return videnc.resolve_route(args)
+    except SystemExit:
+        return None
+
+
+def is_auto(tokens):
+    """True when a clip vector chooses no route: the encoder's default applies."""
+    route = vector_route(tokens)
+    return route is not None and not route[1]
 
 
 def route_args(cfg):
@@ -211,6 +223,10 @@ def parse_opts(tokens):
                     and not tokens[i + 1].startswith("--"):
                 extra.append(tokens[i + 1])
                 i += 1
+        elif k.name == "sparse_hold" and i + 1 < len(tokens) and tokens[i + 1] == k.default:
+            # the knob's default means no token; written out it is an explicit route
+            extra += [t, tokens[i + 1]]
+            i += 1
         elif k.kind == "flag":
             known[k.name] = True
         elif k.kind == "flagstr":
@@ -258,7 +274,8 @@ def effective_settings(cfg, num3):
     s.update(known)
     s["extra"] = s["extra"] + extra
     if not s.get("direct") and s.get("aspect") is None and on_256_screen(s.get("shape")) \
-            and not s.get("compressed") and s.get("sparse_hold") == "hidden":
+            and not s.get("compressed") and s.get("sparse_hold") == "hidden" \
+            and "--sparse-hold" not in s["extra"]:
         s["direct"] = True      # as normalize_args
     return s
 
@@ -315,6 +332,8 @@ def deviations(settings, cfg):
     # exact match in base's units.
     base_units = _extra_units(base.get("extra", []))
     for unit in _extra_units(settings.get("extra", [])):
+        if unit[0] == "--sparse-hold" and "--sparse-hold" in out:
+            continue        # the knob's own value wins
         if unit not in base_units:
             out += list(unit)
     return out

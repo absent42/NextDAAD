@@ -125,18 +125,23 @@ class RouteMenuButton(QPushButton):
         menu.setStyleSheet(f"QMenu {{ background: {theme.PANEL}; "
                            f"border: 1px solid {theme.EDGE_LIT}; padding: "
                            f"{theme.UNIT}px; }}")
-        for i, route in enumerate(presets.ROUTES):
-            self._add(menu, route, settings, kit_base, indent=False,
-                      top_gap=i > 0)
+        self._fill(menu, settings, kit_base)
+        menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
+
+    def _fill(self, menu, settings, kit_base):
+        self._add(menu, presets.AUTO_ROUTE, settings, kit_base, indent=False)
+        for route in presets.ROUTES:
+            self._add(menu, route, settings, kit_base, indent=False, top_gap=True)
             for variant in route.variants:
                 self._add(menu, variant, settings, kit_base, indent=True)
-        menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
 
     def _add(self, menu, route, settings, kit_base, indent, top_gap=False):
         lines = presets.format_deltas(
             presets.route_deltas(settings, kit_base, route))
         after = presets.apply_route(settings, kit_base, route)
-        size = presets.size_text(after, self._seconds_for(after))
+        # Auto's size is the encoder's choice: its blurb says so
+        size = None if route is presets.AUTO_ROUTE \
+            else presets.size_text(after, self._seconds_for(after))
         item = _RouteItem(route, lines, indent=indent, top_gap=top_gap,
                           size_line=size)
         item.setToolTip(route.blurb)

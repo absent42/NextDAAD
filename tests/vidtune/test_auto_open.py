@@ -174,7 +174,7 @@ class _WarnJob(QObject):
         pass
 
 
-def test_batch_config_error_keeps_notes_and_buttons(fixture_kit, qtbot, monkeypatch):
+def test_batch_config_error_keeps_notes_and_the_guarded_state(fixture_kit, qtbot, monkeypatch):
     monkeypatch.setattr(vt_mainwindow, "EncodeJob", _WarnJob)
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)
@@ -196,4 +196,68 @@ def test_batch_config_error_keeps_notes_and_buttons(fixture_kit, qtbot, monkeypa
     qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
     box = win.metrics_bar._failure_box
     assert not box.isHidden() and "001: warning: first clip warned" in box.toPlainText()
-    assert win.encode_button.isEnabled() and win.encode_all_button.isEnabled()
+    # a bad config leaves the buttons as _guarded puts them, the banner up
+    assert not win.encode_button.isEnabled() and not win._banner.isHidden()
+
+
+def test_auto_menu_entry_returns_a_preset_clip_to_auto(fixture_kit, qtbot):
+    from PySide6.QtWidgets import QLabel, QMenu
+    from vidtune.presetrow import RouteMenuButton
+    (fixture_kit / "CONFIG.local.BAT").write_bytes(
+        b"@echo off\r\nSET VIDOPTS_001=--shape 256x192 --direct\r\n")
+    win = _fresh(fixture_kit, qtbot)
+    win.select_clip("001")
+    assert win.settings_panel.get_settings()["direct"] is True
+    menu = QMenu()
+    button = RouteMenuButton(win.settings_panel._route_context)
+    qtbot.addWidget(button)
+    button._fill(menu, *win.settings_panel._route_context())
+    first = menu.actions()[0].defaultWidget()
+    assert first.findChildren(QLabel)[0].text() == "Auto (kit default)"
+    assert len(menu.actions()) == 1 + len(presets.all_routes())
+    win.settings_panel._on_route_chosen("auto")
+    s = win.settings_panel.get_settings()
+    assert s == win.kit_base
+    assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")
+    assert _status(win, "001") == "edited"
+    win.full_ok["001"] = win.full_argv("001")
+    (win.scratch_dir / "full_001.vid").write_bytes(b"FAKEVID")
+    win.on_accept()
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert "001" not in cfg.per_clip and cfg.routes == {"001": "quiet"}
+    assert build_arg_vector(cfg, "001") == []
+
+
+def test_sparse_hold_or_no_fallback_in_vidopts_decides_auto(fixture_kit, qtbot):
+    for n in ("003",):
+        (fixture_kit / "VIDEO" / f"{n}.mp4").write_bytes(b"x")
+    (fixture_kit / "CONFIG.local.BAT").write_bytes(
+        b"@echo off\r\nSET VIDOPTS_002=--shape 16:9 --sparse-hold hidden\r\n"
+        b"SET VIDOPTS_003=--no-route-fallback\r\n")
+    win = _fresh(fixture_kit, qtbot)
+    win.select_clip("002")                     # --sparse-hold: compressed, explicit
+    assert not win.settings_panel.size_label.text().startswith("Auto")
+    assert win.full_argv("002") == build_arg_vector(win.cfg, "002")
+    assert "--sparse-hold" in win.full_argv("002") and _status(win, "002") != "edited"
+    win.select_clip("003")
+    assert win.settings_panel.size_label.text() == "Auto (kit default): compressed"
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDOPTS=--sparse-hold hidden\r\n")
+    again = _window(fixture_kit, qtbot)       # kit-wide: every clip explicit
+    assert not again.settings_panel.size_label.text().startswith("Auto")
+
+
+def test_mono_retry_is_named_after_an_auto_encode(fixture_kit, qtbot, monkeypatch, tmp_path):
+    from vidbuild import build_raw_vid
+    win = _window(fixture_kit, qtbot)
+    monkeypatch.setattr(win, "_load_preview", lambda *a: None)
+    mono, stereo = tmp_path / "m.vid", tmp_path / "s.vid"
+    build_raw_vid(mono, 320, 64, channels=1)
+    build_raw_vid(stereo, 320, 64, channels=2)
+    argv = win.full_argv("001")
+    win._on_full_success("001", mono, argv, _report(fps=20.24))
+    assert win.settings_panel.size_label.text() == (
+        "Auto (kit default): this encode came out uncompressed, 20.24 frames a second, "
+        "mono sound")
+    win._on_full_success("001", stereo, argv, _report(fps=18.89))
+    assert win.settings_panel.size_label.text().endswith("18.89 frames a second, stereo sound")

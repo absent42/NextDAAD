@@ -93,12 +93,13 @@ def _is_cadence_note(line):
 
 def encoder_warnings(lines):
     """The encoder's "warning:" lines, its even-rate advice note and its
-    automatic route notes (nxv2enc.ROUTE_NOTES), verbatim, from a successful
+    automatic route notes (nxv2enc.ROUTE_NOTES, ROUTE_NOTE_MONO), verbatim, from a successful
     encode; other notes stay out."""
-    from nxv2enc import ROUTE_NOTES
+    from nxv2enc import ROUTE_NOTE_MONO, ROUTE_NOTES
     out = [l.strip() for l in lines]
     return [l for l in out if l.startswith("warning:")
-            or (l.startswith("note:") and (_is_cadence_note(l) or l.endswith(ROUTE_NOTES)))]
+            or (l.startswith("note:") and (_is_cadence_note(l) or l.endswith(ROUTE_NOTES)
+                                           or ROUTE_NOTE_MONO in l))]
 
 
 def read_report(path):

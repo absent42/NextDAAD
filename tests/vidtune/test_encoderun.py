@@ -220,12 +220,16 @@ def test_encoder_warnings_show_the_route_notes():
     raw = body + nxv2enc.ROUTE_NOTE_RAW
     kept = body + ", but this clip is too long for the uncompressed route" + nxv2enc.ROUTE_NOTE_KEPT
     to_sparse = "note: this clip is too long for the uncompressed route" + nxv2enc.ROUTE_NOTE_SPARSE
-    none = ("note: the uncompressed route plays 320x256 at none of 25, 16.67, 12.5 frames a "
-            "second up to 12" + nxv2enc.ROUTE_NOTE_NONE)
+    none = nxv2enc.route_none_note("320x256", 12)
+    mono = nxv2enc.route_mono_note(320, 256, 18.89, 20.24)
+    assert none.endswith(nxv2enc.ROUTE_NOTE_NONE)
+    assert mono == ("note: stereo sound cannot keep up with this clip's scene cuts at 320x256 "
+                    "and 18.89 frames a second; encoding mono sound at 20.24.")
+    assert nxv2enc.ROUTE_NOTE_MONO in mono
     assert raw.endswith("; encoding uncompressed. --compressed keeps it compressed.")
     assert kept.endswith("; keeping it compressed.")
-    lines = ["  " + l for l in (raw, kept, to_sparse, none)] + ["  note: other", "OK"]
-    assert encoder_warnings(lines) == [raw, kept, to_sparse, none]
+    lines = ["  " + l for l in (raw, kept, to_sparse, none, mono)] + ["  note: other", "OK"]
+    assert encoder_warnings(lines) == [raw, kept, to_sparse, none, mono]
 
 
 def test_vidtune_encode_carries_the_kit_route_and_shows_the_warning(fixture_kit, qtbot,

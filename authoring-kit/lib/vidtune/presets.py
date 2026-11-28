@@ -59,7 +59,7 @@ class Route:
 # the kit defaults plus compressed: applying it is the reset with the
 # route made explicit. Direct shapes and rates
 # follow the raw gate (tests/raw_presets.py prints its verdicts).
-# Menu order: the opening route first, then action, quiet, cutscene.
+# Menu order: Auto (kit default) first (AUTO_ROUTE), then full rate, action, quiet, cutscene.
 ROUTES = (
     Route("fullrate", "Action at full rate",
           "the same detailed motion, when smooth movement matters more "
@@ -110,6 +110,11 @@ ROUTES = (
 REFUSED_TARGETS = ()
 
 AUTO_LABEL = "Auto (kit default)"
+
+# Back to no options: every knob at the kit default, the build's own vector.
+AUTO_ROUTE = Route("auto", AUTO_LABEL,
+                   "no settings for this clip: it encodes as the build does, with the "
+                   "kit's default route")
 
 # Decimal MB, as the manual's card-space table states rates.
 _MB = 1_000_000
@@ -166,25 +171,29 @@ def raw_rate(settings):
     return out
 
 
-def auto_text(vid_route=""):
-    """The size line of a clip with no route: the kit picks it, as the build does."""
-    import videnc
-    route = (vid_route or "").strip().lower() or videnc.DEFAULT_ROUTE
+def auto_text(route, fallback):
+    """The size line of a clip with no route; (route, fallback) as
+    videnc.resolve_route gives them for the clip's vector."""
     if route == "uncompressed":
         how = ("uncompressed at the fastest rate the shape holds, compressed where "
-               "it holds none")
+               "it holds none - Encode Full shows which")
+    elif fallback:
+        how = ("compressed, or uncompressed where that plays more frames a second - "
+               "Encode Full shows which")
     else:
-        how = "compressed, or uncompressed where that plays more frames a second"
-    return f"{AUTO_LABEL}: {how} - Encode Full shows which"
+        how = "compressed"
+    return f"{AUTO_LABEL}: {how}"
 
 
-def auto_result_text(summary):
-    """The size line of a clip with no route after an encode: the route taken."""
+def auto_result_text(summary, sound=None):
+    """The size line of a clip with no route after an encode: the route taken,
+    and for an uncompressed clip its sound form when known."""
     if summary.mode == "sparse" and summary.avg_fps is not None:
         return (f"{AUTO_LABEL}: this encode came out compressed, "
                 f"{summary.avg_fps:.1f} frames a second on average")
     if summary.mode == "raw" and summary.fps is not None:
-        return f"{AUTO_LABEL}: this encode came out uncompressed, {summary.fps:g} frames a second"
+        text = f"{AUTO_LABEL}: this encode came out uncompressed, {summary.fps:g} frames a second"
+        return text + (f", {sound} sound" if sound else "")
     return None
 
 
@@ -219,6 +228,8 @@ def all_routes():
 
 
 def route_by_key(key):
+    if key == AUTO_ROUTE.key:
+        return AUTO_ROUTE
     for route in all_routes():
         if route.key == key:
             return route
@@ -232,6 +243,10 @@ def apply_route(settings, kit_base, route):
 
     The modifier and the trim knobs pass through untouched, and segment
     markers are not settings at all, so this cannot disturb them."""
+    if route.key == AUTO_ROUTE.key:
+        out = dict(kit_base)
+        out["extra"] = list(kit_base.get("extra") or [])
+        return out
     out = dict(settings)
     for name in ROUTE_KNOBS:
         out[name] = kit_base.get(name)
@@ -260,7 +275,11 @@ def route_deltas(settings, kit_base, route):
     the lines the user reads before choosing."""
     after = apply_route(settings, kit_base, route)
     out = []
-    for name in ROUTE_KNOBS:
+    names = ROUTE_KNOBS
+    if route.key == AUTO_ROUTE.key:
+        from .settingsmodel import KNOBS
+        names = [k.name for k in KNOBS]
+    for name in names:
         before, now = settings.get(name), after.get(name)
         if before == now:
             continue
