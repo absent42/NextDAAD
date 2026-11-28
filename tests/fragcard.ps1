@@ -1,7 +1,10 @@
-# tests\fragcard.ps1 - write one raw NXV clip to an SD card in several runs (a fragmented copy).
+# tests\fragcard.ps1 - write one raw or sparse NXV clip to an SD card in several runs (a fragmented copy).
 #
 #   pwsh -File tests\fragcard.ps1 -Drive E: -Source <clip.VID> -Dest <path on the card> -Runs 4 [-WhatIf]
+#   pwsh -File tests\fragcard.ps1 -Source <clip.VID> -Layout     (prints the walk only, no drive)
 #
+# Sparse clips (flags 33): sections, each the raw sound area whose last byte is the kind (0-3) and
+# second-last the picture's sector count, then that many sectors; the first section is kind 3.
 # Meant for a FRESHLY FORMATTED card. The clip is split into -Runs chunks, each a whole number of
 # the volume's clusters. Each chunk is appended to -Dest (flushed, closed); after every chunk but
 # the last a 1-byte pin file FRAGPINn.TMP is written beside it, so the cluster after the clip's
@@ -12,16 +15,19 @@
 # the Next (RUNS= on the DEBUG report), not by this script.
 # Before writing it walks the clip's frames (sound sectors, a palette sector when the frame's tag
 # byte is 1, pixel sectors) and moves chunk boundaries by whole clusters until at least one falls
-# strictly inside a frame's pixel sectors; it refuses if none can.
+# strictly inside a frame's pixel sectors (sparse: past a section's first picture sector); it
+# refuses if none can.
 # Refuses: a drive that is not Removable, -Runs outside 2..8, an existing -Dest, a pin file
-# that already exists, a source that is not a raw clip. Deletes nothing but its own pin files.
+# that already exists, a source that is not a raw or sparse clip. Deletes nothing but its own pin files.
 # -WhatIf prints the plan and writes nothing.
+[CmdletBinding(DefaultParameterSetName = 'Card')]
 param(
-    [Parameter(Mandatory)][string]$Drive,
+    [Parameter(Mandatory, ParameterSetName = 'Card')][string]$Drive,
     [Parameter(Mandatory)][string]$Source,
-    [Parameter(Mandatory)][string]$Dest,
-    [Parameter(Mandatory)][int]$Runs,
-    [switch]$WhatIf
+    [Parameter(Mandatory, ParameterSetName = 'Card')][string]$Dest,
+    [Parameter(Mandatory, ParameterSetName = 'Card')][int]$Runs,
+    [Parameter(ParameterSetName = 'Card')][switch]$WhatIf,
+    [Parameter(Mandatory, ParameterSetName = 'Layout')][switch]$Layout
 )
 $ErrorActionPreference = 'Stop'
 
@@ -30,6 +36,7 @@ function Stop-Refused([string]$Why) {
     exit 2
 }
 
+if (-not $Layout) {
 "fragcard: for a freshly formatted card only (the pin method assumes no free holes before the clip)"
 
 # ---- arguments ----------------------------------------------------------
@@ -62,6 +69,11 @@ if (-not [FragCard.Native]::GetDiskFreeSpaceW($root, [ref]$spc, [ref]$bps, [ref]
 }
 $cluster = [int64]$spc * $bps
 if ($cluster -lt 512 -or $cluster % 512 -ne 0) { Stop-Refused "cluster size $cluster is not a multiple of 512" }
+}
+else {
+    if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) { Stop-Refused "no source file $Source" }
+    $src = (Resolve-Path -LiteralPath $Source).ProviderPath
+}
 
 # ---- the clip's layout ----------------------------------------------------
 $size = (Get-Item -LiteralPath $src).Length
@@ -69,17 +81,36 @@ $fs = [IO.File]::OpenRead($src)
 try {
     $hb = New-Object byte[] 512
     if ($fs.Read($hb, 0, 512) -ne 512) { Stop-Refused "$src is shorter than a header" }
-    if ([Text.Encoding]::ASCII.GetString($hb, 0, 5) -ne 'NXVID' -or $hb[5] -ne 2 -or $hb[12] -ne 0x13) {
-        Stop-Refused "$src is not a raw NXV clip (NXVID, version 2, flags 13)"
+    if ([Text.Encoding]::ASCII.GetString($hb, 0, 5) -ne 'NXVID' -or $hb[5] -ne 2 -or ($hb[12] -ne 0x13 -and $hb[12] -ne 0x33)) {
+        Stop-Refused "$src is not a raw or sparse NXV clip (NXVID, version 2, flags 13 or 33)"
     }
+    $sparse = $hb[12] -eq 0x33
     $nFrames = $hb[14] + 256 * $hb[15] + 65536 * $hb[16]
     $real = $hb[17] + 256 * $hb[18]
     $sndSec = [math]::Floor($real / 512) + 1
     $pixSec = ($hb[21] + 256 * $hb[22]) - 1
+    $sec = [int64]1
+    if ($sparse) {
+        # one entry per section, the opening one included: first sector, picture sectors
+        $nFrames++
+        $frameStart = New-Object int64[] ($nFrames + 1)
+        $secPic = New-Object int[] $nFrames
+        $ck = New-Object byte[] 2
+        for ($f = 0; $f -lt $nFrames; $f++) {
+            $frameStart[$f] = $sec
+            [void]$fs.Seek(($sec + $sndSec) * 512 - 2, 'Begin')
+            if ($fs.Read($ck, 0, 2) -ne 2) { Stop-Refused "$src ends inside section $f" }
+            if ($ck[1] -gt 3) { Stop-Refused "$src section $f has kind $($ck[1]) (0-3 expected)" }
+            if (($ck[1] -eq 3) -ne ($ck[0] -eq 0)) { Stop-Refused "$src section ${f}: kind $($ck[1]) with $($ck[0]) picture sectors" }
+            if ($f -eq 0 -and $ck[1] -ne 3) { Stop-Refused "$src opening section has kind $($ck[1]) (3 expected)" }
+            $secPic[$f] = $ck[0]
+            $sec += $sndSec + $ck[0]
+        }
+    }
+    else {
     # one entry per frame: first sector, palette flag (the tag is the last byte of the sound section)
     $frameStart = New-Object int64[] ($nFrames + 1)
     $framePal = New-Object bool[] $nFrames
-    $sec = [int64]1
     $tag = New-Object byte[] 1
     for ($f = 0; $f -lt $nFrames; $f++) {
         $frameStart[$f] = $sec
@@ -89,17 +120,32 @@ try {
         $framePal[$f] = $tag[0] -eq 1
         $sec += $sndSec + [int]$framePal[$f] + $pixSec
     }
+    }
     $frameStart[$nFrames] = $sec
 }
 finally { $fs.Close() }
-if ($sec * 512 -ne $size) { Stop-Refused "$src is $size bytes, its frames walk to $($sec * 512)" }
+$unit = if ($sparse) { 'section' } else { 'frame' }
+if ($sec * 512 -ne $size) { Stop-Refused "$src is $size bytes, its ${unit}s walk to $($sec * 512)" }
+if ($Layout) {
+    for ($f = 0; $f -lt $nFrames; $f++) {
+        if ($sparse) { "section $f sector $($frameStart[$f]) picture $($secPic[$f])" }
+        else { "frame $f sector $($frameStart[$f]) palette $([int]$framePal[$f])" }
+    }
+    "end sector $sec"
+    exit 0
+}
 
 # Kind of a sector: frame, sector within the frame, sound / palette / pixel, inside (not the first pixel sector).
+# Sparse: section, sound / picture, inside (not the picture's first sector).
 function Get-SectorKind([int64]$S) {
     if ($S -eq 0) { return @{ frame = -1; at = 0; kind = 'header'; inside = $false } }
     $lo = 0; $hi = $nFrames - 1
     while ($lo -lt $hi) { $mid = [int](($lo + $hi + 1) / 2); if ($frameStart[$mid] -le $S) { $lo = $mid } else { $hi = $mid - 1 } }
     $at = $S - $frameStart[$lo]
+    if ($sparse) {
+        $kind = if ($at -lt $sndSec) { 'sound' } else { 'picture' }
+        return @{ frame = $lo; at = $at; kind = $kind; inside = ($kind -eq 'picture' -and $at -gt $sndSec) }
+    }
     $p = [int]$framePal[$lo]
     $kind = if ($at -lt $sndSec) { 'sound' } elseif ($p -and $at -eq $sndSec) { 'palette' } else { 'pixel' }
     return @{ frame = $lo; at = $at; kind = $kind; inside = ($kind -eq 'pixel' -and $at -gt $sndSec + $p) }
@@ -125,11 +171,17 @@ if (-not $hit) {
         }
     }
 }
-if (-not $hit) { Stop-Refused "no cluster boundary of this clip falls inside a frame's pixel sectors" }
+if (-not $hit) {
+    if ($sparse) { Stop-Refused "no cluster boundary of this clip falls inside a section's picture sectors" }
+    Stop-Refused "no cluster boundary of this clip falls inside a frame's pixel sectors"
+}
 
 # ---- the plan -------------------------------------------------------------
 $edges = @([int64]0) + $bound + @([int64]$size)
+if ($sparse) { "source   $src ($size bytes, sparse, $nFrames sections: $sndSec sound sectors and 0-255 picture sectors a section)" }
+else {
 "source   $src ($size bytes, $nFrames frames: $sndSec sound + $pixSec pixel sectors a frame, a palette sector on tagged frames)"
+}
 "card     ${letter}: ($($di.DriveType), $($di.DriveFormat), cluster $cluster bytes, $([int64]$freeCl * $cluster) bytes free)"
 "dest     $destFull"
 "runs     $Runs"
@@ -141,8 +193,8 @@ for ($k = 0; $k -lt $Runs; $k++) {
 }
 foreach ($b in $bound) {
     $sk = Get-SectorKind ($b / 512)
-    "boundary at byte ${b}: file sector $($b / 512) = frame $($sk.frame), sector $($sk.at) of the frame (both count from 0), $($sk.kind)" +
-        $(if ($sk.inside) { ' - inside the pixel sectors' } else { '' })
+    "boundary at byte ${b}: file sector $($b / 512) = $unit $($sk.frame), sector $($sk.at) of the $unit (both count from 0), $($sk.kind)" +
+        $(if ($sk.inside) { " - inside the $($sk.kind) sectors" } else { '' })
 }
 "then: delete $($pins -join ', '); compare dest with source byte for byte"
 # a filemap entry covers at most 65535 blocks, so a long chunk is more than one run
