@@ -81,9 +81,16 @@ def parse_progress_line(line):
     return None
 
 
+# phrase of the encoder's even-rate advice note (nxv2enc.cadence_note)
+CADENCE_ADVICE = "frames a second show every frame for the same time"
+
+
 def encoder_warnings(lines):
-    """The encoder's "warning:" lines, verbatim, from a successful encode."""
-    return [l.strip() for l in lines if l.strip().startswith("warning:")]
+    """The encoder's "warning:" lines and its even-rate advice note, verbatim,
+    from a successful encode; other notes stay out."""
+    out = [l.strip() for l in lines]
+    return [l for l in out if l.startswith("warning:")
+            or (l.startswith("note:") and CADENCE_ADVICE in l)]
 
 
 def vidtune_encode_args(args):

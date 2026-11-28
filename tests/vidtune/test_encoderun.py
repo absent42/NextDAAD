@@ -13,6 +13,18 @@ def test_encoder_warnings_kept_verbatim():
     assert encoder_warnings(["note: y", "OK"]) == []
 
 
+def test_encoder_warnings_show_the_even_rate_advice():
+    # an uncompressed clip at another rate: the encoder's advice reaches the warning box
+    import nxv2enc
+    advice = nxv2enc.cadence_note(19.29)
+    lines = ["  raw direct: 320 surface, stereo sound", f"  {advice}",
+             "  note: stereo does not hold rate at this shape; encoding mono sound.",
+             "wrote out.vid - OK"]
+    assert advice.startswith("note: this clip plays at 19.29 frames a second")
+    assert encoder_warnings(lines) == [advice]
+    assert nxv2enc.cadence_note(25) is None
+
+
 def _big_exe(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"\0" * (2 * 1024 * 1024))
