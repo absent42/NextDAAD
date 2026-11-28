@@ -9993,6 +9993,9 @@ def _sound_bound_ok(tl, tag, rule="return"):
             expect(s.window > prev.window and s.switch > prev.switch and s.start >= prev.ret - 1e-6,
                    f"{tag} section {i}: window {s.window} after {prev.window}")
         prev = s
+    # _sparse_guarantee: after a frame left out the next picture always fits
+    runs = "".join("x" if s.kind == 3 else "." for s in tl.sections[1:])
+    expect("xx" not in runs, f"{tag}: two frames left out in a row: {runs}")
 
 
 def _first_three_full(tl, scene_of, tag):
@@ -10126,7 +10129,7 @@ def t18_sparse3_cut():
 @case(18, "sparse3 timeline - hold reference")
 def t18_sparse3_hold_reference():
     import nxv2sparse as sps
-    w, h, n = 320, 256, 12
+    w, h, n = 320, 256, 14
     x = np.arange(w, dtype=np.float64)[None, :, None]
     y = np.arange(h, dtype=np.float64)[:, None, None]
     frames = np.stack([np.clip(np.concatenate([
@@ -10134,8 +10137,15 @@ def t18_sparse3_hold_reference():
         np.broadcast_to(30 + 0.6 * y + 0.2 * k, (h, w, 1)),
         np.broadcast_to(90 + 0.2 * (x + y) - 0.4 * k, (h, w, 1))], axis=2), 0, 255)
         for k in range(n)]).astype(np.uint8)
+    # three noise frames: the third is left out and the next kind 2 is against picture j - 3
+    rng = np.random.default_rng(11)
+    for k in (6, 7, 8):
+        frames[k] = rng.integers(0, 255, size=(h, w, 3), dtype=np.uint8)
     pal = enc.scene_palette(frames, 0, n)
     tl = _walk(frames, [0] * n)
+    kinds = [s.kind for s in tl.sections]
+    expect(any(a == 3 and b == 2 for a, b in zip(kinds[1:], kinds[2:])),
+           f"no frame left out before a kind 2 picture: {kinds}")
     ring = [np.zeros((sps.SURFACE_W, sps.SURFACE_H), np.uint8) for _ in range(3)]
     idxs = [None] * 3
     j = k2 = 0
@@ -10162,18 +10172,21 @@ def t18_sparse3_hold_reference():
 def t18_sparse_sound_bound():
     heavy = _blocky(16, 8)
     cuts = np.concatenate([_blocky(3, 20 + i) for i in range(5)])
+    import nxv2switch as sw
     for form in ("stereo", "mono"):
-        _sound_bound_ok(_walk(heavy, [0] * 16, form), f"heavy {form}")
-        tl = _walk(cuts, [i // 3 for i in range(15)], form)
-        _sound_bound_ok(tl, f"cuts {form}")
-        expect(tl.left_out > 0, f"cuts {form}: nothing left out {[s.kind for s in tl.sections]}")
-        for s in range(5):          # every scene opens with kind 1 on screen
-            first = [x for x in tl.sections if x.kind != 3 and x.src // 3 == s][:1]
-            expect(not first or first[0].kind == 1, f"cuts {form}: scene {s} opens {first[0].kind}")
-    c = enc.sparse_costs(320, 256, 25, "stereo")
-    tax = 1 / (1 - c["share"])
-    expect(c["full"][True] * tax < (2 - enc.SPARSE_LATE_MARGIN) * c["period"]
-           and c["none"] * tax < enc.SPARSE_LATE_MARGIN * c["period"], "the forced full guarantee")
+        for rule in enc.SPARSE_LEAVE_RULES:
+            tag = f"{form} {rule}"
+            _sound_bound_ok(_walk(heavy, [0] * 16, form, leave_rule=rule), f"heavy {tag}", rule)
+            tl = _walk(cuts, [i // 3 for i in range(15)], form, leave_rule=rule)
+            _sound_bound_ok(tl, f"cuts {tag}", rule)
+            expect(tl.left_out > 0, f"cuts {tag}: nothing left out {[s.kind for s in tl.sections]}")
+            for s in range(5):          # every scene opens with kind 1 on screen
+                first = [x for x in tl.sections if x.kind != 3 and x.src // 3 == s][:1]
+                expect(not first or first[0].kind == 1, f"cuts {tag}: scene {s} opens {first[0].kind}")
+    for form in ("stereo", "mono"):
+        # the forced full guarantee, its one-field wait for a safe moment included
+        enc._sparse_guarantee(enc.sparse_costs(320, 256, 25, form), form,
+                              sw.BENCH.lines * sw.BENCH.line_t)
 
 
 @case(18, "sparse hold - hidden against previous")
