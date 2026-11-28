@@ -544,6 +544,8 @@ class SettingsPanel(QWidget):
         # up with "shape"/"fps" in the same label column rather than
         # floating free above the panel.
         self._source_seconds = None
+        self._auto_result = None   # route an Auto encode took, until the next edit
+        self.kit_route = ""        # CONFIG.BAT VIDROUTE, for the Auto line
         self._route_button = RouteMenuButton(self._route_context,
                                              seconds_for=self.clip_seconds)
         self._route_button.route_chosen.connect(self._on_route_chosen)
@@ -746,6 +748,7 @@ class SettingsPanel(QWidget):
         return edit, getter, setter
 
     def set_settings(self, settings, kit_base):
+        self._auto_result = None
         self._updating = True
         self._kit_base = dict(kit_base)
         self._extra = list(settings.get("extra", []))
@@ -764,6 +767,7 @@ class SettingsPanel(QWidget):
     def _on_edit(self, *args):
         if self._updating:
             return
+        self._auto_result = None
         self._refresh_deviations()
         self.changed.emit()
 
@@ -810,8 +814,16 @@ class SettingsPanel(QWidget):
 
     def _refresh_size(self):
         settings = self.get_settings()
-        self.size_label.setText(
-            presets.size_text(settings, self.clip_seconds(settings)))
+        if settingsmodel.is_auto(settings):
+            text = self._auto_result or presets.auto_text(self.kit_route)
+        else:
+            text = presets.size_text(settings, self.clip_seconds(settings))
+        self.size_label.setText(text)
+
+    def set_auto_result(self, text):
+        """The route an encode of an Auto clip took; dropped on the next edit."""
+        self._auto_result = text
+        self._refresh_size()
 
     def _reset(self, name):
         row = self._rows[name]
@@ -851,6 +863,7 @@ class SettingsPanel(QWidget):
         for name, row in self._rows.items():
             row["setter"](settings.get(name))
         self._updating = False
+        self._auto_result = None
         self._refresh_deviations()
         self.changed.emit()
 
@@ -1250,14 +1263,11 @@ class MainWindow(QMainWindow):
             if settings is None:
                 settings = dict(self.kit_base)
             elif num3 not in self.cfg.per_clip and num3 not in self.cfg.routes:
-                # No saved settings: open on the opening route, panel only.
-                # The build still encodes kit defaults until a save.
-                settings = presets.apply_route(
-                    settings, self.kit_base,
-                    presets.route_by_key(presets.OPENING_ROUTE))
+                # No saved settings: Auto (kit default), the build's own vector.
                 self._opened_fresh.add(num3)
                 self._opening_untouched.add(num3)
         clip = self._clip_by_num3(num3)
+        self.settings_panel.kit_route = self.cfg.vid_route
         self.settings_panel.set_source_seconds(
             self._source_seconds(clip) if clip is not None else None)
         self.settings_panel.set_settings(settings, self.kit_base)
@@ -1565,6 +1575,9 @@ class MainWindow(QMainWindow):
         argv = self._guarded(self._argv_for_settings, settings)
         if argv is None:
             self._all_queue = []
+            self._set_actions_enabled(True)
+            if self._all_notes:
+                self.metrics_bar.show_warning("\n".join(self._all_notes))
             return
         self._all_settings = settings
         self._start_job("all", clip.num3, clip, clip.vid, argv)
@@ -1730,7 +1743,19 @@ class MainWindow(QMainWindow):
             # window status bar, per the brief.
             self.metrics_bar.set_status("budget provisional (derived on segment)")
             self.statusBar().showMessage("budget provisional (derived on segment)")
+        if self._show_auto_result(num3, summary) and self.segments.get(num3) is not None:
+            # the encoder picks the route on what it is given: here the segment
+            self.metrics_bar.set_status(
+                "segment preview: the whole clip's route is decided on the whole clip")
         self._load_preview(num3, output, argv)
+
+    def _show_auto_result(self, num3, summary):
+        """Auto clip on screen: the size line names the route the encode took."""
+        if num3 != self._current_clip \
+                or not settingsmodel.is_auto(self.settings_panel.get_settings()):
+            return False
+        self.settings_panel.set_auto_result(presets.auto_result_text(summary))
+        return True
 
     def _on_full_success(self, num3, output, argv, summary):
         # only a searched budget (old compressed format) is pinned
@@ -1742,6 +1767,7 @@ class MainWindow(QMainWindow):
         # never provisional - so any stale "provisional" label from an
         # earlier segment preview must not linger.
         self.metrics_bar.set_status("")
+        self._show_auto_result(num3, summary)
         self._load_preview(num3, output, argv)
         self._update_accept_enabled()
 

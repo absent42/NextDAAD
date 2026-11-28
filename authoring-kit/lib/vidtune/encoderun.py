@@ -81,8 +81,14 @@ def parse_progress_line(line):
     return None
 
 
-# phrase of the encoder's even-rate advice note (nxv2enc.cadence_note)
-CADENCE_ADVICE = "frames a second show every frame for the same time"
+_CADENCE_RE = re.compile(r"note: this clip plays at (\d+(?:\.\d+)?) frames a second")
+
+
+def _is_cadence_note(line):
+    """The encoder's even-rate advice, matched against nxv2enc.cadence_note itself."""
+    import nxv2enc
+    m = _CADENCE_RE.match(line)
+    return bool(m) and line == nxv2enc.cadence_note(float(m.group(1)))
 
 
 def encoder_warnings(lines):
@@ -92,7 +98,7 @@ def encoder_warnings(lines):
     from nxv2enc import ROUTE_NOTES
     out = [l.strip() for l in lines]
     return [l for l in out if l.startswith("warning:")
-            or (l.startswith("note:") and (CADENCE_ADVICE in l or l.endswith(ROUTE_NOTES)))]
+            or (l.startswith("note:") and (_is_cadence_note(l) or l.endswith(ROUTE_NOTES)))]
 
 
 def read_report(path):
@@ -117,6 +123,7 @@ class MetricsSummary:
     avg_fps: object = None
     on_time: object = None
     left_out: object = None
+    fps: object = None       # the clip's rate (an uncompressed clip's own)
 
 
 def summarize_report(report):
@@ -124,6 +131,7 @@ def summarize_report(report):
     sparse = report.get("mode") == "sparse"
     return MetricsSummary(
         mode=report.get("mode"),
+        fps=report.get("fps"),
         frames=report.get("frames"),
         avg_fps=report.get("sparse_avg_fps") if sparse else None,
         on_time=report.get("sparse_on_time") if sparse else None,

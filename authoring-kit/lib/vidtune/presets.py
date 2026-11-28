@@ -109,9 +109,7 @@ ROUTES = (
 # no route: ("WxH", fps, {"stereo": util, "mono": util}).
 REFUSED_TARGETS = ()
 
-# Stamped into the panel when a clip with no VIDOPTS_NNN is opened. Panel
-# only: nothing is saved until Accept or Encode Stale + Edited.
-OPENING_ROUTE = "fullrate"
+AUTO_LABEL = "Auto (kit default)"
 
 # Decimal MB, as the manual's card-space table states rates.
 _MB = 1_000_000
@@ -166,6 +164,28 @@ def raw_rate(settings):
         frame = snd + nxv2enc.raw_layout(w, h, sw)["sectors"] * 512
         out.update(frame_bytes=frame, per_second=frame * fps)
     return out
+
+
+def auto_text(vid_route=""):
+    """The size line of a clip with no route: the kit picks it, as the build does."""
+    import videnc
+    route = (vid_route or "").strip().lower() or videnc.DEFAULT_ROUTE
+    if route == "uncompressed":
+        how = ("uncompressed at the fastest rate the shape holds, compressed where "
+               "it holds none")
+    else:
+        how = "compressed, or uncompressed where that plays more frames a second"
+    return f"{AUTO_LABEL}: {how} - Encode Full shows which"
+
+
+def auto_result_text(summary):
+    """The size line of a clip with no route after an encode: the route taken."""
+    if summary.mode == "sparse" and summary.avg_fps is not None:
+        return (f"{AUTO_LABEL}: this encode came out compressed, "
+                f"{summary.avg_fps:.1f} frames a second on average")
+    if summary.mode == "raw" and summary.fps is not None:
+        return f"{AUTO_LABEL}: this encode came out uncompressed, {summary.fps:g} frames a second"
+    return None
 
 
 def size_text(settings, seconds=None):

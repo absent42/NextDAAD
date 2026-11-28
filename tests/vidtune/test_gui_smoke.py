@@ -23,20 +23,19 @@ def test_window_populates_clip_list(fixture_kit, qtbot):
     texts = [win.clip_list.item(i).text() for i in range(win.clip_list.count())]
     assert len(texts) == 2
     assert texts[0].startswith("001")
-    # 001 is open, untouched, on the opening route: browsing is not an edit
+    # 001 is open, untouched, on Auto (kit default): browsing is not an edit
     assert "stale" in texts[0]            # no .vid exists yet
     assert "stale" in texts[1]
 
 
-# -- opening route --------------------------------------------------------
+# -- opening state: Auto (kit default) -------------------------------------
 
-def test_clip_without_settings_opens_on_full_rate(fixture_kit, qtbot):
+def test_clip_without_settings_opens_on_auto(fixture_kit, qtbot):
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)
     s = win.settings_panel.get_settings()      # 001 opened at start
-    assert s["direct"] is True and s["shape"] == "256x192"
-    assert s["fps"] == win.kit_base["fps"]
-    assert win.settings_panel.size_label.text() == "uncompressed, stereo: 1.27 MB a second"
+    assert s == effective_settings(win.cfg, "001") and s["direct"] is False
+    assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")
 
 
 def test_clip_with_saved_settings_opens_on_them(fixture_kit, qtbot):
@@ -44,7 +43,7 @@ def test_clip_with_saved_settings_opens_on_them(fixture_kit, qtbot):
     qtbot.addWidget(win)
     win.select_clip("002")
     assert win.settings_panel.get_settings() == effective_settings(win.cfg, "002")
-    assert win.settings_panel.size_label.text().startswith("compressed:")
+    assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")   # no route saved
 
 
 def test_open_and_close_without_saving_writes_nothing(fixture_kit, qtbot):
@@ -78,6 +77,7 @@ def test_size_line_uses_source_length(fixture_kit, qtbot, monkeypatch):
     monkeypatch.setattr(MainWindow, "_source_seconds", lambda self, clip: 20.0)
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)
+    win.settings_panel._on_route_chosen("fullrate")
     assert win.settings_panel.size_label.text() == (
         "uncompressed, stereo: 1.27 MB a second, about 25.3 MB for this 20.0 s clip")
 
@@ -102,12 +102,12 @@ def _kit_files(kit):
             if p.is_file() and p.suffix.lower() in (".bat", ".cfg")}
 
 
-def test_browsing_opening_route_is_not_an_edit(fixture_kit, qtbot):
+def test_browsing_auto_is_not_an_edit(fixture_kit, qtbot):
     win = _fresh_kit_window(fixture_kit, qtbot)
     before = _kit_files(fixture_kit)
     for n in ("001", "003", "004"):
         win.select_clip(n)
-        assert win.settings_panel.get_settings()["direct"] is True
+        assert win.settings_panel.get_settings() == effective_settings(win.cfg, n)
     win.select_clip("003")
     win.settings_panel._on_apply_values({"dither": "0.2"})
     win.select_clip("002")
@@ -119,7 +119,7 @@ def test_browsing_opening_route_is_not_an_edit(fixture_kit, qtbot):
     assert _kit_files(fixture_kit) == before
 
 
-def test_repicking_the_opening_route_is_a_choice(fixture_kit, qtbot):
+def test_picking_full_rate_is_a_choice(fixture_kit, qtbot):
     win = _fresh_kit_window(fixture_kit, qtbot)
     win.select_clip("001")
     win.settings_panel._on_route_chosen("fullrate")
@@ -134,12 +134,14 @@ def _accept_current(win):
     win.on_accept()
 
 
-def test_accepting_the_untouched_opening_route_saves_it(fixture_kit, qtbot):
+def test_accepting_untouched_auto_saves_only_the_marker(fixture_kit, qtbot):
     win = _fresh_kit_window(fixture_kit, qtbot)
+    no_settings = build_arg_vector(win.cfg, "001")
     win.select_clip("001")
     _accept_current(win)
-    assert "--direct" in win.cfg.per_clip["001"]
-    assert "001" not in win.cfg.routes
+    assert "001" not in win.cfg.per_clip
+    assert win.cfg.routes == {"001": "quiet"}
+    assert build_arg_vector(win.cfg, "001") == no_settings
 
 
 def test_accepted_quiet_scene_saves_compressed(fixture_kit, qtbot):
@@ -851,7 +853,7 @@ def test_rail_marks_unsaved_edits_and_clears_after_encode_all(fixture_kit, qtbot
     win.encoder_argv = ["fake-encoder"]
     win.ffmpeg = Path("fake-ffmpeg.exe")
     win.stamp = "pal9k"
-    win.on_revert()                       # off the opening route, to saved
+    win.on_revert()                       # Auto, to saved
     win._populate_clip_list()
     assert _rail_status(win, "001") == "stale"
 

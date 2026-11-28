@@ -56,9 +56,10 @@ def test_routes_group_their_framing_variants_in_menu_order():
     assert [(r.key, [v.key for v in r.variants]) for r in presets.ROUTES] == GROUPS
 
 
-def test_opening_route_is_full_rate_and_listed_first():
-    assert presets.OPENING_ROUTE == "fullrate"
-    assert presets.ROUTES[0].key == presets.OPENING_ROUTE
+def test_full_rate_listed_first_and_no_opening_route():
+    # a clip without settings opens on Auto (kit default), not on a preset
+    assert presets.ROUTES[0].key == "fullrate"
+    assert not hasattr(presets, "OPENING_ROUTE")
 
 
 def _compressed_routes():

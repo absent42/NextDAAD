@@ -78,7 +78,8 @@ def test_each_choice_round_trips_through_save_and_reload(fixture_kit, qtbot):
         _choose(win.settings_panel, "stereo" if choice == "auto" else choice)
         _choose(win.settings_panel, choice)
         _accept(win)
-        line = split_opts(parse_config(fixture_kit / "CONFIG.BAT").per_clip["001"])
+        # on Auto with sound auto nothing is saved (only the Auto marker)
+        line = split_opts(parse_config(fixture_kit / "CONFIG.BAT").per_clip.get("001", ""))
         if token is None:
             assert "--direct-sound" not in line
         else:

@@ -144,6 +144,31 @@ def test_no_route_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     assert all("--no-route-fallback" not in c for c in _commands(kit, win))
 
 
+def test_untouched_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
+    # opened and encoded with no edit: the Auto state runs the build's vector
+    kit = route_kit
+    vid, side = kit / "VIDEO" / "001.vid", kit / "VIDEO" / "001.vid.args"
+    stamp = read_generation_stamp(kit)
+    want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
+    _build(kit)
+    ref, ref_hash = vid.read_bytes(), side.read_text().strip()
+    vid.unlink()
+    side.unlink()
+    win = _window(kit, qtbot, monkeypatch)
+    assert win.full_argv("001") == want_args
+    win.on_encode_full()
+    _wait(win, qtbot)
+    assert (win.scratch_dir / "full_001.vid").read_bytes() == ref
+    assert any(l.endswith(FALLBACK) for l in _box(win).splitlines())
+    assert win.settings_panel.size_label.text().startswith(
+        "Auto (kit default): this encode came out uncompressed")
+    win.stamp = stamp
+    win.on_accept()
+    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    assert build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001") == want_args
+    assert "encoding 001.mp4" not in _build(kit)
+
+
 def test_compressed_knob_stays_compressed_with_the_warning(route_kit, qtbot, monkeypatch):
     kit = route_kit
     vid = kit / "VIDEO" / "001.vid"

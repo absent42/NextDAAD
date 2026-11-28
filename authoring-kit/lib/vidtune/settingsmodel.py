@@ -151,6 +151,14 @@ def normalize_args(tokens):
     return kept + (["--direct"] if needs_direct(kept) else [])
 
 
+def is_auto(settings):
+    """True when settings choose no route: the kit's default route applies."""
+    extra = settings.get("extra") or []
+    return (not settings.get("direct") and not settings.get("compressed")
+            and settings.get("sparse_hold") in (None, "hidden")
+            and not any(t in ("--direct",) + COMPRESSED_ONLY for t in extra))
+
+
 def route_args(cfg):
     """VIDROUTE as video.ps1 passes it: --default-route, or nothing when blank."""
     value = (cfg.vid_route or "").strip()

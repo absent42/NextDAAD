@@ -150,11 +150,13 @@ def test_uncompressed_meters_unchanged(qtbot):
 
 
 def test_meters_follow_the_route_of_the_selected_clip(fixture_kit, qtbot):
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDOPTS_001=--shape 256x192 --direct\r\n")
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)
-    win.select_clip("002")                      # compressed, saved
+    win.select_clip("002")                      # no route: Auto, compressed by default
     assert not win.metrics_bar._fps_meter.isHidden()
-    win.select_clip("001")                      # opens on the uncompressed route
+    win.select_clip("001")                      # uncompressed, saved
     assert win.metrics_bar._fps_meter.isHidden()
     assert not win.metrics_bar._psnr_meter.isHidden()
 

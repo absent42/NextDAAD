@@ -23,6 +23,9 @@ def test_encoder_warnings_show_the_even_rate_advice():
     assert advice.startswith("note: this clip plays at 19.29 frames a second")
     assert encoder_warnings(lines) == [advice]
     assert nxv2enc.cadence_note(25) is None
+    import vidtune.encoderun as er
+    assert not hasattr(er, "CADENCE_ADVICE")           # matched through the encoder, not copied
+    assert encoder_warnings(["  " + nxv2enc.cadence_note(20.64)]) == [nxv2enc.cadence_note(20.64)]
 
 
 def _big_exe(path):
