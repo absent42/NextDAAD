@@ -10405,21 +10405,25 @@ def t18_videnc_delta_options():
             _raises(ValueError, enc.encode, "dummy.mp4", str(out), shape=(320, 256), **kw)
 
 
+_BF_UTIL = 0.98                            # the automatic best fit's ceiling
+
+
 def _fastest(w, h, form, fps=25.0):
-    """The fastest rate up to fps a raw w x h frame holds: fps itself, else
-    15625 / s to 2 places for the smallest whole sample count s above fps's."""
+    """The fastest rate up to fps a raw w x h frame keeps within _BF_UTIL: fps
+    itself, else 15625 / s to 2 places for the smallest whole sample count s above fps's."""
     def u(r):
         return enc.raw_supply_check(w, h, 320, r, form)["utilization"]
-    if u(fps) <= 1.0:
+    if u(fps) <= _BF_UTIL:
         return float(fps)
     ch = 2 if form == "stereo" else 1
     s = enc.audio_layout(fps, ch, raw=True)[1] + 1
-    while u(round(enc.RATE_STEREO / s, 2)) > 1.0:
+    while u(round(enc.RATE_STEREO / s, 2)) > _BF_UTIL:
         s += 1
     return round(enc.RATE_STEREO / s, 2)
 
 
-_BF = _fastest(320, 256, "stereo")              # full screen best fit, stereo (19.29)
+_BF = _fastest(320, 256, "stereo")              # full screen best fit, stereo (18.89)
+_BF_MONO = _fastest(320, 256, "mono")           # mono (20.24)
 _BF_TXT = f"{_BF:.2f}"
 _ROUTE_HEAVY = dict(n=14)                  # sparse plan under _BF, raw plays it at _BF
 _ROUTE_STILL = dict(n=10, same=True)       # sparse plan above _BF
@@ -10483,24 +10487,39 @@ def t18_route_best_fit():
     with contextlib.redirect_stdout(buf):
         def bf(w, h, fps, sound):
             return enc.uncompressed_best_fit(w, h, fps, sound)
-        # full screen: the gate at the returned rate, and one whole sample a frame faster
+        expect(enc.ROUTE_BEST_FIT_UTIL == _BF_UTIL, f"ROUTE_BEST_FIT_UTIL {enc.ROUTE_BEST_FIT_UTIL}")
+
+        def util(w, h, r, f):
+            return enc.raw_supply_check(w, h, 320, r, f)["utilization"]
+        # full screen: within the ceiling at the returned rate, over it one whole sample a frame faster
         for sound, form in (("auto", "stereo"), ("stereo", "stereo"), ("mono", "mono")):
             r, f = bf(320, 256, 25, sound)
             ch = 2 if f == "stereo" else 1
             s = enc.audio_layout(r, ch, raw=True)[1]
             faster = enc.RATE_STEREO / (s - 1)
             expect(f == form and r == round(enc.RATE_STEREO / s, 2) < 25
-                   and enc.raw_supply_check(320, 256, 320, r, f)["utilization"] <= 1.0
-                   and enc.raw_supply_check(320, 256, 320, faster, f)["utilization"] > 1.0,
+                   and util(320, 256, r, f) <= _BF_UTIL < util(320, 256, faster, f),
                    f"320x256 {sound}: {(r, f)}, faster {faster:.3f}")
-            print(f"    note: 320x256 {sound}: {r} {f}")
+            print(f"    note: 320x256 {sound}: {r} {f} utilization {util(320, 256, r, f):.4f}")
         st, mo = bf(320, 256, 25, "stereo")[0], bf(320, 256, 25, "mono")[0]
-        expect(19.0 < st < mo < 21.0, f"stereo {st}, mono {mo}")
-        # a clip --fps under the fastest holds at its own rate; a shape that fits at 25 gives 25
-        got = [bf(320, 256, 18, "auto"), bf(320, 256, 12, "auto"), bf(320, 195, 25, "auto"),
-               bf(320, 200, 25, "auto"), bf(320, 256, 16.67, "stereo")]
-        expect(got == [(18.0, "stereo"), (12.0, "stereo"), (25.0, "stereo"), (25.0, "mono"),
-                       (16.67, "stereo")], f"best fits {got}")
+        expect(18.5 < st < mo < 20.5, f"stereo {st}, mono {mo}")
+        # a clip --fps under the fastest keeps its own rate
+        got = [bf(320, 256, 18, "auto"), bf(320, 256, 12, "auto"), bf(320, 256, 16.67, "stereo")]
+        expect(got == [(18.0, "stereo"), (12.0, "stereo"), (16.67, "stereo")], f"best fits {got}")
+        # a shape within the ceiling at 25 keeps 25; one between it and 1.00 steps down
+        h_in = max(h for h in range(1, 257) if util(320, h, 25, "stereo") <= _BF_UTIL)
+        h_edge = h_in + 1
+        expect(util(320, h_edge, 25, "stereo") <= 1.0, f"320x{h_edge} stereo over 1.00 at 25")
+        r, f = bf(320, h_in, 25, "auto")
+        expect((r, f) == (25.0, "stereo"), f"320x{h_in} auto {(r, f)}")
+        r, f = bf(320, h_edge, 25, "stereo")
+        s = enc.audio_layout(r, 2, raw=True)[1]
+        expect(r < 25 and util(320, h_edge, r, f) <= _BF_UTIL
+               < util(320, h_edge, enc.RATE_STEREO / (s - 1), f), f"320x{h_edge} stereo {(r, f)}")
+        r, f = bf(320, h_edge, 25, "auto")
+        want = ((25.0, "mono") if util(320, h_edge, 25, "mono") <= _BF_UTIL
+                else bf(320, h_edge, 25, "stereo"))
+        expect((r, f) == want, f"320x{h_edge} auto {(r, f)}, want {want}")
     out = buf.getvalue()
     expect("note:" not in out.replace("    note: 320x256", ""), f"notes printed: {out!r}")
     sys.stdout.write(out)
@@ -10623,9 +10642,8 @@ def t18_route_default_uncompressed():
                        and r["route_fallback"] is False and r["uncompressed_fps"] == _BF
                        and calls["timeline"] == 0 and calls["extract"] == [(320, 256, _BF, 2)],
                        f"{name}: report {r['mode']} {r['fps']} {r.get('route')}, calls {calls}")
-                # the best fit sits at the gate's edge: the raw route's own over-0.90 warning
-                expect(not _route_lines(text, "note: compressed")
-                       and all("at the edge of rate" in w for w in _route_lines(text, "warning:"))
+                # an automatic best fit prints no edge-of-rate warning
+                expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:")
                        and _route_lines(text, "note: this clip plays at") == [enc.cadence_note(_BF)],
                        f"{name}: lines:\n{text}")
             # no best fit (hook: every rate refuses): compressed with a note
@@ -10639,7 +10657,8 @@ def t18_route_default_uncompressed():
             notes = _route_lines(text, "note: the uncompressed route")
             expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
                    and r["route_fallback"] is True and r["uncompressed_fps"] is None
-                   and len(notes) == 1 and "320x256" in notes[0] and "compressed" in notes[0],
+                   and notes == ["note: the uncompressed route cannot keep up with 320x256 at any rate "
+                                 "up to 12 frames a second" + enc.ROUTE_NOTE_NONE],
                    f"c: report {r['mode']} {r.get('route')} {r.get('route_fallback')}:\n{text}")
     finally:
         videnc.DEFAULT_ROUTE = saved
@@ -10681,8 +10700,9 @@ def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=(), defau
 def t18_route_fallback_refused():
     _route_refused("cuts", "raw_debt_check",
                    lambda real: (lambda *a, **kw: dict(real(*a, **kw), ok=False, frame=0)),
+                   # auto sound: stereo refused, then mono at its own best fit refused too
                    "the uncompressed route cannot play this clip's scene cuts at 320x256 and "
-                   f"{_BF:g} frames a second")
+                   f"{_BF_MONO:g} frames a second")
 
 
 @case(18, "route - fallback refused by size keeps sparse")
@@ -10768,6 +10788,51 @@ def t18_route_cadence_note():
             notes = [l for l in _route_lines(text, "note:") if "frames a second show every" in l]
             expect(rc == 0 and r["mode"] == "raw" and notes == ([want] if advised else []),
                    f"--direct --fps {fps}: {notes}:\n{text}")
+
+
+@case(18, "route - best fit plays scene cuts")
+def t18_route_best_fit_cuts():
+    # a cut every second frame; sparse averages under _BF, so the default falls back
+    real = enc.raw_debt_check
+
+    def stereo_never(*a, **kw):     # (flags, w, h, surface, fps, form): stereo cannot play the cuts
+        d = real(*a, **kw)
+        return dict(d, ok=False, frame=0) if a[5] == "stereo" else d
+
+    with _route_run(n=14, cut_every=2) as run:
+        rc, text, out, r, calls = run("st")
+        expect(rc == 0 and r["mode"] == "raw" and r["fps"] == _BF and out.read_bytes()[9] == 2
+               and r["route_fallback"] is True and not _route_lines(text, "warning:"),
+               f"stereo at {_BF}: {r['mode']} {r['fps']} ch {out.read_bytes()[9]}:\n{text}")
+        enc.raw_debt_check = stereo_never
+        try:
+            rc, text, out, r, calls = run("mo")
+            mono_note = ("note: stereo sound cannot keep up with this clip's scene cuts at 320x256 "
+                         f"and {_BF:g} frames a second; encoding mono sound at {_BF_MONO:g}.")
+            expect(rc == 0 and r["mode"] == "raw" and r["fps"] == _BF_MONO and out.read_bytes()[9] == 1
+                   and calls["extract"][-1] == (320, 256, _BF_MONO, 1)
+                   and _route_lines(text, "note: stereo sound") == [mono_note]
+                   and _route_lines(text, "note: this clip plays at") == [enc.cadence_note(_BF_MONO)],
+                   f"mono at its own rate: {r['mode']} {r['fps']}, extract {calls['extract']}:\n{text}")
+            rc, text, out, r, calls = run("ex", ["--direct-sound", "stereo"])
+            expect(rc == 0 and r["mode"] == "raw" and r["fps"] == _BF and out.read_bytes()[9] == 2
+                   and any("scene cuts" in w for w in _route_lines(text, "warning:")),
+                   f"--direct-sound stereo keeps stereo: {r['mode']} {r['fps']}:\n{text}")
+        finally:
+            enc.raw_debt_check = real
+
+
+@case(18, "route - edge warning only for --direct")
+def t18_route_edge_warning():
+    with _route_run(**_ROUTE_STILL) as run:
+        rc, text, _out, r, _calls = run("a", ["--default-route", "uncompressed"])
+        u = enc.raw_supply_check(320, 256, 320, _BF, "stereo")["utilization"]
+        expect(rc == 0 and r["mode"] == "raw" and u > enc.STREAM_WARN_UTIL
+               and "at the edge of rate" not in text, f"automatic at {u:.3f}:\n{text}")
+        rc, text, _out, r, _calls = run("d", ["--direct", "--fps", f"{_BF:g}"])
+        expect(rc == 0 and r["mode"] == "raw"
+               and any("at the edge of rate" in w for w in _route_lines(text, "warning:")),
+               f"--direct at {_BF:g}:\n{text}")
 
 
 def main():

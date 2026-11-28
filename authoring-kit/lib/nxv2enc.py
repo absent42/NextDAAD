@@ -1339,13 +1339,18 @@ def raw_cut_sound(flags, width, height, surface, fps, want, form, **kw):
     raise RawCutRefusal(_raw_cut_text("refuse", debt, *args, form, forms, **kw))
 
 
-def _raw_fastest(width, height, surface_width, fps, form):
-    """Fastest rate not above fps at which raw_supply_check holds (<= 1.00) in
-    form: fps itself when it holds, else RATE_STEREO / s to 2 places for the
+# The automatic best fit's ceiling on raw_supply_check utilization (the
+# author's own --direct --fps is admitted up to 1.00): room for scene cuts.
+ROUTE_BEST_FIT_UTIL = 0.98
+
+
+def _raw_fastest(width, height, surface_width, fps, form, util=ROUTE_BEST_FIT_UTIL):
+    """Fastest rate not above fps at which raw_supply_check is within util in
+    form: fps itself when it is, else RATE_STEREO / s to 2 places for the
     smallest whole sample count s a frame above fps's own (raw paces a frame by
-    its sound, audio_layout's rounded sample count); None when none does."""
+    its sound, audio_layout's rounded sample count); None when none is."""
     def holds(r):
-        return raw_supply_check(width, height, surface_width, r, form)["utilization"] <= 1.0
+        return raw_supply_check(width, height, surface_width, r, form)["utilization"] <= util
     ch = 2 if form == "stereo" else 1
     try:
         s0 = audio_layout(fps, ch, raw=True)[1]
@@ -1364,10 +1369,9 @@ def _raw_fastest(width, height, surface_width, fps, form):
 
 def uncompressed_best_fit(width, height, fps, sound="auto"):
     """(rate, form) of the uncompressed route for this shape: the fastest rate
-    not above fps at which it holds in sound (_raw_fastest). auto: at fps
-    itself raw_pick_sound's choice (stereo, else mono); below fps the fastest
-    stereo rate, else the fastest mono. None when nothing holds or the shape
-    has no raw surface."""
+    not above fps within ROUTE_BEST_FIT_UTIL in sound (_raw_fastest). auto: at
+    fps itself stereo, else mono; below fps the fastest stereo rate, else the
+    fastest mono. None when nothing fits or the shape has no raw surface."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     try:
@@ -1377,7 +1381,8 @@ def uncompressed_best_fit(width, height, fps, sound="auto"):
     if sound == "auto":
         for form in ("stereo", "mono"):
             try:
-                if raw_supply_check(width, height, sw, fps, form)["utilization"] <= 1.0:
+                if (raw_supply_check(width, height, sw, fps, form)["utilization"]
+                        <= ROUTE_BEST_FIT_UTIL):
                     return float(fps), form
             except SystemExit:
                 break
@@ -5403,7 +5408,7 @@ def _encode_direct(ex, width, height, fps_val, out_path, report_path=None,
 def _encode_raw(ex, width, height, fps_val, out_path, *, surface="auto",
                 channels=2, gate=True, report_path=None, dither_amp=None,
                 dither_mode=None, direct_transport_factor=None,
-                stall_budget="off", sound=None, route_info=None):
+                stall_budget="off", sound=None, route_info=None, edge_warn=True):
     """Raw-layout encode: same scene palette and quantise pipeline as
     _encode_direct, frames written by emit_raw_frame. ex must come from
     _extract_source(raw=True, channels=channels). gate=True refuses a shape
@@ -5411,7 +5416,8 @@ def _encode_raw(ex, width, height, fps_val, out_path, *, surface="auto",
     the clip's scene cuts by raw_cut_sound with want sound (None: the form
     of channels, given explicitly); gate=False skips admission. A mono
     fallback needs a mono ex: encode() re-extracts for it. route_info:
-    report route fields (route, route_fallback, uncompressed_fps)."""
+    report route fields (route, route_fallback, uncompressed_fps). edge_warn
+    False drops the over-STREAM_WARN_UTIL warning (an automatic route choice)."""
     surface_width, column_major = raw_surface(width, height, surface)
     geo = raw_layout(width, height, surface_width)
     if ex["channels"] != channels:
@@ -5424,7 +5430,7 @@ def _encode_raw(ex, width, height, fps_val, out_path, *, surface="auto",
             print(f"  note: --direct-transport-factor {float(direct_transport_factor):g} "
                   f"scales the raw gate's per-byte term for this encode")
         form, chk = raw_pick_sound(width, height, surface_width, fps_val, form, **kw)
-        if chk["utilization"] > STREAM_WARN_UTIL:
+        if edge_warn and chk["utilization"] > STREAM_WARN_UTIL:
             print(f"  warning: raw direct utilization {_util_txt(chk['utilization'])} on a "
                   f"frame without a palette (> {STREAM_WARN_UTIL:.2f}) - at the edge of rate")
     orig = ex["orig"]
@@ -5942,10 +5948,10 @@ def _route_fps_txt(avg, best):
 
 
 def _try_raw_route(src_path, out_path, width, height, rate, **kw):
-    """(report, held lines) when the raw route writes the clip, (None, reason)
-    when it refuses: any SystemExit, all raised before the write (rate, cuts,
-    size, extraction), so the file is untouched. Its lines are held for the
-    caller to print after its own note."""
+    """(report, held lines, None) when the raw route writes the clip, (None,
+    reason, kind) when it refuses: any SystemExit, all raised before the write
+    (rate, cuts, size, extraction), so the file is untouched; kind "size",
+    "cuts" or "other". Its lines are held for the caller to print after its note."""
     import contextlib
     import io
     buf = io.StringIO()
@@ -5954,25 +5960,52 @@ def _try_raw_route(src_path, out_path, width, height, rate, **kw):
         with contextlib.redirect_stdout(buf):
             report = _encode_raw_route(src_path, out_path, width, height, rate, **kw)
     except ClipTooLong:
-        return None, f"this clip is too long for the uncompressed route at {at}"
+        return None, f"this clip is too long for the uncompressed route at {at}", "size"
     except RawCutRefusal:
-        return None, f"the uncompressed route cannot play this clip's scene cuts at {at}"
+        return None, f"the uncompressed route cannot play this clip's scene cuts at {at}", "cuts"
     except SystemExit as e:
         why = str(e).removeprefix("error: ").split(". ")[0].rstrip(".")
-        return None, f"the uncompressed route refuses this clip at {at} ({why})"
-    return report, buf.getvalue()
+        return None, f"the uncompressed route refuses this clip at {at} ({why})", "other"
+    return report, buf.getvalue(), None
+
+
+def _try_best_raw(src_path, out_path, width, height, fps_clip, best, sound, raw_kw, route_info):
+    """_try_raw_route at an automatic best fit (rate, form), quiet at the
+    gate's edge. auto sound fixes the form, so stereo cuts it cannot play are
+    refused rather than dropped to mono at stereo's rate; it then tries mono at
+    mono's own best fit. An explicit sound is the raw route's as asked."""
+    rate, form = best
+    raw_kw = dict(raw_kw, edge_warn=False)
+    kw = dict(raw_kw, auto_form=form if sound == "auto" else None)
+    rep, text, kind = _try_raw_route(src_path, out_path, width, height, rate, **kw,
+                                     route_info=route_info)
+    if rep or kind != "cuts" or sound != "auto" or form != "stereo":
+        return rep, text
+    mono = uncompressed_best_fit(width, height, fps_clip, "mono")
+    if mono is None:
+        return rep, text
+    rep, held, _ = _try_raw_route(src_path, out_path, width, height, mono[0],
+                                  **dict(raw_kw, auto_form="mono"), route_info=route_info)
+    if rep:
+        held = (f"  note: stereo sound cannot keep up with this clip's scene cuts at "
+                f"{width}x{height} and {rate:g} frames a second; encoding mono sound at "
+                f"{mono[0]:g}.\n" + held)
+    return rep, held
 
 
 def _encode_raw_route(src_path, out_path, width, height, fps_val, *, start, duration, ffmpeg,
                       dither_amp, dither_mode, retime, prefilter, direct_surface="auto",
                       direct_sound="auto", direct_transport_factor=None, stall_budget="off",
-                      report_path=None, route_info=None):
+                      report_path=None, route_info=None, auto_form=None, edge_warn=True):
     """The raw route of encode(): sound form, extraction, cut check, write.
-    SystemExit on a shape over rate, RawCutRefusal on cuts it cannot play."""
+    SystemExit on a shape over rate, RawCutRefusal on cuts it cannot play.
+    auto_form (auto sound at a best fit): that form only, cuts it cannot play
+    refused. edge_warn False: no edge-of-rate warning (automatic choices)."""
     surface_width, _ = raw_surface(width, height, direct_surface)
     kw = dict(transport_factor=direct_transport_factor, stall_budget=stall_budget)
     # the sound form depends on shape and rate only: chosen before extraction
-    form, chk = raw_pick_sound(width, height, surface_width, fps_val, direct_sound, **kw)
+    form, chk = raw_pick_sound(width, height, surface_width, fps_val,
+                               auto_form or direct_sound, **kw)
     channels = 2 if form == "stereo" else 1
 
     def extract(ch):
@@ -5981,8 +6014,14 @@ def _encode_raw_route(src_path, out_path, width, height, fps_val, *, start, dura
                                prefilter=prefilter, raw=True, channels=ch)
 
     ex = extract(channels)
-    sound = direct_sound
-    if direct_sound == "auto" and form == "stereo":
+    sound = auto_form or direct_sound
+    if auto_form:
+        flags = raw_palette_flags(ex)[1]
+        debt = raw_debt_check(flags, width, height, surface_width, fps_val, form, **kw)
+        if not debt["ok"]:
+            raise RawCutRefusal(_raw_cut_text("refuse", debt, flags, width, height,
+                                              direct_surface, fps_val, form, **kw))
+    elif direct_sound == "auto" and form == "stereo":
         # cuts that outrun stereo: mono with a warning, re-extracted as an explicit mono encode
         cut_form, _debt, warn = raw_cut_sound(raw_palette_flags(ex)[1], width, height,
                                               direct_surface, fps_val, "auto", "stereo", **kw)
@@ -5998,7 +6037,8 @@ def _encode_raw_route(src_path, out_path, width, height, fps_val, *, start, dura
                          channels=channels, gate=True, report_path=report_path,
                          dither_amp=dither_amp, dither_mode=dither_mode,
                          direct_transport_factor=direct_transport_factor,
-                         stall_budget=stall_budget, sound=sound, route_info=route_info)
+                         stall_budget=stall_budget, sound=sound, route_info=route_info,
+                         edge_warn=edge_warn)
     advice = cadence_note(fps_val)
     if advice:
         print(f"  {advice}")
@@ -6028,16 +6068,15 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                   report_path=report_path)
     if route == "uncompressed":
         if best is None:
-            print(f"  note: the uncompressed route plays {shape_txt} at none of "
-                  f"{', '.join(f'{r:g}' for r in RAW_RATES)} frames a second up to "
-                  f"{fps_val:g}{ROUTE_NOTE_NONE}")
+            print(f"  note: the uncompressed route cannot keep up with {shape_txt} at any rate "
+                  f"up to {fps_val:g} frames a second{ROUTE_NOTE_NONE}")
             info["route_fallback"] = True
         else:
-            report, held = _try_raw_route(src_path, out_path, width, height, best[0], **raw_kw,
-                                          route_info=dict(route="raw", uncompressed_fps=best[0]))
+            report, held = _try_best_raw(src_path, out_path, width, height, fps_val, best, sound,
+                                         raw_kw, dict(route="raw", uncompressed_fps=best[0]))
             if report:
-                print(f"  uncompressed: {best[0]:g} frames a second, the fastest rate up to "
-                      f"{fps_val:g} at which {shape_txt} holds")
+                print(f"  uncompressed: {report.fps:g} frames a second, the fastest rate up to "
+                      f"{fps_val:g} at which {shape_txt} keeps up")
                 sys.stdout.write(held)
                 return report
             print(f"  note: {held}{ROUTE_NOTE_SPARSE}")
@@ -6071,10 +6110,9 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                 print(f"  warning: {body}.")
             else:
                 # decided before announced: the raw attempt's lines are held
-                report, held = _try_raw_route(src_path, out_path, width, height, best[0],
-                                              **raw_kw, route_info=dict(
-                                                  route="raw", route_fallback=True,
-                                                  uncompressed_fps=best[0]))
+                report, held = _try_best_raw(src_path, out_path, width, height, fps_val, best,
+                                             sound, raw_kw, dict(route="raw", route_fallback=True,
+                                                                 uncompressed_fps=best[0]))
                 if report:
                     print(f"  note: {body}{ROUTE_NOTE_RAW}")
                     sys.stdout.write(held)
