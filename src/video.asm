@@ -2585,14 +2585,30 @@ vid_run:
     ld a, SFX_PAGE
     jp ovl_map_page
 
-; Any-key test: A = 0 selects all 8 half-rows via IN A,($FE) (playvid
-; idiom; raw port read, no cross-page hop). Out: Z = no key down.
-; Corrupts AF.
+; spa_hold's poll: armed and a key down; never arms. Out: Z = no stop. Corrupts AF.
+vid_key_hold:
+    ld a, (vid_key_any.arm)
+    and 2
+    ret z
+; Stop key, once per section from the frame loop. Armed after two idle reads in a row here,
+; so a key down at the clip's start (the one that launched it) is ignored. A = 0 reads all
+; 8 half-rows. Out: Z = no stop. Corrupts AF.
 vid_key_any:
     xor a
     in a, ($FE)
     and %00011111
-    cp %00011111
+    cp %00011111                 ; Z = no key down
+.arm equ $ + 1
+    ld a, 0                      ; bit 1 = armed; 0 at every clip start (l2setup)
+    jr nz, .down
+    scf
+    rla                          ; idle: 0, 1, 3 (armed) .. $FF; Z kept
+    ld (.arm), a
+    ret
+.down:
+    and 2
+    ret nz                       ; armed: stop
+    ld (.arm), a                 ; not armed: idle count back to 0, Z
     ret
 
 ; ---------------------------------------------------------------------
@@ -10728,6 +10744,7 @@ vid_run_l2setup_body:
     ; audio-0 preload there consumes these cursors) ---
     xor a
     ld (vidInSpan+DATA_WINDOW-OVL_ORG), a
+    ld (vid_key_any.arm+DATA_WINDOW-OVL_ORG), a  ; stop key unarmed
     ld (vidPalPending+DATA_WINDOW-OVL_ORG), a
     ld (vidFramePos+2+DATA_WINDOW-OVL_ORG), a
     ld (vidAudFeedRem+DATA_WINDOW-OVL_ORG), a
@@ -12503,7 +12520,7 @@ spa_hold:
     call z, vid_rl_poll
   ENDIF
  ENDIF
-    call vid_key_any
+    call vid_key_hold
     jr nz, .flip
     call spa_left
     jr c, .poll

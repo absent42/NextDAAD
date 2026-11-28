@@ -980,6 +980,16 @@ def surface(mc, bank):
                          np.uint8).reshape(320, 256)
 
 
+ARM = "vid_key_any.arm"
+
+
+def set_arm(mc, v):
+    """The stop key's arm byte (MMU7 VID_PAGE): 0 as every clip start leaves it, $FF armed.
+    No-op on an image without it."""
+    if ARM in SYMS:
+        mc.poke(ARM, v)
+
+
 def spa_session(buf, w, h, ch, loop=False, passes=1):
     """A SpaMachine after the sparse open of buf's header (stage: the parse, the schedule, the
     raw and sparse staging), the session cells as the orchestrator and l2setup leave them, both
@@ -1020,6 +1030,7 @@ def spa_session(buf, w, h, ch, loop=False, passes=1):
     for n in ("vidRlDiv", "vidRlSpinDiv"):
         if n in SYMS:
             mc.poke(n, 250)
+    set_arm(mc, 0)                              # as vid_run_l2setup_body leaves it
     base, ring = S("vidAudBuf"), S("NXV_AUD_RING")
     mc.mem[base:base + ring] = bytes([0xEE]) * ring
     for bank in (BACK_BANK, vc.FRONT_BANK):
@@ -1253,13 +1264,16 @@ def spa_staged():
 
 
 def unit_frame(kind, count, data, rem=-1, prev=None, run=1000, remain=0x12345, rd=None,
-               key=None, first=0, left=5, loop=0, walk=None, rdprev=0):
+               key=None, first=0, left=5, loop=0, walk=None, rdprev=0, arm=None):
     """vid_spa_frame alone on a staged 320x256 stereo session: vidSpaSec / vidRawTag the
     count and kind, a CRC pending, the card serving data, the back surface prev, the play
     pointer at vidAudBuf with vidAudRdPrev there and vidPaceRem rem; first: the first-section
     flag; rd: positions vid_raw_rdv returns in turn (it is trapped); key(mc): a key down;
-    walk: HL vid_run_walk_h returns (trapped). -> (mc, card, A or Stop, rd calls)."""
+    walk: HL vid_run_walk_h returns (trapped); arm: the stop key's arm byte if given.
+    -> (mc, card, A or Stop, rd calls)."""
     mc = spa_staged()
+    if arm is not None:
+        set_arm(mc, arm)
     base = S("vidAudBuf")
     for name, v in (("vidSpaSec", count), ("vidRawTag", kind), ("l2BackBank", BACK_BANK),
                     ("l2FrontBank", vc.FRONT_BANK), ("vidDsCrcDue", 1), ("vidPalCtrl", 0),
@@ -1492,7 +1506,7 @@ def case_frame_stop_key():
     base = S("vidAudBuf")
     seen = []
     mc, card, out, calls = unit_frame(2, n, data, rem=300, prev=prev, rd=lambda i: base + 10,
-                                      key=lambda m: seen.append(1) or len(seen) > 6)
+                                      key=lambda m: seen.append(1) or len(seen) > 6, arm=0xFF)
     if out != S("VOP_KFLIP") or len(seen) != 7 or calls != 7:
         raise Fail(f"unit: {out}, {len(seen)} key reads, {calls} pointer reads, expected 7, 7")
     kinds = (3, 1, 2, 2, 2, 2)
@@ -1514,6 +1528,120 @@ def case_frame_stop_key():
     if len(l2) != 1 or not hold3["at"] <= l2[0][2] < 3 * a or max(starts) != 3:
         raise Fail(f"loop: key at {hold3['at']}, section 3 switched {l2}, due {3 * a}, "
                    f"sections started {sorted(starts)}")
+
+
+def key_calls(seq, arm=0):
+    """vid_key_any called once per reading in seq (True: a key down) on a staged session,
+    the arm byte first set to arm. -> ([stop per call], the arm byte after, or None)."""
+    mc = spa_staged()
+    set_arm(mc, arm)
+    out = []
+    for down in seq:
+        mc.key = lambda m, d=down: d
+        out.append(not mc.run("vid_key_any", budget=200).fz)
+    return out, (mc.peek(ARM) if ARM in SYMS else None)
+
+
+def key_run(key, kinds=(3, 1, 2, 2, 2, 2), seed=4):
+    """A sparse clip through vid_run, key(mc) the port $FE reading. -> (mc, card, info, r,
+    the clip)."""
+    buf, _ = spa_clip(320, 256, 2, kinds, seed=seed)
+    mc, card, info = spa_session(buf, 320, 256, 2)
+    mc.key = key
+    return mc, card, info, spa_run(mc, card, info, stop_loops=99), buf
+
+
+def stopped_at(mc, r, info, g, what):
+    """The run ended at vid_run.restore after section g, whose switch came early (the hold
+    ended by the key)."""
+    a = info["real"]
+    starts = by_section(r, "start")
+    l2, _ = switches(mc, r, g)
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or max(starts) != g \
+            or len(l2) != 1 or l2[0][2] >= g * a:
+        raise Fail(f"{what}: ended with {r['why']}, sections started {sorted(starts)}, "
+                   f"section {g} switched {l2}, due {g * a}")
+
+
+def case_key_held_start():
+    """A key down when the clip starts: vid_key_any reports no stop at any of 8 readings with
+    the key held, nor after down, down, idle, down. Through vid_run (kinds 3, 1, 2, 2, 2, 2,
+    320x256 stereo), the key held for the whole clip: every section plays and switches at its
+    due point (no early hold end), the card read to its end, the run ends at the drain."""
+    for seq in ((True,) * 8, (True, True, False, True)):
+        got, _ = key_calls(seq)
+        if any(got):
+            raise Fail(f"readings {seq}: stops {got}, expected none")
+    kinds = (3, 1, 2, 2, 2, 2)
+    mc, card, info, r, buf = key_run(lambda m: True, kinds)
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or card.pos != len(card.stream):
+        raise Fail(f"held: ended with {r['why']}, card at {card.pos} of {len(card.stream)}")
+    r["a"] = info["real"]
+    check_session(mc, r, info, ref_screens(buf), kinds, "held")
+
+
+def case_key_release_arms():
+    """Two idle readings in a row at vid_key_any arm the stop key; the next key down stops:
+    down, down, idle, idle, down stops at the last reading only, and idle, idle, down (no key
+    at the start) likewise. Through vid_run: down in section 0, idle in 1 and 2, down from 3:
+    section 3's hold ends at once and the clip stops after it; idle in 0 and 1, down from 2:
+    stops after section 2."""
+    for seq in ((True, True, False, False, True), (False, False, True)):
+        got, _ = key_calls(seq)
+        if got != [False] * (len(seq) - 1) + [True]:
+            raise Fail(f"readings {seq}: stops {got}, expected the last only")
+    mc, card, info, r, _ = key_run(lambda m: m.section == 0 or m.section >= 3)
+    stopped_at(mc, r, info, 3, "down, idle, idle, down")
+    mc, card, info, r, _ = key_run(lambda m: m.section >= 2)
+    stopped_at(mc, r, info, 2, "idle, idle, down")
+
+
+def case_key_bounce():
+    """One idle reading between two down readings does not arm: down, idle, down, idle,
+    down, idle, idle, down stops at the last reading only; armed ($FF), a key down stops at
+    once."""
+    seq = (True, False, True, False, True, False, False, True)
+    got, _ = key_calls(seq)
+    if got != [False] * 7 + [True]:
+        raise Fail(f"readings {seq}: stops {got}, expected the last only")
+    got, _ = key_calls((True,), arm=0xFF)
+    if got != [True]:
+        raise Fail(f"armed, key down: stops {got}")
+
+
+def case_key_clip_start():
+    """vid_run_l2setup_body leaves the stop key unarmed: the arm byte $FF before, 0 after."""
+    if ARM not in SYMS:
+        raise Fail(f"{ARM} is not in the SLD")
+    mc = vc.dma_machine()
+    vc.set_table(mc)
+    vc.snd_open(mc, 1, 2, 0)
+    mc.map(7, S("VID_PAGE"))
+    mc.poke(ARM, 0xFF)
+    vc.l2setup(mc)
+    if mc.peek(ARM) != 0:
+        raise Fail(f"arm byte ${mc.peek(ARM):02X} after l2setup, expected 0")
+
+
+def case_key_hold_poll():
+    """spa_hold's poll never arms and stops only armed: a light kind 2 picture, the play
+    pointer reaching the release point at the 44th read (vidPaceRem 300, steps of 7). A key
+    down, not armed: held to that read, the arm byte still 0; idle after one idle reading
+    (arm 1): held to it, the arm byte still 1; armed ($FF) and a key down: the hold ends at
+    the first poll (one read)."""
+    prev, data, _after, n = light_picture()
+    base = S("vidAudBuf")
+
+    def rd(i):
+        return base + (8000 + i * 7) % 8192
+    for what, key, arm, want in (("down, not armed", True, 0, 44), ("idle, arm 1", False, 1, 44),
+                                 ("down, armed", True, 0xFF, 1)):
+        mc, card, out, calls = unit_frame(2, n, data, rem=300, prev=prev, rd=rd, rdprev=8000,
+                                          key=lambda m, k=key: k, arm=arm)
+        after = mc.peek(ARM) if ARM in SYMS else None
+        if out != S("VOP_KFLIP") or calls != want or (arm != 0xFF and after != arm):
+            raise Fail(f"{what}: {out}, {calls} pointer reads, arm byte {after}; expected "
+                       f"VOP_KFLIP after {want}, arm byte {arm}")
 
 
 def case_frame_loop():
@@ -1563,6 +1691,11 @@ CASES = [
     (4, "sparse frame - bad count", case_frame_bad_count),
     (4, "sparse frame - stop key in the wait", case_frame_stop_key),
     (4, "sparse frame - loop pass", case_frame_loop),
+    (5, "stop key - held from the start", case_key_held_start),
+    (5, "stop key - armed by the release", case_key_release_arms),
+    (5, "stop key - bounce does not arm", case_key_bounce),
+    (5, "stop key - unarmed at clip start", case_key_clip_start),
+    (5, "stop key - hold poll never arms", case_key_hold_poll),
 ]
 
 def main():
