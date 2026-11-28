@@ -5931,6 +5931,20 @@ ROUTE_NOTE_KEPT = "; keeping it compressed."
 ROUTE_NOTE_SPARSE = "; encoding it compressed."
 ROUTE_NOTE_NONE = "; encoding compressed."
 ROUTE_NOTES = (ROUTE_NOTE_RAW, ROUTE_NOTE_KEPT, ROUTE_NOTE_SPARSE, ROUTE_NOTE_NONE)
+# Mid-line phrase of the automatic route's mono retry note (route_mono_note).
+ROUTE_NOTE_MONO = "; encoding mono sound at "
+
+
+def route_none_note(shape_txt, fps_val):
+    """The note when no rate holds the shape uncompressed (default uncompressed)."""
+    return (f"note: the uncompressed route cannot keep up with {shape_txt} at any rate "
+            f"up to {fps_val:g} frames a second{ROUTE_NOTE_NONE}")
+
+
+def route_mono_note(width, height, rate, mono_rate):
+    """The note when the automatic best fit retries in mono after stereo's cuts."""
+    return (f"note: stereo sound cannot keep up with this clip's scene cuts at "
+            f"{width}x{height} and {rate:g} frames a second{ROUTE_NOTE_MONO}{mono_rate:g}.")
 
 
 def _route_below(avg, best):
@@ -5987,9 +6001,7 @@ def _try_best_raw(src_path, out_path, width, height, fps_clip, best, sound, raw_
     rep, held, _ = _try_raw_route(src_path, out_path, width, height, mono[0],
                                   **dict(raw_kw, auto_form="mono"), route_info=route_info)
     if rep:
-        held = (f"  note: stereo sound cannot keep up with this clip's scene cuts at "
-                f"{width}x{height} and {rate:g} frames a second; encoding mono sound at "
-                f"{mono[0]:g}.\n" + held)
+        held = f"  {route_mono_note(width, height, rate, mono[0])}\n" + held
     return rep, held
 
 
@@ -6068,8 +6080,7 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                   report_path=report_path)
     if route == "uncompressed":
         if best is None:
-            print(f"  note: the uncompressed route cannot keep up with {shape_txt} at any rate "
-                  f"up to {fps_val:g} frames a second{ROUTE_NOTE_NONE}")
+            print(f"  {route_none_note(shape_txt, fps_val)}")
             info["route_fallback"] = True
         else:
             report, held = _try_best_raw(src_path, out_path, width, height, fps_val, best, sound,
