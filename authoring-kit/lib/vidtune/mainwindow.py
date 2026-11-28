@@ -923,6 +923,7 @@ class MainWindow(QMainWindow):
         self._all_queue = []
         self._all_settings = None
         self._all_cancelled = False
+        self._all_notes = []    # "NNN: line" encoder warnings and route notes of a batch
 
         self.setWindowTitle(f"vidtune {__version__}")
         self.setWindowIcon(QIcon(str(ICON_PATH)))
@@ -1534,6 +1535,7 @@ class MainWindow(QMainWindow):
             return
         self._all_queue = stale
         self._all_cancelled = False
+        self._all_notes = []
         self._advance_all_queue()
 
     def _stale_clips(self):
@@ -1556,6 +1558,8 @@ class MainWindow(QMainWindow):
         if self._all_cancelled or not self._all_queue:
             self._all_queue = []
             self._set_actions_enabled(True)
+            if self._all_notes:
+                self.metrics_bar.show_warning("\n".join(self._all_notes))
             return
         clip, settings = self._all_queue.pop(0)
         argv = self._guarded(self._argv_for_settings, settings)
@@ -1687,14 +1691,20 @@ class MainWindow(QMainWindow):
         self.metrics_bar.stop_job()
 
         if code != 0:
+            shown = lines
             if kind == "all":
                 self._all_queue = []
+                shown = self._all_notes + lines
             self._set_actions_enabled(True)
-            self.metrics_bar.show_failure("\n".join(lines))
+            self.metrics_bar.show_failure("\n".join(shown))
             self.statusBar().showMessage(f"encode failed (exit {code}): {num3}")
             return
 
         summary = summarize_report(report)
+        warnings = encoder_warnings(lines)
+        if kind == "all":
+            # shown when the batch ends: each job start hides the box
+            self._all_notes += [f"{num3}: {w}" for w in warnings]
         if kind == "preview":
             self._on_preview_success(num3, output, argv, summary)
             self._set_actions_enabled(True)
@@ -1704,7 +1714,6 @@ class MainWindow(QMainWindow):
         elif kind == "all":
             self._on_all_success(num3, argv, summary)
             self._advance_all_queue()
-        warnings = encoder_warnings(lines)
         if warnings and kind in ("preview", "full"):
             # a warned encode still succeeds: show the encoder's words, unparaphrased
             self.metrics_bar.show_warning("\n".join(warnings))

@@ -5919,6 +5919,13 @@ def sparse_shape(shape):
 # count plays, e.g. 810 -> 19.2901 as 19.29; 16.67 -> 937, 16.6756): under 0.01 fps is rounding.
 ROUTE_RATE_TOL = 0.01
 
+# Endings of the automatic route notes; vidtune matches them (encoderun.encoder_warnings).
+ROUTE_NOTE_RAW = "; encoding uncompressed. --compressed keeps it compressed."
+ROUTE_NOTE_KEPT = "; keeping it compressed."
+ROUTE_NOTE_SPARSE = "; encoding it compressed."
+ROUTE_NOTE_NONE = "; encoding compressed."
+ROUTE_NOTES = (ROUTE_NOTE_RAW, ROUTE_NOTE_KEPT, ROUTE_NOTE_SPARSE, ROUTE_NOTE_NONE)
+
 
 def _route_below(avg, best):
     """True when a sparse plan's average rate is lower than the best-fit raw rate."""
@@ -6023,7 +6030,7 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
         if best is None:
             print(f"  note: the uncompressed route plays {shape_txt} at none of "
                   f"{', '.join(f'{r:g}' for r in RAW_RATES)} frames a second up to "
-                  f"{fps_val:g}; encoding compressed.")
+                  f"{fps_val:g}{ROUTE_NOTE_NONE}")
             info["route_fallback"] = True
         else:
             report, held = _try_raw_route(src_path, out_path, width, height, best[0], **raw_kw,
@@ -6033,7 +6040,7 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                       f"{fps_val:g} at which {shape_txt} holds")
                 sys.stdout.write(held)
                 return report
-            print(f"  note: {held}; encoding it compressed.")
+            print(f"  note: {held}{ROUTE_NOTE_SPARSE}")
             info.update(route_fallback=True, uncompressed_fps=best[0])
     if direct_transport_factor is not None:
         print("  note: --direct-transport-factor has no effect without --direct")
@@ -6069,11 +6076,10 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                                                   route="raw", route_fallback=True,
                                                   uncompressed_fps=best[0]))
                 if report:
-                    print(f"  note: {body}; encoding uncompressed. --compressed keeps it "
-                          f"compressed.")
+                    print(f"  note: {body}{ROUTE_NOTE_RAW}")
                     sys.stdout.write(held)
                     return report
-                print(f"  note: {body}, but {held}; keeping it compressed.")
+                print(f"  note: {body}, but {held}{ROUTE_NOTE_KEPT}")
     print(f"  sparse: {width}x{height}, {form} sound, colours held steady against the "
           f"{'screen being painted' if hold == 'hidden' else 'previous picture'}")
     return _encode_sparse(ex, width, height, fps_val, out_path, sound=form, hold=hold,

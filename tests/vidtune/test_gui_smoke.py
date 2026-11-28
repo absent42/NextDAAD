@@ -221,6 +221,24 @@ def test_encode_all_saves_a_chosen_quiet_scene_as_compressed(fixture_kit, qtbot,
     assert _rail_status(win, "001") == "tuned"
 
 
+def test_encode_all_remembers_chosen_kit_defaults(fixture_kit, qtbot, monkeypatch):
+    # the kit defaults marker is written through Encode All too (_quiet_unsaved)
+    monkeypatch.setattr(vt_mainwindow, "EncodeJob", _RecordingEncodeJob)
+    _RecordingEncodeJob.runs = []
+    win = _fresh_kit_window(fixture_kit, qtbot)
+    no_settings = build_arg_vector(win.cfg, "001")
+    win.encoder_argv = ["fake-encoder"]
+    win.select_clip("001")
+    win.settings_panel._on_route_chosen("quiet")
+    win.settings_panel._rows["compressed"]["widget"].setChecked(False)
+    win.on_encode_all_stale()
+    qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
+    assert [name for name, _ in _RecordingEncodeJob.runs] == [win.clips[0].vid.name]
+    assert _RecordingEncodeJob.runs[0][1] == no_settings
+    assert win.cfg.routes == {"001": "quiet"} and "001" not in win.cfg.per_clip
+    assert _rail_status(win, "001") == "default"
+
+
 def test_success_warnings_not_shown_as_failure(fixture_kit, qtbot, monkeypatch):
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)

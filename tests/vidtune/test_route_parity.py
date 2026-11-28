@@ -1,0 +1,167 @@
+"""A clip without saved settings is encoded by vidtune as the build encodes it:
+the same vector, the same bytes, the build's hash, and the encoder's route
+note shown; a clip with the compressed knob stays compressed with the warning
+shown. Single (Encode Full + Accept) and batch (Encode Stale + Edited) paths."""
+import json
+import shutil
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from vidtune.kitmodel import arg_hash, parse_config, read_generation_stamp
+from vidtune.mainwindow import MainWindow
+from vidtune.settingsmodel import build_arg_vector, effective_settings
+
+REPO = Path(__file__).resolve().parents[2]
+LIB = REPO / "authoring-kit" / "lib"
+VT = Path(__file__).resolve().parent
+PS = shutil.which("pwsh") or shutil.which("powershell")
+
+pytestmark = pytest.mark.skipif(PS is None or sys.platform != "win32",
+                                reason="video.ps1 needs Windows PowerShell")
+
+# The real encoder over a synthetic busy clip (no ffmpeg): every frame changes
+# everywhere, so compressed averages below the fastest uncompressed rate.
+WRAPPER = textwrap.dedent(f"""
+    import json, sys
+    sys.path.insert(0, {str(VT)!r})
+    sys.path.insert(0, {str(LIB)!r})
+    import nxv2enc, videnc
+    from vidbuild import raw_source_ex
+
+    def fake(src, w, h, fps, start, dur, ffmpeg, dither, **kw):
+        return raw_source_ex(14, w, h, fps=float(fps), channels=kw.get("channels", 2), seed=4)
+    nxv2enc._extract_source = fake
+    nxv2enc.detect_scene_cuts = lambda chg: []
+    videnc.probe_dimensions = lambda *a, **k: (320, 256)
+    open(sys.argv[2] + ".argv.json", "w").write(json.dumps(sys.argv[1:]))
+    sys.exit(videnc.main(["videnc"] + sys.argv[1:]))
+""")
+
+
+@pytest.fixture
+def route_kit(tmp_path):
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "VIDEO").mkdir()
+    (tmp_path / "tools" / "ffmpeg" / "bin").mkdir(parents=True)
+    (tmp_path / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe").write_bytes(b"x")
+    for f in ("video.ps1", "kitplatform.ps1"):
+        shutil.copy(LIB / f, tmp_path / "lib" / f)
+    (tmp_path / "lib" / "videnc.py").write_text(WRAPPER)
+    (tmp_path / "VIDEO" / "001.mp4").write_bytes(b"x")
+    (tmp_path / "CONFIG.BAT").write_text(
+        "SET TOOLSDIR=tools\r\nSET VIDASPECT=\r\nSET VIDFPS=\r\nSET VIDOPTS=\r\nSET VIDROUTE=\r\n",
+        newline="")
+    return tmp_path
+
+
+def _build(kit):
+    """video.ps1 as BUILD.BAT runs it; per-clip options from the saved config."""
+    cfg = parse_config(kit / "CONFIG.BAT")
+    per = cfg.per_clip.get("001", "")
+    ffmpeg = kit / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe"
+    cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT=''; $env:VIDFPS=''; $env:VIDOPTS='';"
+           f"$env:VIDROUTE=''; $env:VIDPROFILE=''; $env:FFMPEG='{ffmpeg}';"
+           f"$env:VIDOPTS_001='{per}'; & '{kit / 'lib' / 'video.ps1'}'; exit $LASTEXITCODE")
+    r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
+                       cwd=kit, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r.stdout
+
+
+def _window(kit, qtbot, monkeypatch):
+    win = MainWindow(kit)
+    qtbot.addWidget(win)
+    monkeypatch.setattr(win, "_load_preview", lambda *a: None)
+    win.select_clip("001")
+    return win
+
+
+def _wait(win, qtbot):
+    qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=120000)
+
+
+def _box(win):
+    box = win.metrics_bar._failure_box
+    return "" if box.isHidden() else box.toPlainText()
+
+
+def _commands(kit, win):
+    out = []
+    for p in list((kit / "VIDEO").glob("*.argv.json")) + list(win.scratch_dir.glob("*.argv.json")):
+        out.append(json.loads(p.read_text()))
+    return out
+
+
+def _flags(path):
+    return path.read_bytes()[12]
+
+
+FALLBACK = "; encoding uncompressed. --compressed keeps it compressed."
+
+
+def test_no_route_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
+    kit = route_kit
+    vid, side = kit / "VIDEO" / "001.vid", kit / "VIDEO" / "001.vid.args"
+    stamp = read_generation_stamp(kit)
+    want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
+    out = _build(kit)
+    ref, ref_hash = vid.read_bytes(), side.read_text().strip()
+    assert ref_hash == arg_hash(stamp, want_args)
+    assert ref[12] & 0x60 == 0, out                    # the build fell back to uncompressed
+    vid.unlink()
+    side.unlink()
+
+    # batch: the untouched clip encodes with its saved settings (none)
+    win = _window(kit, qtbot, monkeypatch)
+    win.on_encode_all_stale()
+    _wait(win, qtbot)
+    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    notes = [l for l in _box(win).splitlines() if l.endswith(FALLBACK)]
+    assert len(notes) == 1 and notes[0].startswith("001: note: compressed plays this clip at")
+    assert "encoding 001.mp4" not in _build(kit)       # the build takes vidtune's clip
+    assert vid.read_bytes() == ref
+
+    # single: Encode Full on the kit defaults, then Accept
+    vid.unlink()
+    side.unlink()
+    win = _window(kit, qtbot, monkeypatch)
+    win.settings_panel.set_settings(effective_settings(win.cfg, "001"), win.kit_base)
+    win.on_encode_full()
+    _wait(win, qtbot)
+    assert (win.scratch_dir / "full_001.vid").read_bytes() == ref
+    assert win.full_ok["001"] == want_args
+    shown = _box(win).splitlines()
+    assert any(l.startswith("note: compressed plays this clip at") and l.endswith(FALLBACK)
+               for l in shown), shown
+    win.stamp = stamp
+    win.on_accept()
+    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    assert "encoding 001.mp4" not in _build(kit)
+    assert all("--no-route-fallback" not in c for c in _commands(kit, win))
+
+
+def test_compressed_knob_stays_compressed_with_the_warning(route_kit, qtbot, monkeypatch):
+    kit = route_kit
+    vid = kit / "VIDEO" / "001.vid"
+    win = _window(kit, qtbot, monkeypatch)
+    win.settings_panel.set_settings(dict(effective_settings(win.cfg, "001"), compressed=True),
+                                    win.kit_base)
+    win.on_encode_full()
+    _wait(win, qtbot)
+    assert _flags(win.scratch_dir / "full_001.vid") == 0x73
+    assert any(l.startswith("warning: compressed plays this clip at") for l in _box(win).splitlines())
+
+    box = win.settings_panel._rows["compressed"]["widget"]
+    box.setChecked(False)
+    box.setChecked(True)                                # an edit: queued and saved
+    win.on_encode_all_stale()
+    _wait(win, qtbot)
+    assert _flags(vid) == 0x73
+    assert parse_config(kit / "CONFIG.BAT").per_clip["001"] == "--compressed"
+    assert any(l.startswith("001: warning: compressed plays this clip at")
+               for l in _box(win).splitlines()), _box(win)
+    assert all("--no-route-fallback" not in c for c in _commands(kit, win))

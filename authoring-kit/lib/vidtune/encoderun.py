@@ -86,19 +86,13 @@ CADENCE_ADVICE = "frames a second show every frame for the same time"
 
 
 def encoder_warnings(lines):
-    """The encoder's "warning:" lines and its even-rate advice note, verbatim,
-    from a successful encode; other notes stay out."""
+    """The encoder's "warning:" lines, its even-rate advice note and its
+    automatic route notes (nxv2enc.ROUTE_NOTES), verbatim, from a successful
+    encode; other notes stay out."""
+    from nxv2enc import ROUTE_NOTES
     out = [l.strip() for l in lines]
     return [l for l in out if l.startswith("warning:")
-            or (l.startswith("note:") and CADENCE_ADVICE in l)]
-
-
-def vidtune_encode_args(args):
-    """vidtune's own encodes never switch route by themselves: the encoder
-    warns instead. The kit's VIDROUTE is already in args (--default-route);
-    neither reaches VIDOPTS."""
-    args = list(args)
-    return args if "--no-route-fallback" in args else args + ["--no-route-fallback"]
+            or (l.startswith("note:") and (CADENCE_ADVICE in l or l.endswith(ROUTE_NOTES)))]
 
 
 def read_report(path):
@@ -169,7 +163,7 @@ class EncodeJob(QObject):
         argv = (self._argv
                 + [str(input_path), str(self._tmp_out),
                    "--ffmpeg", self._ffmpeg]
-                + vidtune_encode_args(args) + ["--report", str(self._tmp_rep)])
+                + list(args) + ["--report", str(self._tmp_rep)])
         self._line_buffer = b""
         self._finished_emitted = False
         self._proc = QProcess(self)

@@ -194,10 +194,10 @@ def _argv_recorder(tmp_path):
     return [sys.executable, str(script)]
 
 
-def test_encode_job_adds_no_route_fallback(tmp_path, qtbot):
-    from vidtune.encoderun import vidtune_encode_args
-    assert vidtune_encode_args(["--shape", "16:9"]) == ["--shape", "16:9", "--no-route-fallback"]
-    assert vidtune_encode_args(["--no-route-fallback"]) == ["--no-route-fallback"]
+def test_encode_job_passes_the_options_unchanged(tmp_path, qtbot):
+    # vidtune encodes with the build's vector: no route option of its own
+    import vidtune.encoderun as er
+    assert not hasattr(er, "vidtune_encode_args")
     out = tmp_path / "001.vid"
     job = EncodeJob(_argv_recorder(tmp_path), ffmpeg="x")
     lines = []
@@ -205,8 +205,24 @@ def test_encode_job_adds_no_route_fallback(tmp_path, qtbot):
     with qtbot.waitSignal(job.finished, timeout=15000):
         job.start(tmp_path / "in.mp4", out, ["--compressed"])
     got = json.loads(out.with_suffix(".vid.tmp.argv.json").read_text())
-    assert got[:2] == ["--compressed", "--no-route-fallback"]
+    assert got[:1] == ["--compressed"] and "--no-route-fallback" not in got
     assert encoder_warnings(lines) == [ROUTE_WARNING]
+
+
+def test_encoder_warnings_show_the_route_notes():
+    # the encoder's own phrases (nxv2enc.ROUTE_NOTES) pick its automatic route notes
+    import nxv2enc
+    body = ("note: compressed plays this clip at 17.86 frames a second on average, below the "
+            "19.29 the uncompressed route gives it at 320x256")
+    raw = body + nxv2enc.ROUTE_NOTE_RAW
+    kept = body + ", but this clip is too long for the uncompressed route" + nxv2enc.ROUTE_NOTE_KEPT
+    to_sparse = "note: this clip is too long for the uncompressed route" + nxv2enc.ROUTE_NOTE_SPARSE
+    none = ("note: the uncompressed route plays 320x256 at none of 25, 16.67, 12.5 frames a "
+            "second up to 12" + nxv2enc.ROUTE_NOTE_NONE)
+    assert raw.endswith("; encoding uncompressed. --compressed keeps it compressed.")
+    assert kept.endswith("; keeping it compressed.")
+    lines = ["  " + l for l in (raw, kept, to_sparse, none)] + ["  note: other", "OK"]
+    assert encoder_warnings(lines) == [raw, kept, to_sparse, none]
 
 
 def test_vidtune_encode_carries_the_kit_route_and_shows_the_warning(fixture_kit, qtbot,
@@ -225,17 +241,15 @@ def test_vidtune_encode_carries_the_kit_route_and_shows_the_warning(fixture_kit,
     win.on_encode_full()
     qtbot.waitUntil(lambda: win._job is None, timeout=15000)
     got = json.loads((win.scratch_dir / "full_002.vid.tmp.argv.json").read_text())
-    assert got.count("--no-route-fallback") == 1
+    assert "--no-route-fallback" not in got
     assert got[got.index("--default-route") + 1] == "uncompressed"
     assert "--compressed" in got
     box = win.metrics_bar._failure_box
     assert not box.isHidden() and box.toPlainText() == ROUTE_WARNING
-    assert "--no-route-fallback" not in win.full_ok["002"]
     win.stamp = "sp3"
     win.on_accept()
     saved = split_opts(parse_config(fixture_kit / "CONFIG.BAT").per_clip["002"])
-    assert "--compressed" in saved
-    assert "--no-route-fallback" not in saved and "--default-route" not in saved
+    assert "--compressed" in saved and "--default-route" not in saved
 
 
 def test_encode_job_partial_line_buffering(qtbot):
