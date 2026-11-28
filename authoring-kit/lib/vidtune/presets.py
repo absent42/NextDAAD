@@ -111,7 +111,7 @@ REFUSED_TARGETS = ()
 
 AUTO_LABEL = "Auto (kit default)"
 
-# Back to no options: every knob at the kit default, the build's own vector.
+# Back to the kit defaults: every knob but the trim, the build's own vector.
 AUTO_ROUTE = Route("auto", AUTO_LABEL,
                    "no settings for this clip: it encodes as the build does, with the "
                    "kit's default route")
@@ -244,8 +244,11 @@ def apply_route(settings, kit_base, route):
     The modifier and the trim knobs pass through untouched, and segment
     markers are not settings at all, so this cannot disturb them."""
     if route.key == AUTO_ROUTE.key:
+        # the trim is the clip, kept as every route keeps it
         out = dict(kit_base)
         out["extra"] = list(kit_base.get("extra") or [])
+        for name in ("start", "duration"):
+            out[name] = settings.get(name)
         return out
     out = dict(settings)
     for name in ROUTE_KNOBS:

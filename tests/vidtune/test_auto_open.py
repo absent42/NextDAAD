@@ -228,6 +228,31 @@ def test_auto_menu_entry_returns_a_preset_clip_to_auto(fixture_kit, qtbot):
     assert build_arg_vector(cfg, "001") == []
 
 
+def test_auto_keeps_the_trim_as_presets_do(fixture_kit, qtbot):
+    trim = "--start 00:00:02 --duration 4.5"
+    (fixture_kit / "CONFIG.local.BAT").write_bytes(
+        f"@echo off\r\nSET VIDOPTS_001={trim} --compressed --dither 0 --prefilter\r\n".encode())
+    win = _fresh(fixture_kit, qtbot)
+    win.select_clip("001")
+    assert presets.apply_route(win.settings_panel.get_settings(), win.kit_base,
+                               presets.route_by_key("quiet"))["start"] == "00:00:02"
+    win.settings_panel._on_route_chosen("auto")
+    s = win.settings_panel.get_settings()
+    assert (s["start"], s["duration"]) == ("00:00:02", "4.5")
+    assert s["compressed"] is False and s["prefilter"] == win.kit_base["prefilter"]
+    assert s["dither"] == win.kit_base["dither"]
+    assert win.full_argv("001") == trim.split()
+    assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")
+    win.full_ok["001"] = win.full_argv("001")
+    (win.scratch_dir / "full_001.vid").write_bytes(b"FAKEVID")
+    win.on_accept()
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert cfg.per_clip["001"] == trim and "001" not in cfg.routes   # options saved: no marker
+    assert build_arg_vector(cfg, "001") == trim.split() == win.full_argv("001")
+    assert (fixture_kit / "VIDEO" / "1.vid.args").read_text().strip() == \
+        arg_hash("sp3", build_arg_vector(cfg, "001"))
+
+
 def test_sparse_hold_or_no_fallback_in_vidopts_decides_auto(fixture_kit, qtbot):
     for n in ("003",):
         (fixture_kit / "VIDEO" / f"{n}.mp4").write_bytes(b"x")
