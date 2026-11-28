@@ -92,7 +92,8 @@ FLAG_OCOPY = 1 << 3          # RETIRED SP17 T5a offset-copy capability
                              # must fail at open, not mis-decode. Do not
                              # re-use bit3 for anything else
 FLAG_RAW = 1 << 4            # raw frame layout; a raw clip's flags are $13
-FLAG_SPARSE = nxv2sparse.FLAG_SPARSE   # bit 5: sparse sections (nxv2sparse); flags $33
+FLAG_SPARSE = nxv2sparse.FLAG_SPARSE   # bit 5: sparse sections (nxv2sparse)
+FLAG_SP3 = nxv2sparse.FLAG_SP3         # bit 6: three screens, page ops; a sparse clip's flags are $73
 HDR_OFF_RAWW = 23            # 2  raw picture width in columns, LE
 RAW_W_STEP = 4               # raw width on the 320 surface: multiple of 4
 RAW_TAG_PIXELS = 0           # raw frame tag (last sound byte): pixels follow
@@ -225,7 +226,7 @@ def pack_header(*, width, height, fps, channels, arate, frame_count,
     raw_width (bytes 23-24, picture width in columns) is required with
     FLAG_RAW, which needs flags exactly $13 and allows 1 or 2 channels,
     and refused without it. sparse=True takes a raw header on the 320
-    surface and writes flags $33 (FLAG_SPARSE)."""
+    surface and writes flags $73 (FLAG_SPARSE | FLAG_SP3)."""
     if sparse:
         if flags != (FLAG_DELTA_STREAM | FLAG_DIRECT_SERVE | FLAG_RAW):
             raise ValueError(f"a sparse clip takes the raw flags $13, got {flags:#x}")
@@ -322,7 +323,7 @@ def pack_header(*, width, height, fps, channels, arate, frame_count,
     hdr[HDR_OFF_FPSX10] = fps_x10
     hdr[HDR_OFF_ACHAN] = channels
     hdr[HDR_OFF_ARATE:HDR_OFF_ARATE + 2] = int(arate).to_bytes(2, "little")
-    hdr[HDR_OFF_FLAGS] = (flags | FLAG_SPARSE if sparse else flags) & 0xFF
+    hdr[HDR_OFF_FLAGS] = (flags | FLAG_SPARSE | FLAG_SP3 if sparse else flags) & 0xFF
     hdr[HDR_OFF_KFPOLICY] = kf_policy & 0xFF
     hdr[HDR_OFF_FRAMES:HDR_OFF_FRAMES + 3] = int(frame_count).to_bytes(3, "little")
     hdr[HDR_OFF_ABYTES:HDR_OFF_ABYTES + 2] = int(audio_bytes_per_frame).to_bytes(2, "little")

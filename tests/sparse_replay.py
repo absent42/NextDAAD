@@ -54,7 +54,7 @@ def picture_entries(buf, at=0):
             skip, j = lst[2 * i], lst[2 * i + 1]
             if j:
                 entries += 1
-            elif skip in (0, 3):
+            elif skip == 0:
                 return entries
             elif skip == 1:
                 nsec += 1

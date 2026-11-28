@@ -9382,7 +9382,8 @@ def t17_sparse_old_bytes():
         prev, tgt = sparse_proto.synthetic(kind)
         fb = sparse_proto.frame_bytes(sparse_proto.plan_frame(prev, tgt, form="relq"))
         expect(hashlib.sha256(fb).hexdigest() == digest, f"{kind}: sparse_proto relq bytes moved")
-        expect(sps.picture_bytes(sps.plan_picture(prev, tgt)) == fb, f"{kind}: nxv2sparse differs")
+        expect(sps.picture_bytes(sps.plan_picture(prev, tgt, page_ops=False)) == fb,
+               f"{kind}: nxv2sparse differs")
     raw = enc.pack_header(width=320, height=224, fps=25, channels=1, arate=15625,
                           frame_count=10, audio_bytes_per_frame=625, ring_start_margin_blocks=124,
                           per_frame_cap_blocks=124, raw_width=280, flags=RAW13)
@@ -9393,10 +9394,10 @@ def t17_sparse_old_bytes():
            == "5b4c33267690c7dbab9863dc2452acc1cc3cbea4b3b8abb2467107cecd2b40fd", "raw header moved")
     expect(hashlib.sha256(delta).hexdigest()
            == "60c9afbc0f852d8cf47aa1401f170d10279d3c91efbc00a71e983e5e58126ccd", "delta header moved")
-    # the sparse header: the raw header with flags $33
+    # the sparse header: the raw header with flags $73
     expect(enc.FLAG_SPARSE == sps.FLAG_SPARSE == 0x20, "FLAG_SPARSE")
     s, _ = _sparse_hdr(280, 224, 1, 10, 124)
-    expect(s[12] == 0x33 and s[:12] == raw[:12] and s[13:] == raw[13:], "sparse header = raw with $33")
+    expect(s[12] == 0x73 and s[:12] == raw[:12] and s[13:] == raw[13:], "sparse header = raw with $73")
     u, r = enc.unpack_header(s), enc.unpack_header(raw)
     expect(u["sparse"] and u["raw"] and u["raw_width"] == 280 and not r["sparse"]
            and not enc.unpack_header(delta)["sparse"], "unpack_header sparse")
@@ -9453,7 +9454,7 @@ def _sparse_two_screens(sps, w, h):
     expect(dec.picture_shape(hdr) == (w, h, True), f"{tag}: picture_shape {dec.picture_shape(hdr)}")
     want = [(np.zeros((w, h), np.uint8), False), (p1, True), (p2, True), (q3, True), (q3, False),
             (q5, True)]
-    got = list(dec._iter_sparse_frames(buf, hdr))
+    got = list(dec._iter_sparse_frames(buf, hdr, screens=2))
     expect(len(got) == 6, f"{tag}: {len(got)} sections walked")
     pdec = dec._decode_palette_block(pal)
     for i, ((wpic, wsw), (p, surf, sw, start, used)) in enumerate(zip(want, got)):
@@ -9486,7 +9487,8 @@ def _sparse_two_screens(sps, w, h):
         frames = list(dec.decode(path))
         expect(len(frames) == 5 and all(img.shape == (h, w) for _p, img in frames),
                f"{tag} decode: {len(frames)} frames")
-        expect(np.array_equal(frames[-1][1], q5.T), f"{tag} decode: last frame")
+        three = list(dec._iter_sparse_frames(buf, hdr))       # decode keeps three screens
+        expect(np.array_equal(frames[-1][1], three[-1][1].reshape(w, h).T), f"{tag} decode: last frame")
         expect(dec.validate(path) == [], f"{tag} validate {dec.validate(path)}")
         # refusals: decode raises, validate lists
         S = enc.raw_layout(w, h, 320)["sectors"]
@@ -9513,6 +9515,195 @@ def _sparse_two_screens(sps, w, h):
             else:
                 raise AssertionError(f"{tag} {name}: decoded")
             expect(dec.validate(path), f"{tag} {name}: validate clean")
+
+
+# Part 3 format: three screens, next-page ops, flags $73
+
+def _sparse3_moves(plan):
+    """Per op of a plan, in order: (op, page p after it, linear target or None).
+    Position is linear; a next-page op steps p only."""
+    out, lin, p = [], 0, 0
+    for ch in plan.chunks:
+        for op in ch.ops:
+            if op[0] == "read":
+                lin += op[1]
+                out.append((op, p, lin))
+                lin += op[2]
+            elif op[0] == "skip256":
+                lin += 256 * op[1]
+                out.append((op, p, lin))
+            elif op[0] == "page":
+                p += 1
+                out.append((op, p, None))
+            else:
+                out.append((op, p, None))
+    return out
+
+
+def _sparse3_check_layout(sps, plan, tag):
+    """Format rules: every target lies in the current page, a page op comes
+    immediately before the first op targeting the next page, no op moves
+    the position across more than one page boundary."""
+    moves = _sparse3_moves(plan)
+    last, after_page, pages = 0, False, 0
+    for op, p, tgt in moves:
+        if op[0] == "page":
+            expect(not after_page, f"{tag}: two page ops in a row")
+            expect(p <= 9, f"{tag}: page op at p = 9")
+            after_page, pages = True, pages + 1
+            continue
+        if tgt is None:
+            continue
+        expect(tgt // sps.PAGE == p, f"{tag}: {op} targets page {tgt // sps.PAGE} at p = {p}")
+        expect(tgt // sps.PAGE - last // sps.PAGE <= 1, f"{tag}: {op} crosses two page boundaries")
+        if op[0] == "read":
+            expect(tgt % sps.PAGE + op[2] <= sps.PAGE, f"{tag}: {op} leaves its page")
+            last = tgt + op[2]
+        else:
+            last = tgt
+        after_page = False
+    expect(plan.page_ops == pages, f"{tag}: Plan.page_ops {plan.page_ops}, list has {pages}")
+    return moves
+
+
+@case(17, "sparse3 layout - page ops")
+def t17_sparse3_page_ops():
+    import nxv2sparse as sps
+    for skip_pages in ((), (4, 5)):
+        tag = f"unchanged pages {skip_pages}"
+        prev = np.zeros((320, 256), np.uint8)
+        tgt = prev.copy()
+        flat = tgt.reshape(-1)
+        for q in range(10):
+            if q in skip_pages:
+                continue
+            for off in (100, 3000, 7000):
+                flat[q * 8192 + off:q * 8192 + off + 20] = q + 1
+        plan = sps.plan_picture(prev, tgt)
+        moves = _sparse3_check_layout(sps, plan, tag)
+        expect(plan.page_ops == 9, f"{tag}: {plan.page_ops} page ops")
+        # page ops between the last read of one changed page and the first of the next
+        reads = [(p, i) for i, (op, p, _t) in enumerate(moves) if op[0] == "read"]
+        for (pa, ia), (pb, ib) in zip(reads, reads[1:]):
+            n = sum(op[0] == "page" for op, _p, _t in moves[ia:ib])
+            expect(n == pb - pa, f"{tag}: {n} page ops from page {pa} to {pb}")
+        if skip_pages:
+            expect(any(op[0] == "skip256" for op, _p, _t in moves), f"{tag}: no advance")
+        expect(np.array_equal(sps.apply_picture(prev, sps.picture_bytes(plan)), tgt),
+               f"{tag}: round trip")
+
+
+@case(17, "sparse3 layout - read stays in page")
+def t17_sparse3_read_in_page():
+    import nxv2sparse as sps
+    prev = np.zeros((320, 256), np.uint8)
+    tgt = prev.copy()
+    tgt.reshape(-1)[8192 - 50:8192 + 10] = 7
+    plan = sps.plan_picture(prev, tgt)
+    ops = [op for ch in plan.chunks for op in ch.ops]
+    expect(ops == [("skip256", 31), ("read", 206, 50), ("page",), ("read", 0, 10), ("end",)],
+           f"ops {ops}")
+    # HL model: $4000 + 31 * 256 + 206 + 50 = $6000 at the read's end
+    expect(0x4000 + 31 * 256 + 206 + 50 == 0x6000, "read ends at HL = $6000")
+    _sparse3_check_layout(sps, plan, "page end")
+    expect(np.array_equal(sps.apply_picture(prev, sps.picture_bytes(plan)), tgt), "round trip")
+
+
+@case(17, "sparse3 layout - refusals")
+def t17_sparse3_refusals():
+    import nxv2sparse as sps
+    z = np.zeros((320, 256), np.uint8)
+
+    def pic(ops):
+        return bytes(ops) + bytes(512 - len(ops)) + bytes([0x5A]) * 512
+
+    for name, ops in (("read past $6000", [34, 0, 254, 256 - 10, 0, 0]),
+                      ("read below $4000 after a page op", [3, 0, 0, 254, 0, 0]),
+                      ("page op at p = 9", [3, 0] * 10 + [0, 0]),
+                      ("advance across two boundaries", [67, 0, 3, 0, 3, 0, 0, 254, 0, 0])):
+        try:
+            sps.apply_picture(z, pic(ops))
+        except ValueError:
+            continue
+        raise AssertionError(f"{name}: accepted")
+    # controls: nine page ops, one boundary per advance, code 3 is not an end
+    sps.apply_picture(z, pic([3, 0] * 9 + [0, 0]))
+    out = sps.apply_picture(z, pic([35, 0, 3, 0, 0, 254, 0, 0])).reshape(-1)
+    expect(out[8192] == 0x5A and np.count_nonzero(out) == 1, "page op then read at page 1's start")
+    out = sps.apply_picture(z, pic([35, 0, 3, 0, 35, 0, 3, 0, 0, 254, 0, 0])).reshape(-1)
+    expect(out[16384] == 0x5A and np.count_nonzero(out) == 1, "two single-boundary advances")
+
+
+@case(17, "sparse3 decode - three screens")
+def t17_sparse3_decode_three_screens():
+    import nxv2sparse as sps
+    for w, h in ((280, 224), (320, 256)):
+        tag = f"{w}x{h}"
+        rng = np.random.default_rng(31 + w + h)
+        pal = bytes(rng.integers(0, 256, 512, dtype=np.uint8))
+        p = [rng.integers(0, 256, (w, h), dtype=np.uint8) for _ in range(3)]
+        mem = [sps.to_memory(x, w, h) for x in p]                 # screens 0, 1, 2
+        q = [x.copy() for x in p]
+        for i, x in enumerate(q):
+            x[10 * i:10 * i + 40, 0:30] = 9 + i
+            x[50 + i:w:5, 20:h - 20] ^= 0x5C
+        tq = [sps.to_memory(x, w, h, base=m) for x, m in zip(q, mem)]
+        d = [sps.picture_bytes(sps.plan_picture(m, t)) for m, t in zip(mem, tq)]
+        for i in range(3):
+            for k in range(3):
+                if k != i:
+                    expect(not np.array_equal(sps.apply_picture(mem[k], d[i]), tq[i]),
+                           f"{tag}: picture {i + 3} must need screen {i}")
+        sections = [(sps.KIND_NONE, b"", None), (sps.KIND_FULL_PAL, p[0].tobytes(), pal),
+                    (sps.KIND_FULL, p[1].tobytes(), None), (sps.KIND_FULL, p[2].tobytes(), None),
+                    (sps.KIND_SPARSE, d[0], None), (sps.KIND_NONE, b"", None),
+                    (sps.KIND_SPARSE, d[1], None), (sps.KIND_SPARSE, d[2], None)]
+        buf, _padded = _sparse_clip_bytes(sections, w, h)
+        hdr = enc.unpack_header(buf)
+        expect(buf[12] == 0x73, f"{tag}: flags {buf[12]:#x}")
+        want = [np.zeros((w, h), np.uint8), p[0], p[1], p[2], q[0], q[0], q[1], q[2]]
+        got = list(dec._iter_sparse_frames(buf, hdr))
+        expect(len(got) == 8, f"{tag}: {len(got)} sections walked")
+        for i, (wpic, (_pal, surf, sw, start, used)) in enumerate(zip(want, got)):
+            expect(np.array_equal(surf.reshape(w, h), wpic), f"{tag} section {i}: picture differs")
+            expect(sw == (sections[i][0] != sps.KIND_NONE) and used == 512 * buf[start - 2],
+                   f"{tag} section {i}: switched {sw} used {used}")
+        two = list(dec._iter_sparse_frames(buf, hdr, screens=2))
+        expect(not np.array_equal(two[4][1].reshape(w, h), q[0]), f"{tag}: screens=2 differs")
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "s.vid"
+            path.write_bytes(buf)
+            frames = list(dec.decode(path))
+            expect(len(frames) == 7 and np.array_equal(frames[-1][1], q[2].T), f"{tag}: decode")
+            expect(dec.validate(path) == [], f"{tag}: validate {dec.validate(path)}")
+
+
+@case(17, "sparse3 header - flags")
+def t17_sparse3_header_flags():
+    import nxv2sparse as sps
+    expect((sps.FLAG_SP3, sps.SPARSE_FLAGS, sps.OLD_SPARSE_FLAGS, sps.CODES["page"], sps.SCREENS)
+           == (0x40, 0x73, 0x33, 3, 3), "nxv2sparse constants")
+    expect(dec.SPARSE_FLAGS == 0x73 and enc.FLAG_SP3 == 0x40, "decoder and encoder flags")
+    s, _ = _sparse_hdr(280, 224, 1, 10, 124)
+    expect(s[12] == 0x73, f"pack_header(sparse=True) flags {s[12]:#x}")
+    msg = "sparse clip from an older encoder (flags $33): re-encode it"
+    sections = [(sps.KIND_NONE, b"", None),
+                (sps.KIND_FULL_PAL, bytes(280 * 224), bytes(512))]
+    buf, _ = _sparse_clip_bytes(sections)
+    old = bytearray(buf)
+    old[12] = 0x33
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "s.vid"
+        path.write_bytes(buf)
+        expect(dec.validate(path) == [], f"$73 validate {dec.validate(path)}")
+        path.write_bytes(bytes(old))
+        expect(dec.validate(path) == [msg], f"$33 validate {dec.validate(path)}")
+        try:
+            list(dec.decode(path))
+        except dec.Nxv2FormatError as exc:
+            expect(str(exc) == msg, f"$33 decode: {exc}")
+        else:
+            raise AssertionError("$33 clip decoded")
 
 
 # =======================================================================
@@ -9724,11 +9915,12 @@ def t18_sparse_encode_decodes():
         hdr = enc.unpack_header(buf)
         cap = enc.raw_layout(w, h, 320)["cap_blocks"]
         n = ex["nframes"]
-        expect(buf[12] == 0x33 and hdr["sparse"] and hdr["raw_width"] == w and hdr["height"] == h
+        expect(buf[12] == 0x73 and hdr["sparse"] and hdr["raw_width"] == w and hdr["height"] == h
                and hdr["channels"] == 2 and hdr["frame_count"] == n == tl.frames
                and hdr["per_frame_cap_blocks"] == cap == hdr["ring_start_margin_blocks"],
                f"header {hdr}")
-        got = list(dec._iter_sparse_frames(buf, hdr))
+        # the encoder timeline keeps two screens until it walks three
+        got = list(dec._iter_sparse_frames(buf, hdr, screens=2))
         expect(len(got) == n + 1 == len(tl.sections), f"{len(got)} sections, timeline {len(tl.sections)}")
         full = enc.raw_layout(w, h, 320)["sectors"]
         for i, ((pal, pic, sw, start, used), s) in enumerate(zip(got, tl.sections)):
@@ -9767,7 +9959,7 @@ def t18_videnc_sparse():
                                             "--ffmpeg", str(FFMPEG), "--report", str(rp)] + extra)
             hdr = out.read_bytes()[:512]
             r = json.loads(rp.read_text())
-            expect(rc == 0 and hdr[12] == 0x33 and hdr[6] == 1 and hdr[7] == 200 and hdr[9] == ch,
+            expect(rc == 0 and hdr[12] == 0x73 and hdr[6] == 1 and hdr[7] == 200 and hdr[9] == ch,
                    f"{name}: flags {hdr[12]:#x} code {hdr[6]} height {hdr[7]} channels {hdr[9]}")
             expect(r["mode"] == "sparse" and r["sparse_hold"] == hold
                    and r["sparse_sound"] == ("stereo" if ch == 2 else "mono")

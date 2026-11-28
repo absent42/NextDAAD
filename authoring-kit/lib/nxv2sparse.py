@@ -1,8 +1,13 @@
 """authoring-kit/lib/nxv2sparse.py - sparse clip format: section kinds and relq pictures.
 
-Sparse clip: a raw clip (flags $13) with bit 5 set, flags $33. Header fields as a
-raw clip of the same shape and sound form; the frame count is the number of
-sections after the opening one.
+Sparse clip: a raw clip (flags $13) with bits 5 and 6 set, flags $73. Header
+fields as a raw clip of the same shape and sound form; the frame count is the
+number of sections after the opening one. Flags $33 (the two-screen format
+without page ops) is refused.
+
+Screens: three. Picture j (kind 3 sections are not pictures) is painted over
+the screen that showed picture j - 3; a kind 2 picture is the difference
+against it.
 
 Section layout: [sound blocks] [palette sector, kind 1] [picture]. Sound: real
 bytes, $80 pad to a multiple of 512, at least 3 pad bytes; the last byte is the
@@ -15,11 +20,18 @@ Sparse picture: chunks, each one 512-byte list sector then the whole pixel
 sectors its ops consume. Ops are 2 bytes, at most 256 a sector: read (skip, j),
 j = (256 - 2n) & 255, 1 <= n <= 127: the position advances by skip, then n
 pixel bytes are written there; control (code, 0): 0 end, 1 next pixel sector,
-2 end of chunk, c >= 4 advance (c - 3) * 256 (3 ends, as the player's decoder
-does; never written). The position is linear over the whole 320 x 256
-column-major surface (address x * 256 + y) from its first page, not reset
-between chunks. Reads never cross a page end or a pixel sector; the last pixel
-sector is zero-padded.
+2 end of chunk, 3 next page, c >= 4 advance (c - 3) * 256. Position (p, HL):
+p the page (0-9) of the 320 x 256 column-major surface (address x * 256 + y),
+HL 16-bit with $4000 the page's first byte; start (0, $4000), not reset
+between chunks. Read: HL += skip, n bytes written from HL, HL += n. Next page:
+p += 1, HL -= $2000. Advance: HL += 256 (c - 3), no page step. Linear address
+8192 p + HL - $4000. Encoder rules: a read lies in its page and pixel sector;
+no op moves the position across more than one page boundary (advances split
+at page ends); a next-page op immediately precedes the op whose target lies
+in the next page; none at p = 9. The last pixel sector is zero-padded.
+
+page_ops=False plans and walks the part 2 list (no page ops, linear position,
+code 3 an end) for refits of old bench logs only.
 
 Surfaces here are numpy uint8 (320, 256) indexed [x][y], the surface memory. A
 w x h picture sits at columns x0..x0+w-1, rows 0..h-1 of it, as in a raw
@@ -29,7 +41,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-FLAG_SPARSE = 0x20          # header flags bit 5; a sparse clip's flags are $33
+FLAG_SPARSE = 0x20          # header flags bit 5
+FLAG_SP3 = 0x40             # bit 6: three screens, page ops
+SPARSE_FLAGS = 0x73
+OLD_SPARSE_FLAGS = 0x33     # refused: re-encode
+SCREENS = 3
 KIND_FULL = 0
 KIND_FULL_PAL = 1
 KIND_SPARSE = 2
@@ -46,12 +62,13 @@ LIST_OPS = 256              # 2-byte ops in a list sector, terminator included
 SECTOR_OPS = 254            # ops one pixel sector may take before gap widening
 READ_MAX = 127
 SKIP256_MAX = 252
-CODES = {"end": 0, "sector": 1, "chunk": 2}
+CODES = {"end": 0, "sector": 1, "chunk": 2, "page": 3}
+HL0 = 0x4000                # HL of a page's first byte
 
 
 @dataclass
 class Chunk:
-    ops: list               # ("read", skip, n), ("skip256", k), ("sector",), ("chunk",), ("end",)
+    ops: list               # ("read", skip, n), ("skip256", k), ("page",), ("sector",), ("chunk",), ("end",)
     pixels: bytes
 
 
@@ -63,6 +80,7 @@ class Plan:
     list_sectors: int = 0
     pixel_sectors: int = 0
     widened: int = 0
+    page_ops: int = 0
 
     @property
     def sectors(self):
@@ -116,29 +134,47 @@ def _runs(pos, start, gap):
             a += n
 
 
-def _fill_sector(pos, flat, cursor, state, gap):
-    """One pixel sector from `cursor`: (ops, data, cursor, state); state is the
-    linear position after the last read."""
+def _move(ops, lin, page, a, page_ops):
+    """Advances (and page ops) from linear `lin` toward read target `a`;
+    returns (skip of the read, page)."""
+    delta = a - lin
+    while delta >= 256:
+        k = min(SKIP256_MAX, delta // 256)
+        if page_ops:                            # target at most one page on
+            k = min(k, (PAGE * (page + 2) - 1 - lin) // 256)
+            if (lin + 256 * k) // PAGE > page:
+                ops.append(("page",))
+                page += 1
+        ops.append(("skip256", k))
+        lin += 256 * k
+        delta -= 256 * k
+    if page_ops and a // PAGE > page:
+        ops.append(("page",))
+        page += 1
+    return delta, page
+
+
+def _fill_sector(pos, flat, cursor, state, gap, page_ops):
+    """One pixel sector from `cursor`: (ops, data, cursor, state); state is
+    (linear position after the last read, page)."""
     ops, data, budget = [], bytearray(), SECTOR
+    lin, page = state
     for a, n in _runs(pos, cursor, gap):
         take = min(n, budget)
-        delta = a - state
-        while delta >= 256:
-            k = min(SKIP256_MAX, delta // 256)
-            ops.append(("skip256", k))
-            delta -= k * 256
-        ops.append(("read", delta, take))
-        state = a + take
+        skip, page = _move(ops, lin, page, a, page_ops)
+        ops.append(("read", skip, take))
+        lin = a + take
         data += flat[a:a + take].tobytes()
         budget -= take
         if budget == 0:
-            return ops, bytes(data), a + take, state
-    return ops, bytes(data), SURFACE, state
+            return ops, bytes(data), a + take, (lin, page)
+    return ops, bytes(data), SURFACE, (lin, page)
 
 
-def plan_picture(hidden, tgt, gap=GAP):
+def plan_picture(hidden, tgt, gap=GAP, page_ops=True):
     """The sparse picture turning `hidden` into `tgt`. A sector whose ops pass
-    SECTOR_OPS is redone with the gap widened (2g + 1) until it fits."""
+    SECTOR_OPS is redone with the gap widened (2g + 1) until it fits.
+    page_ops=False: the part 2 list (old bench log refits only)."""
     hidden = np.ascontiguousarray(hidden, np.uint8).reshape(-1)
     flat = np.ascontiguousarray(tgt, np.uint8).reshape(-1)
     if hidden.size != SURFACE or flat.size != SURFACE:
@@ -146,15 +182,15 @@ def plan_picture(hidden, tgt, gap=GAP):
     pos = np.flatnonzero(hidden != flat)
     plan = Plan()
     sectors = []                                # (ops, data) per pixel sector
-    cursor, state = 0, 0
+    cursor, state = 0, (0, 0)
     while cursor < SURFACE and np.searchsorted(pos, cursor) < len(pos):
         g = gap
-        ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g)
+        ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops)
         if len(ops) > SECTOR_OPS:
             plan.widened += 1
             while len(ops) > SECTOR_OPS:
                 g = g * 2 + 1
-                ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g)
+                ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops)
         sectors.append((ops, data))
         cursor, state = nxt, nstate
     if not sectors:                             # no change: an end op and one zero sector
@@ -174,6 +210,7 @@ def plan_picture(hidden, tgt, gap=GAP):
         reads = [op for op in ch.ops if op[0] == "read"]
         plan.entries += len(reads)
         plan.read_bytes += sum(op[2] for op in reads)
+        plan.page_ops += sum(op[0] == "page" for op in ch.ops)
         plan.pixel_sectors += len(ch.pixels) // SECTOR
     plan.list_sectors = len(plan.chunks)
     return plan
@@ -203,7 +240,12 @@ def picture_bytes(plan):
     return b"".join(encode_list(ch.ops) + ch.pixels for ch in plan.chunks)
 
 
-def walk_picture(surface, data, area=None):
+def _crossings(hl, move):
+    """Page boundaries a move of `move` from `hl` passes (HL unwrapped)."""
+    return (hl + move - HL0) // PAGE - (hl - HL0) // PAGE
+
+
+def walk_picture(surface, data, area=None, page_ops=True):
     """apply_picture, also returning the bytes consumed: list sectors and the
     pixel sectors opened, up to the end op."""
     out = np.array(surface, np.uint8, copy=True)
@@ -223,7 +265,8 @@ def walk_picture(surface, data, area=None):
         pos += n
         return data[pos - n:pos]
 
-    dst = 0                                     # linear position, never reset
+    dst = 0                                     # linear position (part 2 list)
+    page, hl = 0, HL0                           # (p, HL), never reset
     while True:
         lst = take(SECTOR)
         sec, sp = take(SECTOR), 0
@@ -233,7 +276,14 @@ def walk_picture(surface, data, area=None):
                 if j & 1:
                     raise ValueError(f"odd slide entry {j}")
                 n = (256 - j) // 2
-                dst += skip
+                if page_ops:
+                    hl = (hl + skip) & 0xFFFF
+                    if hl < HL0 or hl + n > HL0 + PAGE:
+                        raise ValueError(f"read at HL ${hl:04X}+{n} outside page {page}")
+                    dst = PAGE * page + hl - HL0
+                    hl += n
+                else:
+                    dst += skip
                 if dst + n > SURFACE:
                     raise ValueError(f"read at {dst} past the last page")
                 if dst % PAGE + n > PAGE:
@@ -248,8 +298,12 @@ def walk_picture(surface, data, area=None):
                 flat[dst:dst + n] = np.frombuffer(sec, np.uint8, n, sp)
                 dst += n
                 sp += n
-            elif skip in (0, 3):
+            elif skip == 0 or (skip == 3 and not page_ops):
                 return out, pos                 # unread tail is drained
+            elif skip == 3:
+                if page == PAGES - 1:
+                    raise ValueError("next-page op at page 9")
+                page, hl = page + 1, (hl - PAGE) & 0xFFFF
             elif skip == 1:
                 if sp != SECTOR:
                     raise ValueError("next sector opened before this one is read")
@@ -258,14 +312,19 @@ def walk_picture(surface, data, area=None):
                 if sp != SECTOR:
                     raise ValueError("chunk ends before its sector is read")
                 break
+            elif page_ops:
+                move = (skip - 3) * 256
+                if _crossings(hl, move) > 1:
+                    raise ValueError(f"advance {move} from HL ${hl:04X} crosses two page boundaries")
+                hl = (hl + move) & 0xFFFF
             else:
                 dst += (skip - 3) * 256
         else:
             raise ValueError("list sector has no chunk or end op")
 
 
-def apply_picture(surface, data, area=None):
+def apply_picture(surface, data, area=None, page_ops=True):
     """Reference decoder from the picture's bytes alone; raises ValueError on a
-    list the player would refuse. area (w, h): also refuse a read outside the
-    picture area in memory, which the player does not check."""
-    return walk_picture(surface, data, area)[0]
+    list the Format refuses or the player would. area (w, h): also refuse a
+    read outside the picture area in memory, which the player does not check."""
+    return walk_picture(surface, data, area, page_ops)[0]

@@ -12,7 +12,8 @@ whole pixel sectors its reads consume. Two list forms:
        frame start; a read never crosses a page end.
   relq: rel with the read's second byte j = (256 - 2n) & 255, 1 <= n <= 127 (the low byte
        of the entry into the decoder's slide); j = 0 marks a control op. Planned, encoded
-       and decoded by authoring-kit/lib/nxv2sparse.py.
+       and decoded by authoring-kit/lib/nxv2sparse.py with page_ops=False (the part 2
+       list the bench clips carry: no page ops, code 3 an end).
 """
 import pathlib
 import sys
@@ -101,7 +102,7 @@ def plan_frame(prev, tgt, gap=8, form="abs"):
     if form not in ("abs", "rel", "relq"):
         raise ValueError(form)
     if form == "relq":
-        p = nxv2sparse.plan_picture(prev, tgt, gap=gap)
+        p = nxv2sparse.plan_picture(prev, tgt, gap=gap, page_ops=False)
         return Plan(chunks=[Chunk(list(c.ops), c.pixels) for c in p.chunks], entries=p.entries,
                     read_bytes=p.read_bytes, list_sectors=p.list_sectors,
                     pixel_sectors=p.pixel_sectors, widened=p.widened, form=form)
@@ -183,7 +184,7 @@ def frame_bytes(plan):
 def apply_frame(surface, fb, form="abs"):
     """Reference decoder from the card bytes alone."""
     if form == "relq":
-        return nxv2sparse.apply_picture(surface, fb)
+        return nxv2sparse.apply_picture(surface, fb, page_ops=False)
     out = np.array(surface, np.uint8, copy=True)
     flat = out.reshape(-1)
     fb = bytes(fb)

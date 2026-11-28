@@ -23,8 +23,8 @@ Two entry points:
 Both read the raw layout (flags bit 4) as well as the delta layout: a raw
 clip decodes at its own width x height (picture_shape), sound sectors
 skipped, a palette sector applied from its tagged frame on. A sparse clip
-(flags $33, nxv2sparse) decodes as a raw clip of its shape, one frame per
-section after the opening one.
+(flags $73, nxv2sparse) decodes as a raw clip of its shape, one frame per
+section after the opening one; flags $33 is refused.
 
 Header/opcode constants are imported from nxv2enc (the single source of
 truth for both sides, per the format reference)."""
@@ -44,7 +44,9 @@ from nxv2enc import (
 import nxv2sparse as sps
 
 RAW_FLAGS = FLAG_DELTA_STREAM | FLAG_DIRECT_SERVE | FLAG_RAW   # exactly $13
-SPARSE_FLAGS = RAW_FLAGS | FLAG_SPARSE                         # exactly $33
+SPARSE_FLAGS = sps.SPARSE_FLAGS                                # exactly $73
+OLD_SPARSE_MSG = (f"sparse clip from an older encoder (flags ${sps.OLD_SPARSE_FLAGS:02X}): "
+                  f"re-encode it")
 
 
 class Nxv2FormatError(Exception):
@@ -245,19 +247,23 @@ def _raw_open_checks(buf, hdr, fail, flags, label):
     return geo
 
 
-def _iter_sparse_frames(buf, hdr, issues=None):
+def _iter_sparse_frames(buf, hdr, issues=None, screens=sps.SCREENS):
     """Sparse clip sections (layout in nxv2sparse), one yield per section,
     the opening one included: (palette, picture area shown in surface order
     as the raw walker yields it, switched, picture start, picture bytes).
-    Two 320 x 256 memory screens as the player keeps them: a picture is
-    applied to the hidden one, then they swap; kind 3 changes nothing. A
-    sparse read outside the picture area is refused."""
+    `screens` 320 x 256 memory screens as the player keeps them: picture j
+    is applied to the one that showed picture j - screens, then shown; kind
+    3 changes nothing. A sparse read outside the picture area is refused.
+    screens=2 serves only the transitional two-screen tests."""
     def fail(msg):
         if issues is not None:
             issues.append(msg)
         else:
             raise Nxv2FormatError(msg)
 
+    if hdr["flags"] == sps.OLD_SPARSE_FLAGS:
+        fail(OLD_SPARSE_MSG)
+        return
     geo = _raw_open_checks(buf, hdr, fail, SPARSE_FLAGS, "sparse layout")
     if hdr["width"] != sps.SURFACE_W:
         fail(f"sparse layout: the {hdr['width']} surface, must be {sps.SURFACE_W}")
@@ -267,8 +273,7 @@ def _iter_sparse_frames(buf, hdr, issues=None):
         return                                  # reported by the open checks
     full_sectors = geo["sectors"]
     apad = audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
-    shown = np.zeros((sps.SURFACE_W, sps.SURFACE_H), dtype=np.uint8)
-    hidden = shown.copy()
+    ring = [np.zeros((sps.SURFACE_W, sps.SURFACE_H), dtype=np.uint8) for _ in range(screens)]
     palette = np.zeros((256, 3), dtype=np.uint8)
     nsec = hdr["frame_count"] + 1
     pos, n = HEADER_SIZE, len(buf)
@@ -301,6 +306,7 @@ def _iter_sparse_frames(buf, hdr, issues=None):
         if pos + count * 512 > n:
             fail(f"{where}: picture sectors run past end of file")
             return
+        hidden = ring[pictures % screens]       # showed picture `pictures` - screens
         if kind == sps.KIND_SPARSE:
             try:
                 new, used = sps.walk_picture(hidden, buf[pos:pos + count * 512],
@@ -322,7 +328,7 @@ def _iter_sparse_frames(buf, hdr, issues=None):
         switched = kind != sps.KIND_NONE
         if switched:
             pictures += 1
-            shown, hidden = hidden, shown
+        shown = ring[(pictures - 1) % screens]
         pos += count * 512
         yield (palette.copy(), sps.from_memory(shown, width, height).reshape(-1), switched,
                start, count * 512)
@@ -531,6 +537,8 @@ def validate(vid_path):
         hdr = unpack_header(buf)
     except ValueError as exc:
         return [f"header: {exc}"]
+    if hdr["flags"] == sps.OLD_SPARSE_FLAGS:
+        return [OLD_SPARSE_MSG]
     if len(buf) % 512 != 0 and not hdr["raw"]:   # the raw walker reports it
         issues.append(f"file size {len(buf)} is not a 512-byte block multiple")
     count = 0
