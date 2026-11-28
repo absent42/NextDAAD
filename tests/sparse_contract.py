@@ -27,6 +27,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sparse_proto as sp                                       # noqa: E402
+import nxv2switch as sw                                         # noqa: E402
 import vidraw_contract as vc                                    # noqa: E402
 from dma_contract import Fail, read_sld, read_page              # noqa: E402,F401
 from vidraw_contract import (SYMS, S, SLOT, SCHED_PAGE, BACK_BANK, STACK, RET, PORT_SPI,  # noqa: E402
@@ -101,7 +102,20 @@ def machine(cls=None):
             mc.nr[0x50 + s] = mc.mmu[s]
     p3 = S("VID_PAGE3")
     mc.phys[p3 * SLOT:(p3 + 1) * SLOT] = read_page(p3)
+    set_pool(mc, range(S("BANK_EXP_FIRST"), S("BANK_EXP_LAST") + 1))
     return mc
+
+
+def set_pool(mc, free):
+    """bankTable: the banks in free BT_FREE, every other entry BT_RESERVED."""
+    t = S("bankTable")
+    for b in range(S("BANK_TABLE_SIZE")):
+        mc.mem[t + b] = S("BT_FREE") if b in free else S("BT_RESERVED")
+
+
+def bank_table(mc):
+    t = S("bankTable")
+    return bytes(mc.mem[t:t + S("BANK_TABLE_SIZE")])
 
 
 def schedule():
@@ -1672,6 +1686,281 @@ def case_frame_loop():
         raise Fail(f"loop: vidLoopPass {mc.peek('vidLoopPass')}")
 
 
+# --------------------------------------------------------------------------- session room (task 6)
+
+def p3_addr(name):
+    return S("VID_PAGE3") * SLOT + S(name) - 0xE000
+
+
+def p3_peek(mc, name, n=1):
+    mc.sync()
+    return int.from_bytes(mc.phys[p3_addr(name):p3_addr(name) + n], "little")
+
+
+def p3_poke(mc, name, v):
+    mc.load_phys(p3_addr(name), bytes([v]))
+
+
+def spa_peek(mc, name, n=1):
+    mc.sync()
+    a = S("SPA_PAGE") * SLOT + S(name) - 0xC000
+    return int.from_bytes(mc.phys[a:a + n], "little")
+
+
+def copper(nrlog):
+    """(mode, words) after the copper writes in nrlog: the NR $62 mode (None: unwritten) and
+    the RAM words written through NR $63 (an NR $60 write fails)."""
+    addr, mode, msb, ram = 0, None, 0, {}
+    for n, v in nrlog:
+        if n == 0x60:
+            raise Fail("an NR $60 write")
+        if n == 0x61:
+            addr = addr & 0x700 | v
+        elif n == 0x62:
+            mode, addr = v >> 6, addr & 0xFF | (v & 7) << 8
+        elif n == 0x63:
+            if addr & 1:
+                ram[addr >> 1] = msb << 8 | v
+            else:
+                msb = v
+            addr = (addr + 1) & 0x7FF
+    return mode, ram
+
+
+def run_fail(mc):
+    """The open's .fail cluster to its return, vid_stream_close a no-op. MMU7 = VID_PAGE2."""
+    mapnr(mc, 7, S("VID_PAGE2"))
+    return mc.run("nxv2_open_body.fail", traps={S("vid_stream_close"): vc.ret_trap(lambda c: None)},
+                  b=2)
+
+
+def scr_alloc(free):
+    """vid_spa_scr_alloc on a pool of free banks. -> (CF, vidSpaScr3, table before, after)."""
+    mc = machine()
+    set_pool(mc, free)
+    before = bank_table(mc)
+    mapnr(mc, 7, S("VID_PAGE3"))
+    p3_poke(mc, "vidSpaScr3", 0)
+    cpu = mc.run("vid_spa_scr_alloc")
+    return cpu.fc, p3_peek(mc, "vidSpaScr3"), before, bank_table(mc)
+
+
+def case_scr_allocated():
+    """vid_spa_scr_alloc takes the highest five consecutive free banks at or below SPA_SCR_MAX
+    (107), down to BANK_EXP_FIRST: banks 48-111 free gives 103-107; with 104 used, 99-103;
+    only 48-52 free, 48; the first in vidSpaScr3, the five BT_USED, nothing else changed."""
+    exp = range(48, 112)
+    for free, first in ((exp, 103), ([b for b in exp if b != 104], 99), (range(48, 53), 48)):
+        fc, got, before, after = scr_alloc(set(free))
+        want = bytearray(before)
+        want[first:first + 5] = bytes([S("BT_USED")]) * 5
+        if fc or got != first or after != bytes(want):
+            raise Fail(f"free {min(free)}-{max(free)} ({len(free)}): CF {fc}, vidSpaScr3 {got}, "
+                       f"expected {first}; table changed at "
+                       f"{[b for b in range(len(after)) if after[b] != want[b]]}")
+
+
+def case_scr_refused():
+    """No five free banks in a row (every fifth bank used, or the free run above 107, or only
+    pool B free): vid_spa_scr_alloc sets CF and writes nothing; a sparse open with such a
+    pool fails with B = 2, and after the .fail cluster no bank is BT_USED that was not and
+    vidSpaScr3 is 0."""
+    for free in ({b for b in range(48, 112) if b % 5}, set(range(104, 112)) | {48, 49, 50, 51},
+                 set(range(38, 48))):
+        fc, got, before, after = scr_alloc(free)
+        if not fc or got or after != before:
+            raise Fail(f"free {sorted(free)[:6]}...: CF {fc}, vidSpaScr3 {got}, "
+                       f"table changed {after != before}")
+        mc = machine()
+        set_pool(mc, free)
+        before = bank_table(mc)
+        v = stage(mc, header(), 320, 256)
+        run_fail(mc)
+        if v != 2 or bank_table(mc) != before or p3_peek(mc, "vidSpaScr3"):
+            raise Fail(f"free {sorted(free)[:6]}...: the open's verdict {v}, expected 2; table "
+                       f"changed {bank_table(mc) != before}, vidSpaScr3 "
+                       f"{p3_peek(mc, 'vidSpaScr3')}")
+
+
+def case_scr_freed():
+    """A sparse open takes 103-107 (vidSpaScr3 103). The open's .fail cluster and the restore
+    body each give them back (BT_FREE, vidSpaScr3 0); a second run of either changes no bank
+    and no cell."""
+    for how in ("fail", "restore"):
+        mc = machine()
+        v = stage(mc, header(), 320, 256)
+        t = bank_table(mc)
+        if v is not None or p3_peek(mc, "vidSpaScr3") != 103 \
+                or t[103:108] != bytes([S("BT_USED")]) * 5:
+            raise Fail(f"{how}: the open B {v}, vidSpaScr3 {p3_peek(mc, 'vidSpaScr3')}, "
+                       f"banks 103-107 {list(t[103:108])}")
+        for k in range(2):
+            if how == "fail":
+                run_fail(mc)
+            else:
+                vc.restore_body(mc)
+            t2 = bank_table(mc)
+            want = bytearray(t)
+            want[103:108] = bytes([S("BT_FREE")]) * 5
+            if t2 != bytes(want) or p3_peek(mc, "vidSpaScr3"):
+                raise Fail(f"{how}, run {k + 1}: banks 103-107 {list(t2[103:108])}, others "
+                           f"changed {[b for b in range(len(t2)) if t2[b] != want[b]]}, "
+                           f"vidSpaScr3 {p3_peek(mc, 'vidSpaScr3')}")
+
+
+class RasterNr(dict):
+    """Next registers with NR $1E/$1F the raster line of a RasterMachine."""
+
+    def __init__(self, mc):
+        super().__init__()
+        self.mc = mc
+
+    def get(self, n, default=0):
+        if n in (0x1E, 0x1F):
+            v = self.mc.line()
+            return v >> 8 if n == 0x1E else v & 0xFF
+        return dict.get(self, n, default)
+
+
+class RasterMachine(RawMachine):
+    """The DMA machine (vidraw_contract.dma_machine) with a raster: lines of line_t T, each
+    instruction STEP_T T. frameCounter does not step."""
+    STEP_T = 8
+
+    def __init__(self, lines, line_t):
+        super().__init__(SYMS)
+        self.lines, self.line_t = lines, line_t
+        self.nr = RasterNr(self)
+        self.dma, self.trace, self.dac = vc.Dma(), [], []
+
+    def line(self):
+        return self.cpu.steps * self.STEP_T // self.line_t % self.lines
+
+
+SPA_ZERO = ("spaIdx", "spaPend", "spaPendPal", "spaNoCop")
+SPA_DBG = ("spaWScr", "spaWPal", "spaTo", "spaSwDir", "spaSwCop", "spaSwNext")
+NR64, NR7F, SCR3, BACK, FRONT = 0x22, 0x5A, 103, 30, 9
+
+
+def hw_session(lines, line_t, h, ch, mono_dma=1, timing=0):
+    """vid_run_l2setup_body for a sparse h-row clip of ch channels (mono through the DMA when
+    mono_dma) on a raster of lines x line_t; NR $64, $7F and $62 hold earlier values, SPA_PAGE
+    $A5 throughout. -> the machine (MMU7 = VID_PAGE)."""
+    mc = RasterMachine(lines, line_t)
+    vc.set_table(mc)
+    vc.snd_open(mc, 1, ch, mono_dma if ch == 1 else None)
+    mc.map(7, S("VID_PAGE2"))
+    y1 = (256 - h) // 2
+    mc.poke("vidP_Sparse", 1)
+    mc.poke("vidP_ClipY1", y1)
+    mc.poke("vidP_ClipY2", y1 + h - 1)
+    mc.map(7, S("VID_PAGE"))
+    p3_poke(mc, "vidSpaScr3", SCR3)
+    mc.poke("l2BackBank", BACK)
+    mc.poke("l2FrontBank", FRONT)
+    sp_ = S("SPA_PAGE")
+    mc.load_phys(sp_ * SLOT, bytes([0xA5]) * SLOT)
+    mc.nr.update({0x64: NR64, 0x7F: NR7F, 0x62: 0x40})
+    mc.nrlog = []
+    vc.l2setup(mc, timing)
+    return mc
+
+
+def want_early(lines, h, path, tc=112):
+    """E by the player's rule: G lines of 1824 T (L = 311) or 1792 T, over 8 TC T a stereo
+    byte (path 0), 16 TC a CTC mono byte (path 1), 32 ((TC + 1) >> 1) + 8 a DMA byte (path 2)."""
+    g = lines - sw.Window(h, sw.Raster(lines, 1824, 248, 8, 700)).length
+    lt = 1824 if lines == 311 else 1792
+    tb = (8 * tc, 16 * tc, 32 * ((tc + 1) >> 1) + 8)[path]
+    return g * lt // tb - 1
+
+
+def case_hw_on_off():
+    """vid_run_l2setup_body for a sparse clip: the copper stopped (NR $62 = 0) with a HALT at
+    index 0; NR $64 and NR $7F saved (vidSvNr64, vidSvNr7F, vidSvSpa 1) and set 0; spaLines the
+    raster's L (311, 312, 264); spaBot, spaTop, spaTopM as nxv2switch.Window for h 256 and 136;
+    spaEarly as nxv2switch.early_bytes for h 256 and 136, stereo and DMA mono, on the bench
+    raster, and by the same rule elsewhere; spaScr (l2BackBank, vidSpaScr3, l2FrontBank), spaIdx,
+    spaPend, spaPendPal, spaNoCop 0, spaFirst 1, the DEBUG counters 0; MMU6 back to 12. Then the
+    restore body: the copper stopped with a HALT at 0 and NR $64, NR $7F back before its NR $12
+    write, vidSvSpa 0; a second restore body writes none of NR $60-$64 or $7F."""
+    runs = [(311, 1824, h, ch, path) for h in (256, 136) for ch, path in ((2, 0), (1, 2))]
+    runs += [(311, 1824, 256, 1, 1), (312, 1792, 256, 2, 0), (264, 1792, 136, 2, 0),
+             (264, 1792, 256, 1, 2)]
+    for lines, lt, h, ch, path in runs:
+        what = f"L {lines}, h {h}, sound path {path}"
+        mc = hw_session(lines, lt, h, ch, mono_dma=int(path == 2))
+        mode, ram = copper(mc.nrlog)
+        sv = (p3_peek(mc, "vidSvNr64"), p3_peek(mc, "vidSvNr7F"), p3_peek(mc, "vidSvSpa"))
+        if mode != 0 or ram.get(0) != S("CU_HALT") or (mc.nr.get(0x64), mc.nr.get(0x7F)) != (0, 0) \
+                or sv != (NR64, NR7F, 1) or mc.mmu[6] != 12:
+            raise Fail(f"{what}: copper mode {mode}, word 0 {ram.get(0)}, NR $64 "
+                       f"{mc.nr.get(0x64)}, NR $7F {mc.nr.get(0x7F)}, saved {sv}, MMU6 {mc.mmu[6]}")
+        w = sw.Window(h, sw.Raster(lines, lt, 248, 8, 700))
+        early = sw.early_bytes(h, "stereo" if path == 0 else "mono") \
+            if lines == 311 and path != 1 else want_early(lines, h, path)
+        if lines == 311 and path != 1 and early != want_early(lines, h, path):
+            raise Fail(f"{what}: the rule gives {want_early(lines, h, path)}, early_bytes {early}")
+        got = {n: spa_peek(mc, n, 2) for n in ("spaLines", "spaBot", "spaTop", "spaTopM",
+                                               "spaEarly")}
+        want = {"spaLines": lines, "spaBot": w.bot_c, "spaTop": w.top_c, "spaTopM": w.topm,
+                "spaEarly": early}
+        if got != want:
+            raise Fail(f"{what}: {got}, expected {want}")
+        cells = {n: spa_peek(mc, n) for n in SPA_ZERO + ("spaFirst",)}
+        cells["spaScr"] = tuple(mc.phys[S("SPA_PAGE") * SLOT + S("spaScr") - 0xC000:][:3])
+        dbg_ = {n: spa_peek(mc, n, 2) for n in SPA_DBG if n in SYMS}
+        if cells != dict({n: 0 for n in SPA_ZERO}, spaFirst=1, spaScr=(BACK, SCR3, FRONT)) \
+                or any(dbg_.values()):
+            raise Fail(f"{what}: cells {cells}, counters {dbg_}")
+        if (lines, h, path) != (311, 256, 0):
+            continue
+        mc.nrlog = []
+        vc.restore_body(mc)
+        log = list(mc.nrlog)
+        n12 = [k for k, (n, _) in enumerate(log) if n == 0x12]
+        hw = [k for k, (n, _) in enumerate(log) if 0x60 <= n <= 0x64 or n == 0x7F]
+        mode, ram = copper(log)
+        if not n12 or not hw or max(hw) > n12[0] or mode != 0 or ram.get(0) != S("CU_HALT") \
+                or (mc.nr.get(0x64), mc.nr.get(0x7F)) != (NR64, NR7F) \
+                or p3_peek(mc, "vidSvSpa"):
+            raise Fail(f"restore body: hardware writes at {hw}, NR $12 at {n12[:1]}, copper "
+                       f"mode {mode}, word 0 {ram.get(0)}, NR $64 {mc.nr.get(0x64)}, NR $7F "
+                       f"{mc.nr.get(0x7F)}, vidSvSpa {p3_peek(mc, 'vidSvSpa')}")
+        mc.nrlog = []
+        vc.restore_body(mc)
+        again = [(n, v) for n, v in mc.nrlog if 0x60 <= n <= 0x64 or n == 0x7F]
+        if again:
+            raise Fail(f"a second restore body wrote {again}")
+
+
+def hw_writes(log):
+    return [(n, v) for n, v in log if 0x60 <= n <= 0x64 or n == 0x7F]
+
+
+def case_raw_no_copper():
+    """A raw (flags $13) open, a refused open's .fail cluster, l2setup and the restore body of a
+    raw and of a delta (not raw) session write none of NR $60-$64 or $7F."""
+    mc = machine()
+    if stage(mc, header(0x13), 320, 256) is not None:
+        raise Fail("the $13 open failed")
+    if hw_writes(mc.nrlog):
+        raise Fail(f"the raw open wrote {hw_writes(mc.nrlog)}")
+    mc.nrlog = []
+    run_fail(mc)
+    if hw_writes(mc.nrlog):
+        raise Fail(f"the .fail cluster wrote {hw_writes(mc.nrlog)}")
+    for raw in (1, 0):
+        mc = vc.dma_machine()
+        vc.set_table(mc)
+        vc.snd_open(mc, raw, 2)
+        mc.nrlog = []
+        vc.l2setup(mc)
+        vc.restore_body(mc)
+        if hw_writes(mc.nrlog):
+            raise Fail(f"{'raw' if raw else 'delta'} session wrote {hw_writes(mc.nrlog)}")
+
+
 CASES = [
     (3, "installer entries", case_install),
     (3, "kq matches the reference", case_reference),
@@ -1696,6 +1985,11 @@ CASES = [
     (5, "stop key - bounce does not arm", case_key_bounce),
     (5, "stop key - unarmed at clip start", case_key_clip_start),
     (5, "stop key - hold poll never arms", case_key_hold_poll),
+    (36, "third screen - allocated", case_scr_allocated),
+    (36, "third screen - no run refused", case_scr_refused),
+    (36, "third screen - freed on every exit", case_scr_freed),
+    (36, "session hardware - on and off", case_hw_on_off),
+    (36, "raw session - no copper", case_raw_no_copper),
 ]
 
 def main():

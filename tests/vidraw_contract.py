@@ -391,8 +391,8 @@ class RawMachine(Machine):
     def __init__(self, syms, pages=None):
         self.syms = syms
         self.phys = bytearray(PHYS_PAGES * SLOT)
-        for p in (4, 5, self.sym("VID_PAGE"), self.sym("VID_PAGE2")) + (
-                (syms["VID_PAGE3"][1],) if "VID_PAGE3" in syms else ()):
+        for p in (4, 5, self.sym("VID_PAGE"), self.sym("VID_PAGE2")) + tuple(
+                syms[n][1] for n in ("VID_PAGE3", "SPA_PAGE") if n in syms):
             self.phys[p * SLOT:(p + 1) * SLOT] = (pages or read_page)(p)
         self.mem = bytearray(0x10000)
         self.mmu = [0, 1, 10, 11, 4, 5, 12, self.sym("VID_PAGE")]
@@ -6491,7 +6491,8 @@ def trace_outs(mc, port):
 def test_dma_off_state():
     """The restore body after a path 2 session (vidSvDmaSnd 1, the model playing): its first
     writes are 83 C3 54 02 50 22 00 82 A1 BB 7F to $6B, DAC_SILENCE to port $B3, NR $CD =
-    IM2_DMA_INT_EN_2_VAL, before any other port or next register write; vidSvDmaSnd 0 after;
+    IM2_DMA_INT_EN_2_VAL, before any other port or next register write but the slot 7 hop
+    to vid_spa_hw_off and back (no sparse session: it writes nothing); vidSvDmaSnd 0 after;
     the model: disabled, prescaler 0, no restart, continuous, port A memory up, port B memory
     up (not I/O, not fixed), both timings 2 cycles, mask $7F. Then vidDmaCpArm's bytes alone,
     and vidSnapDmaArm's, each parse to a continuous memory to memory copy going up with
@@ -6516,10 +6517,12 @@ def test_dma_off_state():
     cd = S("NR_DMA_INT_EN_2")
     want = [("out", DMA_PORT, b) for b in SND_OFF] + [("out", DAC_M, S("DAC_SILENCE")),
                                                       ("nr", cd, S("IM2_DMA_INT_EN_2_VAL"))]
-    head = [(e[0], e[1] & 0xFF if e[0] == "out" else e[1], e[2]) for e in mc.trace[:len(want)]]
+    hop = [("nr", 0x57, S("VID_PAGE3")), ("nr", 0x57, S("VID_PAGE2"))]   # vid_spa_hw_off, idle
+    tr = mc.trace[2:] if [e[:3] for e in mc.trace[:2]] == hop else mc.trace
+    head = [(e[0], e[1] & 0xFF if e[0] == "out" else e[1], e[2]) for e in tr[:len(want)]]
     if head != want or S("IM2_DMA_INT_EN_2_VAL") != 3 or hops != [S("vid_run.restore_tail")]:
         raise Fail(f"the restore body opens with {head}, expected {want}; hops {hops}")
-    rest = mc.trace[len(want):]
+    rest = tr[len(want):]
     if any(e[0] == "out" and e[1] & 0xFF == DMA_PORT or e[0] == "nr" and e[1] == cd
            for e in rest) or mc.peek("vidSvDmaSnd") != 0 or mc.dac != [(DAC_M, 0x80)]:
         raise Fail(f"after the teardown: a further $6B or NR $CD write, vidSvDmaSnd "

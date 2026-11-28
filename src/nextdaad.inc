@@ -110,9 +110,10 @@ BANK_VID2       equ 35      ; withdrawn from the pool for the two pages
 BANK_SPR        equ 36      ; withdrawn: sprite animation pages, the
                             ; BANK_VID2 pattern - excluded from bank_alloc
                             ; because bank_table_init's pool B starts above it
-BANK_VID3       equ 37      ; withdrawn: VID_PAGE3 (lower 8K), upper 8K unused
+BANK_VID3       equ 37      ; withdrawn: VID_PAGE3 (lower 8K), SPA_PAGE (upper 8K)
 BANK_POOL_B     equ 38
 VID_PAGE3       equ BANK_VID3*2      ; cold video page, slot 7 like VID_PAGE2: sparse staging
+SPA_PAGE        equ BANK_VID3*2+1    ; slot 6: the sparse switch controller and its cells
 SPR_PAGE        equ BANK_SPR*2      ; lower 8K, slot 7: code, records, maps, cache
 SPR_TAB_PAGE    equ BANK_SPR*2+1    ; upper 8K, slot 6: 8 frame tables of 1K
 VID_PAGE2       equ BANK_VID2*2      ; lower 8K of the withdrawn bank
@@ -355,6 +356,15 @@ NR_COPPER_ADDR_HI_CTRL equ $62 ; bits 7-6 = control (00 STOP/01 RESET/
                             ; 10 START/11 FRAME - PC resets to 0 every
                             ; vblank in FRAME mode), bits 2-0 = index
                             ; high bits
+NR_COPPER_DATA16 equ $63    ; copper RAM word: MSB then LSB, written at the LSB
+NR_VLINE_MSB    equ $1E     ; raster line (cvc) bit 8
+NR_VLINE_LSB    equ $1F     ; raster line (cvc) bits 7-0
+NR_VLINE_OFS    equ $64     ; cvc offset for copper, line interrupt and NR $1E/$1F
+NR_USER0        equ $7F     ; user storage (soft reset $FF); dot commands use it
+CU_HALT         equ $FFFF   ; copper WAIT on line 511: never reached
+CU_WAIT         equ $8000   ; copper WAIT: | h << 9 | line
+SPA_SCR_MAX     equ 107     ; highest bank of the sparse third screen's five
+SPA_TO_FIELDS   equ 3       ; screen wait that takes the copper to be absent
 TM_CTRL_ON      equ %11001000   ; enable, 80x32, attributes, text mode
 PAL_TM_FIRST    equ $30     ; auto-increment on, tilemap first palette
 NR_PAL_VALUE8   equ $41     ; 8-bit RRRGGGBB palette register. Only READ

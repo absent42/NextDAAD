@@ -9112,14 +9112,17 @@ nxv2_open_body:
     ld a, (vidP_Raw)
     or a
     call nz, vid_raw_stage
-    jp c, .badu                  ; sparse: no room for the block, or too few pad bytes
+    jp c, .badv                  ; sparse, B: 1 no room for the block or pad, 2 no third screen
  IFDEF DEBUG
     ld hl, 0                     ; vidRingMin seed (no ring)
  ENDIF
     jp .handoff                  ; same local scope (nxv2_open_body)
 
 .badu:
-    call data_restore            ; the parse bracket was open
+    ld b, 1                      ; verdict: bad header / bad read
+.badv:
+    call data_restore            ; the parse bracket was open; B kept
+    jr .fail
 .badc:
     ld b, 1                      ; verdict: bad header / bad read
     jr .fail
@@ -9133,6 +9136,8 @@ nxv2_open_body:
     call vid_ring_free
     call vid_aud_bank_free
     call vid_snap_free
+    ld hl, vid_spa_scr_free
+    call vid_p3_call
     call vid_stream_close
     pop bc
 .backhop:
@@ -9143,6 +9148,12 @@ nxv2_open_body:
 vid_hop1:
     push hl
     ld a, VID_PAGE
+    jp ovl_map_page
+
+; Call the VID_PAGE3 routine at HL; it returns through vid_p3_ret. Corrupts AF and the callee's.
+vid_p3_call:
+    push hl
+    ld a, VID_PAGE3
     jp ovl_map_page
 
 ; Shared contract validation (streaming + direct). CF set = refuse,
@@ -10760,7 +10771,16 @@ vid_run_l2setup_body:
     ld (vidFramePos+DATA_WINDOW-OVL_ORG), hl
     ld hl, (vidFrames+DATA_WINDOW-OVL_ORG)
     ld (vidFramesLeft+DATA_WINDOW-OVL_ORG), hl
-    jp data_restore              ; 3c: plain return to the orchestrator
+    ld a, (vidP_Sparse)
+    or a
+    jp z, data_restore           ; 3c: plain return to the orchestrator
+    ld a, (vidP_ClipY1)
+    ld d, a
+    ld a, (vidP_ClipY2)
+    ld e, a
+    ld hl, vid_spa_hw_on         ; copper, NR $64, NR $7F, raster and SPA_PAGE cells
+    call vid_p3_call
+    jp data_restore
 
 ; Zero both Layer 2 palette banks (256 entries x 2 zero writes each;
 ; NR $44 9-bit pairs, index auto-increments after the second write).
@@ -10852,6 +10872,7 @@ vidCtcTcNxvStereo:
 ; still visible in the video mode, and one field of the old surface
 ; scanned out through the new interpretation (the exit corruption
 ; flash). Symmetry matrix (restore order):
+;   00. a sparse session: copper stopped, NR $64 and NR $7F back (vid_spa_hw_off)
 ;   0. a DMA mono session (vidSvDmaSnd): the DMA stopped and reset,
 ;      DAC B and C parked, NR $CD back to im2_init's value
 ;   1. CTC 0's IM2 entry and stub, audEnable, l2Front/Back cells
@@ -10879,10 +10900,12 @@ vidCtcTcNxvStereo:
 ;   6. NR $15 layers
 ;   7. NR $6B tilemap, NR $4A fallback (presentation isolation)
 ;   8. MMU2 (the borrowed dest window)
-;   9. ring + audio + snapshot banks freed
+;   9. ring + audio + snapshot banks and the sparse third screen freed
 ; Hops back to vid_run.restore_tail. Corrupts everything.
 ; ---------------------------------------------------------------------
 vid_run_restore_body:
+    ld hl, vid_spa_hw_off        ; a sparse session: the copper stopped before NR $12
+    call vid_p3_call
     ; A DMA mono session: the DMA played on through vid_run.restore, so stop it, park
     ; DAC B and C again and admit CTC 0 and 1 in NR $CD as im2_init does.
     ld hl, vidSvDmaSnd
@@ -10956,6 +10979,8 @@ vid_run_restore_body:
     call vid_ring_free
     call vid_aud_bank_free
     call vid_snap_free
+    ld hl, vid_spa_scr_free
+    call vid_p3_call
     call vid_stream_close        ; streaming keeps the esxDOS handle
                                  ; open for the session (the hot side
                                  ; already CMD12'd its window before
@@ -12286,9 +12311,9 @@ vid_spa_install2:
     jp ovl_map_page              ; F kept: nextreg
 
 ; Sparse staging, from vid_raw_stage (VID_PAGE2, the open's bracket: MMU6 = VID_PAGE) through
-; ovl_map_page: the block and vid_spa_tag into page A, the pump's tag patches, the frame
-; routine, vidFrames + 1. CF: refused, page A unwritten. MMU2 = the entry's capture. Back on
-; VID_PAGE2.
+; ovl_map_page: the block and vid_spa_tag into page A, the third screen, the pump's tag
+; patches, the frame routine, vidFrames + 1. CF: refused, B = 1 (page A unwritten) or 2 (no
+; third screen). MMU2 = the entry's capture. Back on VID_PAGE2.
 vid_spa_stage2:
     ld hl, (vidABytes + DATA_WINDOW - OVL_ORG)
     inc hl
@@ -12298,9 +12323,12 @@ vid_spa_stage2:
     jr nz, .pad
     bit 0, h                     ; real & 511 = 510 or 511: fewer than 3 pad bytes
     scf
-    jr z, .out
+    jr z, .no1
 .pad:
     call vid_spa_install         ; MMU2 = page A
+    jr c, .no1
+    call vid_spa_scr_alloc
+    ld b, 2                      ; verdict: no bank
     jr c, .out
     ld hl, vidSpaTagT
     ld de, VR_SPA_TAG - $8000
@@ -12323,12 +12351,294 @@ vid_spa_stage2:
     ld (vid_run.uruncall + DATA_WINDOW - OVL_ORG), hl
   ENDIF
  ENDIF
-.out:                            ; F kept from here
+    jr .out
+.no1:
+    ld b, 1                      ; verdict: bad header (F kept)
+.out:                            ; F and B kept from here
     nextreg NR_MMU2, VID_PAGE2
     ld a, (vidSvMmu2 - OVL_ORG + $4000)
     nextreg NR_MMU2, a
+vid_p3_ret:
     ld a, VID_PAGE2
     jp ovl_map_page
+
+; The highest five consecutive BT_FREE banks with the top at most SPA_SCR_MAX and the bottom
+; at least BANK_EXP_FIRST, marked BT_USED, the first in vidSpaScr3 (Layer 2 reads NR $12's
+; bank + 16 + 0..4 and drops a pixel past bank 127 + 16). CF: none. Corrupts AF, BC, HL.
+vid_spa_scr_alloc:
+    ld hl, bankTable + SPA_SCR_MAX
+    ld bc, (SPA_SCR_MAX - BANK_EXP_FIRST + 1) << 8   ; B = banks to scan, C = the run
+.s:
+    ld a, (hl)
+    cp BT_FREE
+    jr z, .f
+    ld c, $FF
+.f:
+    inc c
+    ld a, c
+    cp 5
+    jr z, .got
+    dec hl
+    djnz .s
+    scf
+    ret
+.got:                            ; HL = the run's first entry, B = its bank - 47
+    ld a, b
+    add a, BANK_EXP_FIRST - 1    ; NC
+    ld (vidSpaScr3), a
+    ld b, c
+.m:
+    ld (hl), BT_USED
+    inc hl
+    djnz .m
+    ret
+
+; From VID_PAGE2 through vid_p3_call: the third screen's banks back to BT_FREE when
+; vidSpaScr3 is not 0, then 0. Idempotent. Corrupts AF, B, HL.
+vid_spa_scr_free:
+    ld a, (vidSpaScr3)
+    or a
+    jr z, vid_p3_ret
+    ld hl, bankTable
+    add hl, a
+    ld b, 5
+.f:
+    ld (hl), BT_FREE
+    inc hl
+    djnz .f
+    xor a
+    ld (vidSpaScr3), a
+    jr vid_p3_ret
+
+; Copper stopped (NR $62 = 0, index 0) and a HALT written at index 0 through NR $63.
+vid_spa_cu_halt:
+    nextreg NR_COPPER_ADDR_HI_CTRL, 0
+    nextreg NR_COPPER_ADDR_LO, 0
+    nextreg NR_COPPER_DATA16, high CU_HALT
+    nextreg NR_COPPER_DATA16, low CU_HALT
+    ret
+
+; From vid_run_restore_body through vid_p3_call, when vidSvSpa: the copper stopped with a
+; HALT at index 0, NR $64 and NR $7F back, vidSvSpa 0. Idempotent. Corrupts AF.
+vid_spa_hw_off:
+    ld a, (vidSvSpa)
+    or a
+    jr z, vid_p3_ret
+    call vid_spa_cu_halt
+    ld a, (vidSvNr64)
+    nextreg NR_VLINE_OFS, a
+    ld a, (vidSvNr7F)
+    nextreg NR_USER0, a
+    xor a
+    ld (vidSvSpa), a
+    jr vid_p3_ret
+
+; From vid_run_l2setup_body (MMU6 = VID_PAGE, the CTC constant and sound path staged) through
+; vid_p3_call. D = clip Y1, E = clip Y2. The copper stopped with a HALT at index 0; NR $64 and
+; NR $7F saved and set 0; L measured; the window and spaEarly; the SPA_PAGE cells. Corrupts all.
+vid_spa_hw_on:
+    push de
+    call vid_spa_cu_halt
+    NRGET NR_VLINE_OFS
+    ld (vidSvNr64), a
+    NRGET NR_USER0
+    ld (vidSvNr7F), a
+    ld a, 1
+    ld (vidSvSpa), a
+    nextreg NR_VLINE_OFS, 0      ; in effect from the next ULA row 0
+    nextreg NR_USER0, 0
+    call vid_spa_lines
+    ld (vsiLines), hl
+    pop de
+    ; bot_c = Y2 - 31, top_c = (Y1 - 32) mod L, topm = (top_c - 2) mod L
+    ld a, e
+    sub 31                       ; Y2 >= 127 for any height
+    ld l, a
+    ld h, 0
+    ld (vsiBot), hl
+    ld l, d
+    ld bc, -32
+    call vid_spa_modl
+    ld (vsiTop), hl
+    ld bc, -2
+    call vid_spa_modl
+    ld (vsiTopM), hl
+    ; G = L - window lines, window lines = (topm - bot_c) mod L + 1
+    ld de, (vsiBot)
+    or a
+    sbc hl, de
+    jr nc, .len
+    ld de, (vsiLines)
+    add hl, de
+.len:
+    inc hl
+    ex de, hl
+    ld hl, (vsiLines)
+    push hl
+    or a
+    sbc hl, de
+    ex de, hl                    ; DE = G
+    ; G x line T / 32: 57 a line on 311 lines (1824 T), else 56 (1792 T; 264 lines at 1824 T
+    ; takes 1792, E rounds down)
+    pop hl
+    ld bc, -311
+    add hl, bc
+    ld a, h
+    or l
+    ld b, 56
+    jr nz, .lt
+    inc b
+.lt:
+    ld hl, 0
+.mul:
+    add hl, de
+    djnz .mul
+    ; T a byte / 32: path 0 TC / 4 (stereo, 8 TC), path 1 TC / 2 (CTC mono, 16 TC), path 2
+    ; P + 1/4 (DMA mono, 32 P + 8 with P = (TC + 1) >> 1: 1800 T against 1799.64 measured)
+    ld a, (vidCtcTc + DATA_WINDOW - OVL_ORG)
+    ld e, a
+    ld d, 0
+    ld a, (vidSndPath + DATA_WINDOW - OVL_ORG)
+    cp 2
+    jr nz, .ctc
+    inc e                        ; DE = 4 ((TC + 1) >> 1) + 1
+    srl e
+    ex de, hl
+    add hl, hl
+    add hl, hl
+    inc hl
+    ex de, hl
+.ctc:
+    ld c, a                      ; A:HL = G x line T / 32 x (2 on path 1, else 4)
+    xor a
+    add hl, hl
+    adc a, a
+    dec c
+    jr z, .div
+    add hl, hl
+    adc a, a
+.div:
+    ld bc, -1                    ; E = the whole quotient - 1
+.dl:
+    or a
+    sbc hl, de
+    sbc a, 0
+    jr c, .dd
+    inc bc
+    jr .dl
+.dd:
+    ld (vsiEarly), bc
+    ld hl, vsiScr
+    ld a, (l2BackBank)
+    ld (hl), a
+    inc hl
+    ld a, (vidSpaScr3)
+    ld (hl), a
+    inc hl
+    ld a, (l2FrontBank)
+    ld (hl), a
+    nextreg NR_MMU6, SPA_PAGE
+    ld hl, vsiCells
+    ld de, spaCells
+    ld bc, spaCellsLen
+    ldir
+    nextreg NR_MMU6, VID_PAGE
+    jp vid_p3_ret
+
+; HL += BC (BC = -n, n < L), mod vsiLines. Corrupts F, BC.
+vid_spa_modl:
+    add hl, bc
+    ret c
+    ld bc, (vsiLines)
+    add hl, bc
+    ret
+
+; L: the highest cvc read before the second wrap, plus 1 (NR $64 may still change at the
+; first ULA row 0: one wrap there, the highest read stays the last line); 311 when four fields
+; pass first. Out: HL = L. Corrupts AF, BC, DE, HL.
+vid_spa_lines:
+    ld a, (frameCounter)
+    ld (vsiFc), a
+    xor a
+    ld (vsiWraps), a
+    call .rd
+    ld b, h
+    ld c, l                      ; BC = the last read
+    ld de, 0                     ; DE = the highest
+.l:
+    call .rd
+    push hl
+    or a
+    sbc hl, de
+    pop hl
+    jr c, .lo
+    ld d, h
+    ld e, l
+.lo:
+    push hl
+    or a
+    sbc hl, bc
+    pop hl
+    ld b, h
+    ld c, l
+    jr nc, .nw
+    ld a, (vsiWraps)
+    inc a
+    ld (vsiWraps), a
+    cp 2
+    jr z, .got
+.nw:
+    ld a, (frameCounter)
+    ld hl, vsiFc
+    sub (hl)
+    cp 4
+    jr c, .l
+    ld hl, 311
+    ret
+.got:
+    ex de, hl
+    inc hl
+    ret
+; HL = cvc: MSB, LSB, MSB again until the two MSB reads agree (the line may pass 255).
+.rd:
+    NRGET NR_VLINE_MSB
+    ld h, a
+    NRGET NR_VLINE_LSB
+    ld l, a
+    NRGET NR_VLINE_MSB
+    cp h
+    jr nz, .rd
+    ld a, h
+    and 1
+    ld h, a
+    ret
+
+vidSpaScr3:  db 0                ; the third screen's first bank, 0 = none held
+vidSvSpa:    db 0                ; 1 = vid_spa_hw_on saved NR $64 and NR $7F
+vidSvNr64:   db 0
+vidSvNr7F:   db 0
+vsiFc:       db 0                ; vid_spa_lines: frameCounter at the start
+vsiWraps:    db 0
+SPA_CNT_LEN equ 12               ; DEBUG counters spaWScr..spaSwNext
+; vid_spa_hw_on's copy of the SPA_PAGE cells, spaCells' order
+vsiCells:
+vsiScr:      ds 3
+             db 0, 0, 0, 1, 0    ; spaIdx, spaPend, spaPendPal, spaFirst, spaNoCop
+vsiEarly:    dw 0
+vsiBot:      dw 0
+vsiTop:      dw 0
+vsiTopM:     dw 0
+vsiLines:    dw 0
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+             ds SPA_CNT_LEN      ; the counters, 0
+  ENDIF
+ ENDIF
+    ASSERT $ - vsiCells == spaCellsLen
+    ASSERT vsiEarly - vsiCells == spaEarly - spaCells && vsiLines - vsiCells == spaLines - spaCells
+    ASSERT vsiScr - vsiCells == spaScr - spaCells && vsiBot - vsiCells == spaBot - spaCells
+    ASSERT vsiTop - vsiCells == spaTop - spaCells && vsiTopM - vsiCells == spaTopM - spaCells
+    ASSERT vsiScr + 6 - vsiCells == spaFirst - spaCells && spaNoCop == spaFirst + 1
 
 ; The pump's tag store in a sparse session (VR_PUMP's ld (vidRawTag), a made a call): HL at
 ; the kind in VR_SCRATCH, A = the kind; the byte before it is the sector count. A kept.
@@ -12848,3 +13158,38 @@ VR_SPA_LEN      equ VR_SCHED_LIMIT - VR_SPA
 
     DISPLAY "video3 ends at ", $, " headroom ", /D, OVL_LIMIT - $
     ASSERT $ <= OVL_LIMIT
+
+; ---------------------------------------------------------------------
+; SPA_PAGE - the upper half of bank 37 at slot 6, mapped only by the sparse frame routine
+; and vid_spa_hw_on: the sparse switch controller and its cells.
+; ---------------------------------------------------------------------
+    MMU 6, SPA_PAGE, DATA_WINDOW
+
+; Session cells, set by vid_spa_hw_on from vsiCells (same order). Lines are cvc.
+spaCells:
+spaScr:      ds 3                ; screen banks in turn: l2BackBank, the third, l2FrontBank
+spaIdx:      db 0                ; spaScr index of the next paint
+spaPend:     db 0                ; bank of the armed switch, 0 = none
+spaPendPal:  db 0                ; 1 = the armed switch carries a palette
+spaFirst:    db 1
+spaNoCop:    db 0                ; 1 = the copper is taken to be absent: CPU switches only
+spaEarly:    dw 0                ; E: sound bytes the beam takes across the picture rows, less 1
+spaBot:      dw 0                ; bot_c: the window's first line
+spaTop:      dw 0                ; top_c: the picture's first line
+spaTopM:     dw 0                ; topm: the window's last line
+spaLines:    dw 0                ; L: lines a field
+ IFDEF DEBUG
+  IFNDEF NXB_QUIET
+spaWScr:     dw 0                ; screen waits
+spaWPal:     dw 0                ; palette waits
+spaTo:       dw 0                ; screen waits ended by SPA_TO_FIELDS
+spaSwDir:    dw 0                ; direct switches
+spaSwCop:    dw 0                ; copper switches at bot_c
+spaSwNext:   dw 0                ; copper switches at the next window
+    ASSERT $ - spaWScr == SPA_CNT_LEN
+  ENDIF
+ ENDIF
+spaCellsLen equ $ - spaCells
+
+    DISPLAY "spa page ends at ", $, " headroom ", /D, DATA_WINDOW + $2000 - $
+    ASSERT $ <= DATA_WINDOW + $2000
