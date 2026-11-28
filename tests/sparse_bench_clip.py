@@ -1,9 +1,11 @@
 """Sparse bench clip for NXB session RS1 (verb NXBS).
 
-The clip opens as a raw 320x256 clip (25 fps, raw + direct + delta, stereo or mono) whose
-payload after the header is what RS1's rows read, in table order: a sum row's prev as one raw
-frame (silent sound, tag 0, the 160 pixel sectors) then the frame once in the row's list form;
-a timed or armed row the frame repeated for its reps; then NXB_RW_MIN spare blocks.
+The clip opens as a raw 320x256 clip (flags $13: raw + direct + delta, 25 fps, stereo or mono)
+whose payload after the header is what RS1's rows read, in table order: a sum row's prev as one
+raw frame (silent sound, tag 0, the 160 pixel sectors) then the frame once as a Format list
+(nxv2sparse.plan_picture with page ops); a timed or armed row the frame repeated for its reps;
+then NXB_RW_MIN spare blocks. The KQ decoder does not bound-check entries, so every frame is
+decoded by nxv2sparse.apply_picture before it is written.
 
 Slots 1-4 are real frame pairs, one --frame <clip>:<light|typical|worst> each, in slot order
 (sparse_proto.clip_frames picks); slot Y is sparse_proto.synthetic("tiny"), G "big".
@@ -21,12 +23,14 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "authoring-kit" / "lib"))
 import nxv2_bench_rows as bench          # noqa: E402
+import nxv2sparse as sps                # noqa: E402
 import sparse_proto as sp               # noqa: E402
 
 FPS = 25
 CHANNELS = {"stereo": 2, "mono": 1}
 FIELD_T = bench.LINES_PER_FRAME * bench.T_PER_LINE
-ENTRY_T = {"rel": 165, "relq": 125}      # estimate per entry; 16 T per stream byte
+ENTRY_T = 107                            # estimate per entry; 16 T per stream byte
+KQ_PARAM = 1                             # RS1 rows: the KQ decoder
 
 
 def parse_spec(spec):
@@ -78,36 +82,54 @@ def header(channels, frames):
                            raw_width=320)
 
 
+def plan(pair):
+    """The Format list (page ops) turning prev into tgt."""
+    return sps.plan_picture(*pair, page_ops=True)
+
+
 def plans(pairs):
-    """{(slot, form): Plan} for both list forms."""
-    return {(s, f): sp.plan_frame(*pairs[s], form=f) for s in pairs for f in ("rel", "relq")}
+    """{slot: Plan}."""
+    return {s: plan(pairs[s]) for s in pairs}
+
+
+def frames(pairs):
+    """{slot: frame bytes}, each decoded by the reference to its target first; a list it
+    refuses or misapplies raises ValueError (KQ would write it unchecked)."""
+    out = {}
+    for s, p in plans(pairs).items():
+        fb = sps.picture_bytes(p)
+        surf, used = sps.walk_picture(pairs[s][0], fb, page_ops=True)
+        if used != len(fb) or not np.array_equal(surf, np.asarray(pairs[s][1], np.uint8)):
+            raise ValueError(f"slot {s}: the frame does not decode to its target")
+        out[s] = fb
+    return out
 
 
 def rows(reps=None):
-    """RS1's sum and timed rows in table order: (tag, kind, slot, form, reps); reps maps a
-    tag to a count in place of the table's (the layout test's small clips only)."""
+    """RS1's sum and timed rows in table order: (tag, kind, slot, reps); reps maps a tag to a
+    count in place of the table's (the layout test's small clips only)."""
     out = []
     for tag, kind, param, n, _thr, _strm in bench.SESSION_TABLES["RS1"]:
         if kind in ("spsum", "sptim"):
-            n = (reps or {}).get(tag, n)
-            out.append((tag, kind, tag[1], bench.SPARSE_FORM_OF[param], n))
+            if param != KQ_PARAM:
+                raise ValueError(f"RS1 row {tag}: param {param}, the clip carries KQ frames only")
+            out.append((tag, kind, tag[1], (reps or {}).get(tag, n)))
     return out
 
 
 def build_clip(pairs, sound, out, reps=None):
     """Write the clip; -> [(tag, file offset, bytes)] a row, the spare blocks after."""
     ch = CHANNELS[sound]
-    pl = plans(pairs)
-    fbs = {k: sp.frame_bytes(p) for k, p in pl.items()}
+    fbs = frames(pairs)
     table = rows(reps)
     layout = []
     out = pathlib.Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
         f.write(header(ch, sum(1 for r in table if r[1] == "spsum")))
-        for tag, kind, slot, form, n in table:
+        for tag, kind, slot, n in table:
             at = f.tell()
-            fb = fbs[(slot, form)]
+            fb = fbs[slot]
             if kind == "spsum":
                 f.write(raw_frame(pairs[slot][0], ch))
                 f.write(fb)
@@ -123,11 +145,9 @@ def sums_of(pairs):
     """{sum tag: R} - the 16-bit byte sum of the hidden surface after the sum row: prev with
     the frame applied by the reference decoder (= tgt)."""
     out = {}
-    for slot in pairs:
-        for d, form in (("R", "rel"), ("Q", "relq")):
-            surf = sp.apply_frame(pairs[slot][0], sp.frame_bytes(sp.plan_frame(*pairs[slot],
-                                                                                form=form)), form)
-            out[f"S{slot}{d}U"] = int(surf.astype(np.uint32).sum()) & 0xFFFF
+    for slot, fb in frames(pairs).items():
+        surf = sps.apply_picture(pairs[slot][0], fb, page_ops=True)
+        out[f"S{slot}QU"] = int(surf.astype(np.uint32).sum()) & 0xFFFF
     return out
 
 
@@ -136,9 +156,9 @@ def expected_sums(specs):
     return sums_of(specs if isinstance(specs, dict) else frame_pairs(specs))
 
 
-def frame_t(plan):
+def frame_t(p):
     """Estimated T of one frame through the decoder (no token waits): a lower bound."""
-    return 16 * 512 * (plan.list_sectors + plan.pixel_sectors) + ENTRY_T[plan.form] * plan.entries
+    return 16 * 512 * (p.list_sectors + p.pixel_sectors) + ENTRY_T * p.entries
 
 
 def main(argv=None):
@@ -154,15 +174,14 @@ def main(argv=None):
     size = pathlib.Path(a.out).stat().st_size
     print(f"{a.out}: {size} bytes ({size / 1e6:.1f} MB), {a.sound}")
     for slot in pairs:
-        for form in ("rel", "relq"):
-            p = pl[(slot, form)]
-            print(f"  slot {slot} {form:4}: entries {p.entries} read_bytes {p.read_bytes} "
-                  f"list_sectors {p.list_sectors} pixel_sectors {p.pixel_sectors} "
-                  f"widened {p.widened} est {frame_t(p)} T")
+        p = pl[slot]
+        print(f"  slot {slot}: entries {p.entries} page_ops {p.page_ops} read_bytes {p.read_bytes} "
+              f"list_sectors {p.list_sectors} pixel_sectors {p.pixel_sectors} "
+              f"widened {p.widened} est {frame_t(p)} T")
     by_at = {t: (at, n) for t, at, n in layout}
-    for tag, kind, slot, form, n in rows():
+    for tag, kind, slot, n in rows():
         if kind == "sptim":
-            fields = n * frame_t(pl[(slot, form)]) / FIELD_T
+            fields = n * frame_t(pl[slot]) / FIELD_T
             print(f"  {tag} reps {n:3} est {fields:5.1f} fields at {by_at[tag][0]}")
     for tag, s in sums_of(pairs).items():
         print(f"  {tag} R={s:04X}")

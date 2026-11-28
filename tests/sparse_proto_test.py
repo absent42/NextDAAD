@@ -172,7 +172,8 @@ def _small_pair(seed, runs):
 def test_bench_clip_layout():
     # Every RS1 sum and timed row finds its bytes at its offset in the built clip, walked
     # here from the table alone: a sum row is prev as one raw frame (silent sound, tag 0,
-    # 160 pixel sectors) then the frame once; a timed row the frame reps times.
+    # 160 pixel sectors) then the frame once; a timed row the frame reps times. The frames
+    # are Format lists (page ops), and every frame slot in the clip decodes to its target.
     import pathlib
     import sys
     import tempfile
@@ -180,12 +181,26 @@ def test_bench_clip_layout():
     import sparse_bench_clip as sbc
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "authoring-kit" / "lib"))
     import nxv2enc as enc
+    import nxv2sparse as sps
     sp = _sp()
     pairs = {"1": _small_pair(1, 40), "2": _small_pair(2, 300), "3": _small_pair(3, 5),
              "4": _small_pair(4, 90), "Y": sp.synthetic("tiny"), "G": sp.synthetic("big")}
     reps = {r[0]: 2 + i % 3 for i, r in enumerate(bench.SESSION_TABLES["RS1"]) if r[1] == "sptim"}
-    fbs = {(s, f): sp.frame_bytes(sp.plan_frame(*pairs[s], form=f))
-           for s in pairs for f in ("rel", "relq")}
+    plans = {s: sps.plan_picture(*pairs[s], page_ops=True) for s in pairs}
+    fbs = {s: sps.picture_bytes(p) for s, p in plans.items()}
+    last_page = {s: int(np.flatnonzero(pairs[s][0] != pairs[s][1])[-1]) // PAGE for s in pairs}
+    assert {s: p.page_ops for s, p in plans.items()} == last_page and last_page["2"] == 9, last_page
+    assert {s: sbc.plan(pairs[s]).page_ops for s in pairs} == {s: p.page_ops for s, p in plans.items()}
+
+    def decodes(data, pos, slot, what):
+        # The clip's own bytes through the Format decoder: no refusal, the target, its length.
+        prev, tgt = pairs[slot]
+        try:
+            surf, used = sps.walk_picture(prev, data[pos:], page_ops=True)
+        except ValueError as e:
+            raise AssertionError((what, slot, str(e)))
+        assert np.array_equal(surf, tgt) and used == len(fbs[slot]), (what, slot, used)
+
     for sound, ch in (("stereo", 2), ("mono", 1)):
         _rate, _n, _real, padded = enc.audio_layout(25, ch, raw=True)
         with tempfile.TemporaryDirectory() as td:
@@ -199,22 +214,25 @@ def test_bench_clip_layout():
         for tag, kind, param, _reps, _thr, _strm in bench.SESSION_TABLES["RS1"]:
             if kind not in ("spsum", "sptim"):
                 continue
-            fb = fbs[(tag[1], bench.SPARSE_FORM_OF[param])]
+            assert param == 1, tag
+            fb = fbs[tag[1]]
             if kind == "spsum":
                 prev = pairs[tag[1]][0]
                 raw = bytes([128]) * (padded - 1) + b"\0" + prev.tobytes()
                 assert data[pos:pos + len(raw)] == raw, (sound, tag, "raw frame")
                 pos += len(raw)
                 assert data[pos:pos + len(fb)] == fb, (sound, tag, "frame")
+                decodes(data, pos, tag[1], (sound, tag))
                 pos += len(fb)
             else:
                 n = reps[tag]
-                assert data[pos:pos + len(fb)] == fb, (sound, tag, "first rep")
-                assert data[pos + (n - 1) * len(fb):pos + n * len(fb)] == fb, (sound, tag, "last rep")
-                pos += n * len(fb)
+                for k in range(n):
+                    assert data[pos:pos + len(fb)] == fb, (sound, tag, "rep", k)
+                    decodes(data, pos, tag[1], (sound, tag, k))
+                    pos += len(fb)
         assert len(data) - pos >= bench.NXB_RW_MIN * 512 and len(data) % 512 == 0, (sound, len(data) - pos)
     sums = sbc.sums_of(pairs)
-    assert sums == {f"S{s}{d}U": int(pairs[s][1].sum()) & 0xFFFF for s in pairs for d in "RQ"}
+    assert sums == {f"S{s}QU": int(pairs[s][1].sum()) & 0xFFFF for s in pairs}, sums
 
 
 CASES = [

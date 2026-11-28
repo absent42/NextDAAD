@@ -356,8 +356,9 @@ NXB_RT1_REFUSALS = {"NXB NOTURBO": "TCHK found no turbo: no further row ran"}
 
 # NXB session RS1 (nxbSesRs1, verb NXBS) on a sparse bench clip (tests/sparse_bench_clip.py):
 # tag S<slot><decoder><row>, slots 1-4 real frame pairs (the builder's --frame specs, in
-# order), Y tiny, G big (synthetic); decoder Q = vid_spa_kq (relq lists; R = the retired KR,
-# rel lists, in sitting SPA1's log only: NXB_RS1_SPA1); row U sum, T timed, A timed with the
+# order), Y tiny, G big (synthetic); decoder Q = vid_spa_kq (Format lists with page ops; relq
+# lists and R = the retired KR on rel lists in sitting SPA1's log only: NXB_RS1_SPA1); row U
+# sum, T timed, A timed with the
 # clip's sound armed. No IDEN row; ARMS
 # and DSRM print nothing. Every sector the decoders open goes through
 # the counted open (SPA_CROSS_T over the fast one). O = filemap runs entered in the row: 01 on a
