@@ -9,7 +9,6 @@ from collections import namedtuple
 
 START_LAT_T = 700           # clock start after the ULA field tick (provisional)
 COPPER_T = 56               # WAIT fires 12 hc_ula into its line, then the MOVE
-EARLY_BYTES = {"stereo": 632, "mono": 315}
 T_PER_BYTE = {"stereo": 896.0, "mono": 1799.64}
 TO_FIELDS = 3               # screen wait that takes the copper to be absent
 
@@ -61,6 +60,13 @@ class Window:
         return (cvc_int - self.bot_c) % self.lines < self.length
 
 
+def early_bytes(h, form, raster=BENCH):
+    """E in sound bytes: the row gap G = lines - window lines, 2 G stereo, G mono.
+    Just under the gap, so polling never starts inside the window before D's."""
+    g = raster.lines - Window(h, raster).length
+    return 2 * g if form == "stereo" else g
+
+
 Switch = namedtuple("Switch", "s how decided window")
 
 
@@ -72,7 +78,7 @@ class SwitchModel:
         self.window = Window(h, raster)
         self.poll_t = float(poll_t)
         self.arm_t = float(arm_t)
-        self.early_t = EARLY_BYTES[form] * T_PER_BYTE[form]
+        self.early_t = early_bytes(h, form, raster) * T_PER_BYTE[form]
         # window ids count from the first window at or after clip time 0
         self._id0 = self._raw_id(0.0) + (not self.window.in_window(raster.abs_line(0.0) % raster.lines))
 

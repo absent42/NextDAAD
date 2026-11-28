@@ -9723,9 +9723,13 @@ def _sw_line(r, t):
 def t17_switch_rows():
     import nxv2switch as sw
     expect(sw.START_LAT_T == 700 and sw.BENCH == sw.Raster(311, 1824, 248, 8, 700), "BENCH")
-    expect((sw.COPPER_T, sw.EARLY_BYTES, sw.T_PER_BYTE, sw.TO_FIELDS)
-           == (56, {"stereo": 632, "mono": 315}, {"stereo": 896.0, "mono": 1799.64}, 3),
-           "constants")
+    expect((sw.COPPER_T, sw.T_PER_BYTE, sw.TO_FIELDS)
+           == (56, {"stereo": 896.0, "mono": 1799.64}, 3), "constants")
+    # E = the row gap G = L - window lines: 2 G bytes stereo, G mono
+    got = [sw.early_bytes(h, f, sw.BENCH) for h in (256, 136) for f in ("stereo", "mono")]
+    expect(got == [514, 257, 274, 137], f"early_bytes {got}")
+    m = sw.SwitchModel(136, "mono")
+    expect(abs(m.early_t - 137 * 1799.64) < 1e-6, f"early_t {m.early_t}")
     expect(sw.picture_rows(256) == (0, 255), f"rows 256 {sw.picture_rows(256)}")
     w = sw.Window(256, sw.BENCH)
     expect((w.bot_c, w.top_c, w.topm) == (224, 279, 277), f"256: {w.bot_c} {w.top_c} {w.topm}")
@@ -9746,35 +9750,79 @@ def t17_switch_rows():
 def t17_switch_due_in_window():
     import nxv2switch as sw
     r = sw.BENCH
-    # ready in the rows before D's window, after the previous window's end
-    for h, dc, rf, rc in ((256, 250.5, 3, 150), (136, 300.25, 3, 120), (136, 5.75, 2, 120)):
+    for h, dc in ((256, 250.5), (136, 300.25), (136, 5.75)):
         m = sw.SwitchModel(h, "stereo")
         d = _sw_t(r, 3, dc)
-        ready = _sw_t(r, rf, rc)
-        expect(ready > d - m.early_t and m.window_id(ready) is None, f"{h}: ready placement")
+        ready = 0.0
+        expect(ready < d - m.early_t, f"{h}: ready not well before D - E")
         s = m.switch(ready, d, None)
         expect(s.how == "direct", f"{h}: {s}")
-        expect(d <= s.s < d + m.poll_t and abs((s.s - ready) / m.poll_t - round((s.s - ready) / m.poll_t)) < 1e-6,
+        k = (s.s - (d - m.early_t)) / m.poll_t           # polls run from D - E
+        expect(d <= s.s < d + m.poll_t and abs(k - round(k)) < 1e-6,
                f"{h}: switch {s.s - d:.1f} T after D, not the first poll at or after D")
         expect(s.decided == s.s and s.window == m.window_id(d) is not None, f"{h}: {s}")
+
+
+@case(17, "switch model - due in window never early")
+def t17_switch_due_in_window_never_early():
+    import nxv2switch as sw
+    r = sw.BENCH
+    for h in (256, 136):
+        for form in ("stereo", "mono"):
+            m = sw.SwitchModel(h, form)
+            w = m.window
+            for i in range(w.length):
+                for frac in (0.37, 0.9):
+                    d = _sw_t(r, 3, w.bot_c + i, frac)
+                    s = m.switch(0.0, d, None)
+                    if i == w.length - 1:
+                        # D on topm: the topm clause takes the first poll on that line
+                        ok = s.how == "direct" and _sw_line(r, s.s) == w.topm and s.s <= d
+                    else:
+                        ok = s.how == "direct" and 0 <= s.s - d < m.poll_t
+                    expect(ok, f"{h} {form} line +{i + frac}: {s.how} {s.s - d:.1f} T from D")
+                    expect(s.window == m.window_id(d), f"{h} {form} +{i}: earlier window")
+
+
+def _sw_rows_sweep(sw, h, form, step=0.25):
+    """D across the picture rows after one window, ready 0. Returns the
+    missed-window band width in lines (D within it switch by copper)."""
+    r = sw.BENCH
+    m = sw.SwitchModel(h, form)
+    w = m.window
+    g = r.lines - w.length
+    base = _sw_t(r, 3, w.topm + 1)                 # end of the window before D
+    wprev = m.window_id(base - 1.0)
+    missed = []
+    for k in range(int(g / step)):
+        x = k * step
+        d = base + x * r.line_t
+        expect(m.window_id(d) is None, f"{h} {form} x {x}: D not in rows")
+        s = m.switch(0.0, d, None)
+        if s.window == wprev:
+            expect(not missed and s.how == "direct", f"{h} {form} x {x}: {s} after the missed band")
+            expect(_sw_line(r, s.s) == w.topm,
+                   f"{h} {form} x {x}: line {_sw_line(r, s.s)} window {s.window}")
+            expect(0 < d - s.s < (g + 1) * r.line_t and s.s >= d - m.early_t,
+                   f"{h} {form} x {x}: D - s {(d - s.s) / r.line_t:.2f} lines")
+            prev = s.s - m.poll_t
+            expect(prev < d - m.early_t or _sw_line(r, prev) != w.topm,
+                   f"{h} {form} x {x}: not the first poll on topm")
+        else:
+            # missed: copper at the next bot_c, or a direct poll already on it
+            cop = s.how == "copper" and abs(s.s - (m.next_copper(d) + sw.COPPER_T)) < 1e-6
+            dirc = s.how == "direct" and 0 <= s.s - d < m.poll_t
+            expect((cop or dirc) and s.window == wprev + 1, f"{h} {form} x {x}: {s}")
+            missed.append(x)
+    return g - missed[0] if missed else 0.0
 
 
 @case(17, "switch model - due in rows")
 def t17_switch_due_in_rows():
     import nxv2switch as sw
-    r = sw.BENCH
-    for h, dc, form in ((256, 100, "stereo"), (256, 100, "mono"), (136, 120, "stereo"),
-                        (256, 0.5, "stereo")):
-        m = sw.SwitchModel(h, form)
-        d = _sw_t(r, 3, dc)
-        expect(m.window_id(d) is None, f"{h} {dc}: D not in rows")
-        s = m.switch(0.0, d, None)
-        expect(s.how == "direct", f"{h} {dc} {form}: {s}")
-        expect(_sw_line(r, s.s) == m.window.topm, f"{h} {dc}: line {_sw_line(r, s.s)}")
-        expect(d - m.early_t <= s.s <= d, f"{h} {dc}: switch outside [D - E, D]")
-        prev = s.s - m.poll_t
-        expect(prev < d - m.early_t or _sw_line(r, prev) != m.window.topm,
-               f"{h} {dc}: not the first poll on topm")
+    widths = {(h, f): _sw_rows_sweep(sw, h, f) for h in (256, 136) for f in ("stereo", "mono")}
+    expect(0 < widths[(256, "stereo")] < 6, f"missed-window band {widths}")
+    expect(all(v < 6 for v in widths.values()), f"missed-window bands {widths}")
 
 
 @case(17, "switch model - late")
