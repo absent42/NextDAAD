@@ -185,7 +185,11 @@ def restore(mc, snap):
     mc.mmu = list(mmu)
     for s, p in enumerate(mc.mmu):
         mc.mem[s * SLOT:(s + 1) * SLOT] = mc.phys[p * SLOT:(p + 1) * SLOT]
-    mc.nr = dict(nr)
+    if hasattr(mc.nr, "mc"):
+        mc.nr.clear()
+        mc.nr.update(nr)
+    else:
+        mc.nr = dict(nr)
     mc.nrlog, mc.mmu_writes = [], []
     mc.dac = None
     cpu = mc.cpu
@@ -985,6 +989,7 @@ def case_raw_after_sparse():
 
 # --------------------------------------------------------------------------- the frame routine
 
+import copper_model as cm                                       # noqa: E402
 import nxv2dec                                                  # noqa: E402
 import nxv2sparse as sps                                        # noqa: E402
 
@@ -993,6 +998,11 @@ T_DDX = {0x21: 14, 0x2A: 20, 0xE9: 8, 0x6F: 8, 0x7D: 8, 0xE5: 15, 0xE1: 14}
 T_FDX = {0x21: 14, 0xE9: 8, 0xE5: 15, 0xE1: 14}
 PAL_NRS = (0x40, 0x41, 0x43, 0x44)
 NR_L2_BANK = 0x12
+TICK_CVC, TICK_T = 248, 8   # the ULA field tick (frameCounter + 1): +3 50 Hz vc 1, hc 126
+SPA_SCR3 = 103              # the third screen of a session machine (a full pool's pick)
+SPA_LABELS = ("vid_spa_frame", "vid_spa_go", "spa_post", "spa_post.ready", "spa_post.w2",
+              "spa_post.poll", "spa_post.due", "spa_post.dir", "spa_post.done", "spa_end",
+              "vid_raw_rdv", "spa_cvc")
 
 
 def tstep(mc):
@@ -1008,37 +1018,138 @@ def tstep(mc):
     return vc.tstep(mc)
 
 
+class ClockNr(dict):
+    """Next registers with NR $1E/$1F the clocked machine's cvc."""
+
+    def __init__(self, mc):
+        super().__init__()
+        self.mc = mc
+
+    def get(self, n, default=0):
+        if n in (0x1E, 0x1F):
+            v = self.mc.cvc()
+            return v >> 8 if n == 0x1E else v & 0xFF
+        return dict.get(self, n, default)
+
+
 class SpaMachine(vc.LoopMachine):
-    """LoopMachine whose port $FE reads a key down while key(machine) is true, logging every
-    next register write with the sound consumed then and the section being decoded."""
+    """LoopMachine with a clock: absolute T = phase + now; a raster of lines x line_t T (cvc
+    and hc_ula, NR $1E/$1F read it); the copper model stepped with the clock (copper=False:
+    absent); frameCounter + 1 at every cvc 248 + 8 T. Port $FE reads a key down while
+    key(machine) is true. wlog: every next register write (reg, value, sound consumed,
+    section, absolute T, "cpu" or "cu"); progs: (T, the RAM words to the first HALT) at
+    each copper start; shots: (T, bank, that bank's surface) at each NR $12 write."""
 
     def __init__(self, syms):
         super().__init__(syms)
         self.key, self.consumed, self.section, self.wlog = None, 0, -1, []
+        nr = ClockNr(self)
+        nr.update(self.nr)
+        self.nr = nr
+        self.clock(311, 1824)
+
+    def clock(self, lines, line_t, copper=True, phase=0):
+        self.raster = cm.Raster(lines, line_t)
+        self.field = lines * line_t
+        self.cu = cm.Copper(enabled=copper)
+        self.cu.ram[0] = cm.HALT
+        self.phase, self.now = phase, 0
+        t248 = TICK_CVC * line_t + TICK_T
+        self.next_tick = phase + (t248 - phase) % self.field
+        self.progs, self.shots, self.wlog = [], [], []
+
+    def abs_t(self):
+        return self.phase + self.now
+
+    def cvc(self):
+        return self.raster(self.abs_t())[0]
+
+    def nextreg(self, n, v):
+        t = self.abs_t()
+        self.wlog.append((n, v, self.consumed, self.section, t, "cpu"))
+        if self.cu.nr_write(n, v) and n == 0x62 and v >> 6 == 1:
+            words = list(self.cu.ram[:8])
+            self.progs.append((t, words[:words.index(cm.HALT) + 1] if cm.HALT in words
+                               else words))
+        super().nextreg(n, v)
+        if n == NR_L2_BANK:
+            self.shots.append((t, v, surface(self, v).copy()))
+
+    def cu_write(self, n, v, t):
+        dict.__setitem__(self.nr, n, v)
+        self.wlog.append((n, v, self.consumed, self.section, t, "cu"))
+        if n == NR_L2_BANK:
+            self.shots.append((t, v, surface(self, v).copy()))
+
+    def advance(self, dt):
+        t0 = self.abs_t()
+        t1 = t0 + dt
+        self.cu.run(t0, t1, self.raster, self.cu_write)
+        while self.next_tick < t1:
+            fc = S("frameCounter")
+            self.mem[fc] = (self.mem[fc] + 1) & 0xFF
+            self.next_tick += self.field
+        self.now += dt
 
     def port_in(self, port):
         if port & 0xFF == 0xFE:
             return 0xFE if self.key and self.key(self) else 0xFF
         return super().port_in(port)
 
-    def nextreg(self, n, v):
-        self.wlog.append((n, v, self.consumed, self.section))
-        super().nextreg(n, v)
+
+def spa_addr(name):
+    return S("SPA_PAGE") * SLOT + S(name) - 0xC000
 
 
-def spa_clip(w, h, ch, kinds, seed=1, pal_seed=None):
-    """A sparse clip of the kinds (header and sections, as nxv2_selftest builds one): kind 1
-    and 0 random full pictures (kind 1 with a palette sector), kind 2 a change of the screen
-    it is painted on, kind 3 none; each section's sound distinct. -> (bytes, padded)."""
+def spa_poke(mc, name, data):
+    mc.load_phys(spa_addr(name), bytes([data]) if isinstance(data, int) else bytes(data))
+
+
+def form_of(ch):
+    return "stereo" if ch == 2 else "mono"
+
+
+def spa_init(mc, h, ch, lines=311, line_t=1824, copper=True, phase=0):
+    """The clock and the SPA_PAGE cells and hardware as vid_spa_hw_on leaves a session of an
+    h-row picture, ch channels (mono from CTC 0): spaScr (BACK_BANK, SPA_SCR3, FRONT_BANK),
+    the window and spaEarly by the player's rule, spaFirst 1, the rest and the DEBUG counters
+    0; the copper stopped with a HALT at 0, NR $7F 0, NR $64 0, NR $12 the front bank; the
+    third screen zero."""
+    mc.clock(lines, line_t, copper, phase)
+    w = sw.Window(h, sw.Raster(lines, line_t, TICK_CVC, TICK_T, 700))
+    cells = bytes([BACK_BANK, SPA_SCR3, vc.FRONT_BANK, 0, 0, 0, 1, 0])
+    for v in (want_early(lines, h, 0 if ch == 2 else 1), w.bot_c, w.top_c, w.topm, lines):
+        cells += vc.le(v)
+    dbg_n = S("spaCellsLen") - len(cells)
+    if dbg_n not in (0, 12):
+        raise Fail(f"spaCellsLen {S('spaCellsLen')}: the cell layout moved")
+    spa_poke(mc, "spaCells", cells + bytes(dbg_n))
+    for n in ("spaPh", "spaDue"):
+        if n in SYMS:
+            spa_poke(mc, n, bytes(2))
+    spa_poke(mc, "spaWLen", vc.le(w.length - 1))    # as the first section leaves it
+    for reg, v in ((0x7F, 0), (0x64, 0), (0x62, 0), (NR_L2_BANK, vc.FRONT_BANK)):
+        dict.__setitem__(mc.nr, reg, v)
+    mc.load_phys(SPA_SCR3 * 0x4000, bytes(0x14000))
+    for n, v in (("vidSvSpa", 1), ("vidSvNr64", 0x22), ("vidSvNr7F", 0x5A)):
+        p3_poke(mc, n, v)
+    return w
+
+
+def spa_clip(w, h, ch, kinds, seed=1):
+    """A sparse clip of the kinds (header and sections, as nxv2_selftest builds one) on three
+    screens: kinds 1 and 0 random full pictures (kind 1 with a palette sector), kind 2 a change
+    of the screen that showed the picture three back, kind 3 none; each section's sound
+    distinct. -> (bytes, padded)."""
     rng = np.random.default_rng(seed)
     _r, _n, real, padded = nxv2enc.audio_layout(25, ch, raw=True)
-    shown = np.zeros((320, 256), np.uint8)
-    hidden = shown.copy()
-    secs = []
-    for i, k in enumerate(kinds):
+    ring = [np.zeros((320, 256), np.uint8) for _ in range(3)]
+    secs, pics = [], 0
+    for k in kinds:
         if k == 3:
             secs.append((k, b"", None))
             continue
+        hidden = ring[pics % 3]
         if k in (0, 1):
             pic = rng.integers(0, 256, (w, h), dtype=np.uint8)
             pal = bytes(rng.integers(0, 256, 512, dtype=np.uint8)) if k == 1 else None
@@ -1052,7 +1163,8 @@ def spa_clip(w, h, ch, kinds, seed=1, pal_seed=None):
             area[::7, int(rng.integers(0, h))] = 7
             new = sps.to_memory(area, w, h, base=hidden)
             secs.append((k, sps.picture_bytes(sps.plan_picture(hidden, new)), None))
-        hidden, shown = shown, new
+        ring[pics % 3] = new
+        pics += 1
     cap = nxv2enc.raw_layout(w, h, 320)["cap_blocks"]
     hdr = nxv2enc.pack_header(width=320, height=h, fps=25, channels=ch, arate=15625,
                               frame_count=len(kinds) - 1, audio_bytes_per_frame=real,
@@ -1064,21 +1176,13 @@ def spa_clip(w, h, ch, kinds, seed=1, pal_seed=None):
     return hdr + body, padded
 
 
-def ref_screens(buf, passes=1):
-    """[(front, back, switched)] after each section, picture areas in memory form, both
-    screens kept as nxv2dec._iter_sparse_frames keeps them with two screens (the player's until
-    its switch takes three), passes times in a row."""
+def ref_pictures(buf, passes=1):
+    """The pictures nxv2dec (three screens) shows, in order, in memory form, passes times."""
     hdr = nxv2enc.unpack_header(buf)
     w, h = hdr["raw_width"], hdr["height"] or 256
-    got = list(nxv2dec._iter_sparse_frames(buf, hdr, screens=2))
-    front = back = sps.to_memory(np.zeros((w, h), np.uint8), w, h)
-    out = []
-    for _ in range(passes):
-        for _pal, surf, sw, _s, _u in got:
-            if sw:
-                front, back = sps.to_memory(surf.reshape(w, h), w, h), front
-            out.append((front, back, sw))
-    return out
+    got = [sps.to_memory(surf.reshape(w, h), w, h)
+           for _pal, surf, swd, _s, _u in nxv2dec._iter_sparse_frames(buf, hdr, screens=3) if swd]
+    return got * passes
 
 
 def surface(mc, bank):
@@ -1097,11 +1201,13 @@ def set_arm(mc, v):
         mc.poke(ARM, v)
 
 
-def spa_session(buf, w, h, ch, loop=False, passes=1):
+def spa_session(buf, w, h, ch, loop=False, passes=1, lines=311, line_t=1824, copper=True,
+                phase=None):
     """A SpaMachine after the sparse open of buf's header (stage: the parse, the schedule, the
-    raw and sparse staging), the session cells as the orchestrator and l2setup leave them, both
-    surfaces zero, the card serving the sections (loop: then a header block and the sections,
-    passes more times). MMU7 VID_PAGE, MMU6 page 12. -> (mc, card, info)."""
+    raw and sparse staging), the session cells as the orchestrator, l2setup and vid_spa_hw_on
+    leave them (spa_init: the clock at phase, default a field position from the clip), the
+    three surfaces zero, the card serving the sections (loop: then a header block and the
+    sections, passes more times). MMU7 VID_PAGE, MMU6 page 12. -> (mc, card, info)."""
     mc = machine(SpaMachine)
 
     def tweak(m):
@@ -1127,7 +1233,7 @@ def spa_session(buf, w, h, ch, loop=False, passes=1):
                     ("vidStreaming", 0), ("vidDsCrcDue", 0), ("vidDsFrmBlk", 0),
                     ("vidDsBound", sec + 1 + padded // 512 + 1), ("vidApadBlk", padded // 512),
                     ("vidLoopMode", int(loop)), ("vidStrmEntryCnt", 1), ("vidStrmEntryIdx", 1),
-                    ("vidWinOpenH", 1), ("vidPalCtrl", 0), ("vidPalPending", 0),
+                    ("vidWinOpenH", 1), ("vidPalCtrl", S("PAL_L2_FIRST")), ("vidPalPending", 0),
                     ("vidInSpan", 0), ("vidCtcTc", 112)):
         mc.poke(name, v)
     for name, v in (("vidAudFeedRem", 0), ("vidDsAudBlkRem", 0), ("vidStrmRunBlkH", one),
@@ -1142,18 +1248,27 @@ def spa_session(buf, w, h, ch, loop=False, passes=1):
     mc.mem[base:base + ring] = bytes([0xEE]) * ring
     for bank in (BACK_BANK, vc.FRONT_BANK):
         mc.load_phys(bank * 0x4000, bytes(0x14000))
+    if phase is None:
+        phase = (len(buf) * 7919) % (lines * line_t)
+    win = spa_init(mc, h, ch, lines, line_t, copper, phase)
+    spa_poke(mc, "spaWLen", bytes([0xEE, 0xEE]))       # the first section computes it
     card = Card(sectors, waits=1)
     mc.set_card(card)
-    return mc, card, {"real": real, "nsec": nsec, "one": one, "w": w, "h": h, "ch": ch}
+    return mc, card, {"real": real, "nsec": nsec, "one": one, "w": w, "h": h, "ch": ch,
+                      "win": win, "lines": lines, "line_t": line_t,
+                      "early": want_early(lines, h, 0 if ch == 2 else 1)}
 
 
-def spa_run(mc, card, info, stop_loops, delays=None, budget=40_000_000):
+def spa_run(mc, card, info, stop_loops, delays=None, budget=60_000_000, teardown=False):
     """vid_run from ld (vidDecSp),sp before .ixp1 (the preload, the CTC arm at the field tick)
     through the frame loop until its stop_loops-th return to .frameloop, vid_run.restore or an
-    abort. CTC 0's raw handler is modelled: HL' += 2 (stereo) or 1 per 1792 T while interrupts
-    are on, counting an under-run when it reads a byte the pump has not written. delays:
-    {section: T} spent once, interrupts on, at that section's paint entry (vid_spa_kqn or
-    vid_raw_frame). Snapshots at every .frameloop entry. -> dict."""
+    abort, on the clock (the copper and frameCounter stepped). CTC 0's raw handler is
+    modelled: HL' += 2 (stereo) or 1 per 1792 T while interrupts are on, counting an under-run
+    when it reads a byte the pump has not written. delays: {section: T} spent once,
+    interrupts on, at that section's paint entry. teardown: from vid_run.restore on into the
+    restore body (vid_win_close_h and the DEBUG vid_play_close skipped, the frees trapped) to
+    its hop back. Records label arrivals, spa_post's due point and ready time, interrupt-off
+    spans in SPA_PAGE code. -> dict."""
     cpu = mc.cpu
     start = S("vid_run.ixp1") - 4
     cpu.sp = STACK
@@ -1162,27 +1277,46 @@ def spa_run(mc, card, info, stop_loops, delays=None, budget=40_000_000):
     base, ring = S("vidAudBuf"), S("NXV_AUD_RING")
     bpt = 2 if info["ch"] == 2 else 1
     delays = dict(delays or {})
-    loop, phase = S("vid_run.frameloop"), S("vid_run.phase")
-    go, hold, paint = S("vid_spa_go"), S("spa_hold"), {S("vid_spa_kqn"), S("vid_raw_frame")}
+    loop = S("vid_run.frameloop")
+    paint = {S("vid_spa_kqn"), S("vid_raw_frame")}
     stops = {S("vid_dec_abort"): "vid_dec_abort", S("vid_dec_abort_pos"): "vid_dec_abort_pos",
              S("vid_run.restore"): "vid_run.restore"}
     rl = S("vid_rl_poll") if "vid_rl_poll" in SYMS else None
     rewind = S("vid_loop_rewind")
-    r = {"snaps": [], "events": [], "urun": 0, "why": None}
+    labels = {}
+    for n in SPA_LABELS:
+        labels[S(n)] = (n, None if S(n) >= 0xE000 else
+                        SCHED_PAGE if n == "vid_spa_go" else S("SPA_PAGE"))
+    paint = {a: (None if a >= 0xE000 else SCHED_PAGE) for a in paint}
+    post, ready = S("spa_post"), S("spa_post.ready")
+    spa_pg = S("SPA_PAGE")
+    skip = {S(n) for n in ("vid_win_close_h", "vid_play_close") if n in SYMS}
+    frees = {S(n) for n in ("vid_snap_restore_body", "vid_ring_free", "vid_aud_bank_free",
+                            "vid_snap_free", "vid_stream_close")}
+    r = {"snaps": [], "events": [], "urun": 0, "why": None, "marks": [], "posts": [],
+         "ticks": [], "di": [], "arm": None, "restore_t": None}
     acc, loops, written, last_wr, consumed = 0, 0, 0, base, 0
-
-    def snap():
-        mc.sync()
-        fb, bb = mc.peek("l2FrontBank"), mc.peek("l2BackBank")
-        r["snaps"].append({"consumed": consumed, "now": mc.now, "wlog": len(mc.wlog),
-                           "front": fb, "back": bb, "phys_f": surface(mc, fb),
-                           "phys_b": surface(mc, bb)})
+    di_at, wait_left = None, 0
     while True:
         pc = cpu.pc
-        if pc in stops:
+        if teardown and r["restore_t"] is not None:
+            if pc == S("vid_hop1"):
+                r["why"] = r["why"] or ("hop", 0)
+                break
+            if pc in skip or pc in frees:
+                cpu.pc = cpu.pop()
+                continue
+        elif pc in stops:
             r["why"] = (stops[pc], cpu.a)
             if pc == S("vid_run.restore"):
-                snap()
+                r["restore_t"] = mc.abs_t()
+                if teardown:
+                    mc.map(7, S("VID_PAGE2"))
+                    mc.poke16("vidSvCtcStub", S("ctc_isr"))
+                    mc.poke("vidSvMmu2", mc.mmu[2])
+                    mc.poke("vidSvMmu3", mc.mmu[3])
+                    mc.map(7, S("VID_PAGE"))
+                    continue
             break
         if pc == rl:
             cpu.pc = cpu.pop()
@@ -1194,30 +1328,52 @@ def spa_run(mc, card, info, stop_loops, delays=None, budget=40_000_000):
             mc.poke("vidStrmRemainBlk", info["one"].to_bytes(3, "little"))
             mc.poke("vidDsFrmBlk", mc.peek("vidDsFrmBlk") + 1)
             mc.poke("vidInSpan", 0)
-            r["events"].append(("rewind", mc.section, mc.now, consumed))
+            r["events"].append(("rewind", mc.section, mc.abs_t(), consumed))
+            r.setdefault("rewind_cells", []).append(
+                tuple(spa_peek(mc, n) for n in ("spaIdx", "spaPend", "spaPendPal")))
             cpu.pc = cpu.pop()
             continue
         if pc == loop:
-            snap()
             if loops >= stop_loops:
                 break
             mc.section = loops
             loops += 1
-        elif mc.mmu[6] != SCHED_PAGE and 0xC000 <= pc < 0xE000:
-            pass                                # page B's program at page A's addresses
-        elif pc == go:
-            r["events"].append(("start", mc.section, mc.now, consumed))
-        elif pc == hold:
-            r["events"].append(("end", mc.section, mc.now, consumed))
-        elif pc in paint and mc.section in delays:
-            acc += delays.pop(mc.section)
-            r["events"].append(("delay", mc.section, mc.now, consumed))
-        if pc == phase:
-            fc = S("frameCounter")
-            mc.mem[fc] = (mc.mem[fc] + 1) & 0xFF
-        t = tstep(mc)
-        mc.now += t
+        lab = labels.get(pc)
+        if lab and (lab[1] is None or mc.mmu[6] == lab[1]):
+            name = lab[0]
+            r["marks"].append((name, mc.section, mc.abs_t(), consumed))
+            if name == "vid_spa_frame":
+                r["events"].append(("start", mc.section, mc.abs_t(), consumed))
+            elif name == "spa_post":
+                r["events"].append(("end", mc.section, mc.abs_t(), consumed))
+                if mc.peek("vidRawTag") < 3:
+                    rem = mc.peek("vidPaceRem", 2)
+                    rem -= (rem & 0x8000) << 1
+                    played = (vc.alt_hl(cpu) - mc.peek("vidAudRdPrev", 2)) & (ring - 1)
+                    r["posts"].append({"section": mc.section, "t": mc.abs_t(),
+                                       "due": consumed + rem - played, "at": consumed})
+            elif name == "spa_post.ready" and r["posts"]:
+                r["posts"][-1]["ready"] = mc.abs_t()
+        if pc in paint and (paint[pc] is None or mc.mmu[6] == paint[pc]) \
+                and mc.section in delays:
+            wait_left = delays.pop(mc.section)
+            r["events"].append(("delay", mc.section, mc.abs_t(), consumed))
+        iff = cpu.iff
+        at6 = mc.mmu[6] == spa_pg and 0xC000 <= pc < 0xE000
+        if wait_left:                           # a delay: the clock runs, no instruction
+            t = min(wait_left, 448)
+            wait_left -= t
+        else:
+            t = tstep(mc)
+        mc.advance(t)
+        if iff and not cpu.iff:
+            di_at = (mc.abs_t() - t, at6)
+        elif not iff and cpu.iff and di_at is not None:
+            r["di"].append((mc.abs_t() - di_at[0], di_at[1]))
+            di_at = None
         if mc.armed:
+            if r["arm"] is None:
+                r["arm"] = mc.abs_t()
             acc += t
             while acc >= TICK and cpu.iff:
                 acc -= TICK
@@ -1230,11 +1386,13 @@ def spa_run(mc, card, info, stop_loops, delays=None, budget=40_000_000):
                 vc.set_alt_hl(cpu, base if hl >= base + ring else hl)
                 consumed += bpt
                 mc.consumed = consumed
+                r["ticks"].append((consumed, mc.abs_t() - acc))
         budget -= 1
         if budget <= 0:
             r["why"] = ("budget", 0)
             break
     r["consumed"] = consumed
+    r["a"] = info["real"]
     return r
 
 
@@ -1247,109 +1405,239 @@ def by_section(r, kind):
     return out
 
 
-def switches(mc, r, i):
-    """The NR $12 and palette writes made while section i was decoded and presented."""
-    lo = r["snaps"][i]["wlog"]
-    hi = r["snaps"][i + 1]["wlog"] if i + 1 < len(r["snaps"]) else len(mc.wlog)
-    w = mc.wlog[lo:hi]
-    return [x for x in w if x[0] == NR_L2_BANK], [x for x in w if x[0] in PAL_NRS]
-
-
 def dbg(mc, name, n=2):
-    return mc.peek(name, n) if name in SYMS else None
+    if name not in SYMS:
+        return None
+    if SYMS[name][0] == S("SPA_PAGE"):
+        return spa_peek(mc, name, n)
+    return mc.peek(name, n)
 
 
-def check_session(mc, r, info, want, kinds, what):
-    """Every section of a run against ref_screens: both surfaces, a switch exactly where the
-    reference switches (the NR $12 value the new front bank), no palette write but at a kind 1
-    section; paint start no earlier than (g-1) periods of sound and the switch no earlier than
-    g periods (g the section's place in the run), each within a few ticks of the later of its
-    due point and the previous switch or the paint's end. -> (starts, ends, switch points)."""
-    a, bpt = info["real"], 2 if info["ch"] == 2 else 1
-    n = len(want)
-    if len(r["snaps"]) < n + 1:
-        raise Fail(f"{what}: stopped after {len(r['snaps']) - 1} sections: {r['why']}")
-    starts, ends = by_section(r, "start"), by_section(r, "end")
-    sw_at, prev_sw = {}, 0
-    slack_start, slack_sw = 80 * bpt, 3 * bpt
-    for g in range(n):
-        front, back, sw = want[g]
-        k = kinds[g % len(kinds)]
-        s = r["snaps"][g + 1]
-        if not np.array_equal(s["phys_f"], front) or not np.array_equal(s["phys_b"], back):
-            f = "front" if not np.array_equal(s["phys_f"], front) else "back"
-            raise Fail(f"{what} section {g} (kind {k}): the {f} surface differs")
-        l2, pal = switches(mc, r, g)
-        if len(l2) != int(sw) or (sw and l2[0][1] != r["snaps"][g + 1]["front"]):
-            raise Fail(f"{what} section {g} (kind {k}): NR $12 writes {l2}, switched {sw}")
-        if pal and k != 1:
-            raise Fail(f"{what} section {g} (kind {k}): palette writes {pal[:3]}")
-        if g == 0:
+# ----- the switch log and its invariants
+
+def l2_switches(mc):
+    """NR $12 changes in time order: [(T, bank, source, consumed)], a write of the value it
+    already holds (the step 4 race) dropped."""
+    out, cur = [], vc.FRONT_BANK
+    for n, v, c, _s, t, src in sorted(mc.wlog, key=lambda x: x[4]):
+        if n == NR_L2_BANK and v != cur:
+            out.append((t, v, src, c))
+            cur = v
+    return out
+
+
+def in_rows(t, h, raster):
+    """True when absolute T t falls while a picture row y1..y2 is drawn: row r from hc_ula 436
+    of cvc r - 33 to hc_ula 299 of cvc r - 32."""
+    y1, y2 = sw.picture_rows(h)
+    lt, f = raster.line_t, raster.lines * raster.line_t
+    start = ((y1 - 33) % raster.lines) * lt + 436 * 4
+    end = ((y2 - 32) % raster.lines) * lt + 300 * 4
+    return (t - start) % f < (end - start) % f
+
+
+def check_switches(mc, r, info, want, what, pending_ok=False):
+    """The switch invariants of a run: every NR $12 change and every NR $43 change of the shown
+    palette (bit 2) outside the picture rows; such an NR $43 change immediately before an NR $12
+    change by the same writer; a top_c line start between any two switches; at each switch the
+    bank switched to holds the next reference picture and differs from the bank shown; no
+    MMU2 write of a paint maps a page of the shown bank or of a pending copper switch's bank;
+    no interrupt-off span in SPA_PAGE code over 400 T. -> the switches."""
+    h, ras, win = info["h"], mc.raster, info["win"]
+    sws = l2_switches(mc)
+    log = sorted(mc.wlog, key=lambda x: x[4])
+    for t, v, src, _c in sws:
+        if in_rows(t, h, ras):
+            raise Fail(f"{what}: NR $12 = {v} by the {src} at cvc {ras(t)[0]} hc {ras(t)[1]}, "
+                       f"inside the picture rows")
+    cur43 = None
+    for i, (n, v, _c, _s, t, src) in enumerate(log):
+        if n != 0x43:
             continue
-        st = starts[g]
-        if st < (g - 1) * a or st > max((g - 1) * a, prev_sw) + slack_start:
-            raise Fail(f"{what} section {g}: paint started at {st} bytes, due {(g - 1) * a}, "
-                       f"previous switch {prev_sw}")
-        if sw:
-            c = l2[0][2]
-            if c < g * a or c > max(g * a, ends[g]) + slack_sw:
-                raise Fail(f"{what} section {g}: switched at {c} bytes, due {g * a}, paint "
-                           f"ended {ends[g]}")
-            sw_at[g] = prev_sw = c
-        else:
-            prev_sw = max(prev_sw, starts[g])
-    return starts, ends, sw_at
+        if cur43 is not None and (v ^ cur43) & 4:
+            if in_rows(t, h, ras):
+                raise Fail(f"{what}: NR $43 = ${v:02X} by the {src} at cvc {ras(t)[0]}, inside "
+                           f"the picture rows")
+            nxt = [x for x in log[i + 1:] if x[5] == src and x[0] != 0x52]
+            if not nxt or nxt[0][0] != NR_L2_BANK or nxt[0][4] - t > 200:
+                raise Fail(f"{what}: NR $43 = ${v:02X} by the {src} not followed by its NR $12 "
+                           f"({nxt[:1]})")
+        cur43 = v
+    for (ta, va, *_), (tb, vb, *_) in zip(sws, sws[1:]):
+        if ras.next_at(ta + 1, win.top_c, 0) > tb:
+            raise Fail(f"{what}: switches to {va} and {vb} in one window (cvc {ras(ta)[0]}, "
+                       f"{ras(tb)[0]})")
+    shots = {}
+    for t, v, s in mc.shots:
+        shots.setdefault((t, v), s)
+    shown = vc.FRONT_BANK
+    for k, (t, v, src, _c) in enumerate(sws):
+        if k >= len(want):
+            raise Fail(f"{what}: switch {k} to {v}, but the reference shows {len(want)} pictures")
+        if v == shown or not np.array_equal(shots[(t, v)], want[k]):
+            raise Fail(f"{what}: switch {k} (bank {v}, the {src}): the bank does not hold "
+                       f"picture {k}")
+        shown = v
+    if len(sws) != len(want) and not pending_ok:
+        raise Fail(f"{what}: {len(sws)} switches, the reference shows {len(want)} pictures")
+    # paint MMU2 writes against the shown and the pending bank
+    ev = sorted((e for e in r["marks"] if e[0] in ("vid_spa_go", "spa_post")), key=lambda e: e[2])
+    spans = [(a[2], b[2]) for a, b in zip(ev, ev[1:]) if a[0] == "vid_spa_go"
+             and b[0] == "spa_post"]
+    progs = mc.progs
+    for n, v, _c, _s, t, _src in log:
+        if n != 0x52 or not any(a <= t <= b for a, b in spans):
+            continue
+        bank = v // 2
+        vis = vc.FRONT_BANK
+        for tt, vv, *_ in sws:
+            if tt <= t:
+                vis = vv
+        pend = None
+        for tp, words in progs:
+            if tp <= t:
+                b12 = [w & 0xFF for w in words if w >> 8 == NR_L2_BANK]
+                pend = b12[0] if b12 and not any(tp < tt <= t and vv == b12[0]
+                                                 for tt, vv, *_ in sws) else None
+        if bank == vis or bank == pend:
+            raise Fail(f"{what}: a paint mapped page {v} (bank {bank}) while bank {vis} was "
+                       f"shown and {pend} pending")
+    long_di = [d for d, at6 in r["di"] if at6 and d > 400]
+    if long_di:
+        raise Fail(f"{what}: interrupts off {max(long_di)} T in SPA_PAGE code")
+    return sws
 
 
-def check_counts(mc, r, kinds, ends, n, what, slip=0):
-    """DEBUG: SPA= pictures, late paints (when no paint ended within 4 bytes of its due
-    point), kind 3 sections, SLIP= and URUN= against the run."""
+def switch_bytes(sws):
+    return [c for _t, _v, _s, c in sws]
+
+
+def check_timing(mc, r, info, kinds, what, field_slack=2):
+    """Per picture (section g): its paint starts once (g - 1) periods have played; its switch
+    lands no earlier than D - E (D = g periods) and no later than the later of D and its
+    paint's end plus field_slack fields."""
+    a, bpt = info["real"], 2 if info["ch"] == 2 else 1
+    fb = mc.field // (TICK // bpt)
+    starts, ends = by_section(r, "start"), by_section(r, "end")
+    sws = switch_bytes(l2_switches(mc))
+    pics = [g for g in range(len(r["snaps"]) + 99) if g in ends and kinds[g % len(kinds)] != 3]
+    for k, g in enumerate(pics):
+        if g and starts[g] < (g - 1) * a:
+            raise Fail(f"{what}: section {g} painted from {starts[g]} bytes, before {(g - 1) * a}")
+        if k >= len(sws):
+            break
+        if not g * a - info["early"] - 2 <= sws[k] <= max(g * a, ends[g]) + field_slack * fb:
+            raise Fail(f"{what}: section {g} switched at {sws[k]} bytes; D {g * a}, E "
+                       f"{info['early']}, paint ended {ends[g]}")
+    return starts, ends, pics
+
+
+def check_counts(mc, r, kinds, n, what, slip=0):
+    """DEBUG: SPA= pictures, kind 3 sections, SLIP= and URUN= against the run, and the switch
+    counters against the switches (direct + copper = pictures)."""
     if "vidSpaPic" not in SYMS:
         return
-    a = r["a"]
     ks = [kinds[g % len(kinds)] for g in range(n)]
     pics = sum(1 for k in ks if k != 3)
-    late = [g for g in range(1, n) if ks[g] != 3 and ends[g] >= g * a]
-    near = [g for g in range(1, n) if ks[g] != 3 and abs(ends[g] - g * a) <= 4]
     got = (dbg(mc, "vidSpaPic"), dbg(mc, "vidSpaNone"), dbg(mc, "vidSpaSlip", 1),
            dbg(mc, "vidUrunCnt"))
     if got[:3] != (pics, ks.count(3), slip) or (not slip and got[3]):
         raise Fail(f"{what}: SPA pictures/none/SLIP/URUN {got}, expected {pics}/{ks.count(3)}/"
                    f"{slip}/0")
-    if not near and dbg(mc, "vidSpaLate") != len(late):
-        raise Fail(f"{what}: late paints {dbg(mc, 'vidSpaLate')}, expected {late}")
+    sw_n = dbg(mc, "spaSwDir") + dbg(mc, "spaSwCop") + dbg(mc, "spaSwNext")
+    if sw_n != pics:
+        raise Fail(f"{what}: switch counters {sw_n}, pictures {pics}")
+
+
+def run_clip(kinds, w=320, h=256, ch=2, seed=1, delays=None, what="clip", loop=False,
+             passes=1, stop_loops=999, urun_ok=False, **kw):
+    """A clip of the kinds through vid_run to its drain's end (or stop_loops), every switch
+    invariant checked. -> (mc, card, info, r, buf, switches)."""
+    buf, _ = spa_clip(w, h, ch, kinds, seed=seed)
+    mc, card, info = spa_session(buf, w, h, ch, loop=loop, passes=passes, **kw)
+    r = spa_run(mc, card, info, stop_loops=stop_loops, delays=delays)
+    if not loop and (r["why"] is None or r["why"][0] != "vid_run.restore"):
+        raise Fail(f"{what}: ended with {r['why']}")
+    if not loop and card.pos != len(card.stream):
+        raise Fail(f"{what}: card at {card.pos} of {len(card.stream)}")
+    if r["urun"] and not urun_ok:
+        raise Fail(f"{what}: {r['urun']} under-run ticks")
+    sws = check_switches(mc, r, info, ref_pictures(buf, passes + 1 if loop else 1), what,
+                         pending_ok=loop)
+    return mc, card, info, r, buf, sws
 
 
 KINDS6 = (3, 1, 0, 2, 3, 2)
 
 
 def case_frame_kinds():
-    """The six-section clip of the format tests (kinds 3, 1, 0, 2, 3, 2) at 320x256 stereo
-    and 280x224 mono (letterboxed), through the emitted vid_run from the preload: after every
-    section both surfaces are nxv2dec's two screens and the switches fall where it switches;
-    no palette write but at kind 1; each paint starts once the sound up to two sections back
-    has played and each switch waits for the sound up to the section before (the routine's
-    hold) or the paint's end; no under-run; the play-once drain waits out the last section's
-    own sound; DEBUG: the SPA= counters."""
+    """Kinds 3, 1, 0, 2, 3, 2 at 320x256 stereo and 280x224 mono (letterboxed) through the
+    emitted vid_run on the clock: every switch outside the picture rows, one a window, showing
+    nxv2dec's next picture (three screens) from a bank neither shown nor painted; no palette
+    write but at kind 1; paint and switch times against the due points; no under-run; the
+    play-once drain waits out the last section's own sound; DEBUG: the counters."""
     for w, h, ch in ((320, 256, 2), (280, 224, 1)):
-        what = f"{w}x{h} {'stereo' if ch == 2 else 'mono'}"
-        buf, _ = spa_clip(w, h, ch, KINDS6, seed=w + h)
-        mc, card, info = spa_session(buf, w, h, ch)
-        r = spa_run(mc, card, info, stop_loops=99)
-        r["a"] = info["real"]
-        if r["why"] is None or r["why"][0] != "vid_run.restore":
-            raise Fail(f"{what}: ended with {r['why']}")
-        if card.pos != len(card.stream):
-            raise Fail(f"{what}: card at {card.pos} of {len(card.stream)}")
-        want = ref_screens(buf)
-        _st, ends, _sw = check_session(mc, r, info, want, KINDS6, what)
+        what = f"{w}x{h} {form_of(ch)}"
+        mc, card, info, r, buf, sws = run_clip(KINDS6, w, h, ch, seed=w + h, what=what)
+        check_timing(mc, r, info, KINDS6, what)
         n = info["nsec"]
         if not n * info["real"] <= r["consumed"] <= n * info["real"] + 8:
             raise Fail(f"{what}: the drain ended at {r['consumed']} bytes, the last section's "
                        f"sound ends at {n * info['real']}")
-        if r["urun"]:
-            raise Fail(f"{what}: {r['urun']} under-run ticks")
-        check_counts(mc, r, KINDS6, ends, n, what)
+        pal = [x for x in mc.wlog if x[0] in PAL_NRS]
+        if any(KINDS6[x[3]] != 1 for x in pal if x[3] >= 0 and x[5] == "cpu"
+               and x[0] != 0x43):
+            raise Fail(f"{what}: palette data written outside a kind 1 section")
+        check_counts(mc, r, KINDS6, n, what)
+        if spa_peek(mc, "spaWLen", 2) != info["win"].length - 1:
+            raise Fail(f"{what}: spaWLen {spa_peek(mc, 'spaWLen', 2)}")
+
+
+def case_frame_heavy():
+    """Kinds 3, 1, 0, 2, 2, 2, 2 at 320x256 stereo, section 3's paint 1.3 periods: it is late,
+    its switch is deferred to the copper (or a window it ends in) and section 4's paint starts
+    before that switch; no under-run. Then a paint of 2.3 periods (section 2 of kinds 3, 1, 2,
+    2, 2, 2): the pacing drops the deficit; every picture right; the ring ran dry (the model
+    and DEBUG URUN= see it) and DEBUG SLIP= 1."""
+    kinds = (3, 1, 0, 2, 2, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    mc, card, info, r, buf, sws = run_clip(kinds, seed=9, what="heavy",
+                                           delays={3: (13 * real // 20 + 1) * TICK})
+    starts, ends, pics = check_timing(mc, r, info, kinds, "heavy")
+    k3 = pics.index(3)
+    if ends[3] - starts[3] < 1.3 * real or sws[k3][3] < ends[3]:
+        raise Fail(f"heavy: section 3 painted {starts[3]}..{ends[3]}, switched {sws[k3]}")
+    if starts[4] > sws[k3][3] and sws[k3][2] == "cu":
+        raise Fail(f"heavy: section 4 started {starts[4]} after section 3's copper switch")
+    check_counts(mc, r, kinds, info["nsec"], "heavy")
+    kinds = (3, 1, 2, 2, 2, 2)
+    buf, _ = spa_clip(320, 256, 2, kinds, seed=11)
+    mc, card, info = spa_session(buf, 320, 256, 2)
+    r = spa_run(mc, card, info, stop_loops=999, delays={2: (23 * real // 20 + 1) * TICK})
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or card.pos != len(card.stream):
+        raise Fail(f"slip: ended with {r['why']}, card at {card.pos} of {len(card.stream)}")
+    check_switches(mc, r, info, ref_pictures(buf), "slip")
+    if "vidSpaSlip" in SYMS and (dbg(mc, "vidSpaSlip", 1) != 1 or not dbg(mc, "vidUrunCnt")):
+        raise Fail(f"slip: SLIP= {dbg(mc, 'vidSpaSlip', 1)}, URUN= {dbg(mc, 'vidUrunCnt')}, "
+                   f"expected 1 and the under-run counted")
+    if not r["urun"]:
+        raise Fail("slip: the model saw no under-run past the one-period margin")
+
+
+def case_frame_none():
+    """Kinds 3, 1, 3, 3, 3, 0 at 320x256 stereo: the three kind 3 sections write no NR $12 of
+    their own and no palette register; the sound runs on (no under-run) and section 5 switches
+    by its due point; DEBUG: 4 kind 3 sections."""
+    kinds = (3, 1, 3, 3, 3, 0)
+    mc, card, info, r, buf, sws = run_clip(kinds, seed=3, what="no picture")
+    check_timing(mc, r, info, kinds, "no picture")
+    if len(sws) != 2:
+        raise Fail(f"no picture: {len(sws)} switches")
+    for g in (2, 3, 4):
+        bad = [x for x in mc.wlog if x[3] == g and x[5] == "cpu" and x[0] in PAL_NRS]
+        if bad:
+            raise Fail(f"no picture: section {g} wrote palette registers {bad[:3]}")
+    check_counts(mc, r, kinds, info["nsec"], "no picture")
 
 
 def spa_staged():
@@ -1370,27 +1658,51 @@ def spa_staged():
     return mc
 
 
+def crun(mc, name, traps, budget=6_000_000):
+    """name from its entry with the clock running (RawMachine.run's contract)."""
+    cpu = mc.cpu
+    cpu.sp = STACK
+    cpu.push(RET)
+    cpu.pc = S(name)
+    while cpu.pc != RET:
+        t = traps.get(cpu.pc)
+        if t is not None:
+            t(cpu)
+            continue
+        budget -= 1
+        if budget <= 0:
+            raise Fail(f"{name} did not return")
+        mc.advance(tstep(mc))
+    mc.sync()
+    return cpu
+
+
 def unit_frame(kind, count, data, rem=-1, prev=None, run=1000, remain=0x12345, rd=None,
-               key=None, first=0, left=5, loop=0, walk=None, rdprev=0, arm=None):
-    """vid_spa_frame alone on a staged 320x256 stereo session: vidSpaSec / vidRawTag the
-    count and kind, a CRC pending, the card serving data, the back surface prev, the play
-    pointer at vidAudBuf with vidAudRdPrev there and vidPaceRem rem; first: the first-section
-    flag; rd: positions vid_raw_rdv returns in turn (it is trapped); key(mc): a key down;
-    walk: HL vid_run_walk_h returns (trapped); arm: the stop key's arm byte if given.
-    -> (mc, card, A or Stop, rd calls)."""
+               key=None, first=0, left=5, loop=0, walk=None, rdprev=0, arm=None, line=100,
+               pend=0, nocop=0, h=256):
+    """vid_spa_frame alone on a staged 320x256 stereo session, on the clock from cvc line:
+    vidSpaSec / vidRawTag the count and kind, a CRC pending, the card serving data, the paint
+    screen (BACK_BANK) prev, the play pointer at vidAudBuf with vidAudRdPrev + rdprev and
+    vidPaceRem rem; first: spaFirst; rd(i, mc): positions vid_raw_rdv returns in turn (it is
+    trapped); key(mc): a key down; walk: HL vid_run_walk_h returns (trapped); arm: the stop
+    key's arm byte if given; pend: spaPend. -> (mc, card, A or Stop, rd calls)."""
     mc = spa_staged()
+    spa_init(mc, h, 2, phase=line * 1824)
     if arm is not None:
         set_arm(mc, arm)
     base = S("vidAudBuf")
     for name, v in (("vidSpaSec", count), ("vidRawTag", kind), ("l2BackBank", BACK_BANK),
-                    ("l2FrontBank", vc.FRONT_BANK), ("vidDsCrcDue", 1), ("vidPalCtrl", 0),
-                    ("vidPalPending", 0), ("vidLoopMode", loop)):
+                    ("l2FrontBank", vc.FRONT_BANK), ("vidDsCrcDue", 1),
+                    ("vidPalCtrl", S("PAL_L2_FIRST")), ("vidPalPending", 0),
+                    ("vidLoopMode", loop)):
         mc.poke(name, v)
     for name, v in (("vidStrmRunBlkH", run), ("vidPaceRem", rem & 0xFFFF),
                     ("vidAudRdPrev", base + rdprev), ("vidFramesLeft", left)):
         mc.poke16(name, v)
     mc.poke("vidStrmRemainBlk", remain.to_bytes(3, "little"))
-    mc.phys[SCHED_PAGE * SLOT + S("vid_spa_go.first") - 0xC000] = first
+    spa_poke(mc, "spaFirst", first)
+    spa_poke(mc, "spaPend", pend)
+    spa_poke(mc, "spaNoCop", nocop)
     mc.load_phys(BACK_BANK * 0x4000, np.ascontiguousarray(
         prev if prev is not None else np.zeros((320, 256), np.uint8)).tobytes())
     mc.load_phys(vc.FRONT_BANK * 0x4000, bytes(0x14000))
@@ -1404,7 +1716,7 @@ def unit_frame(kind, count, data, rem=-1, prev=None, run=1000, remain=0x12345, r
         traps[S("vid_rl_poll")] = vc.ret_trap(lambda c: None)
     if rd is not None:
         def rdv(cpu):
-            cpu.hl = rd(calls[0])
+            cpu.hl = rd(calls[0], mc)
             calls[0] += 1
             cpu.pc = cpu.pop()
         traps[S("vid_raw_rdv")] = rdv
@@ -1418,8 +1730,9 @@ def unit_frame(kind, count, data, rem=-1, prev=None, run=1000, remain=0x12345, r
     mc.sync()
     mc.before = bytes(mc.phys)
     mc.walks = walks
+    mc.cpu.iff = 1
     try:
-        cpu = mc.run("vid_spa_frame", traps=traps, budget=6_000_000)
+        cpu = crun(mc, "vid_spa_frame", traps)
         out = cpu.a
     except Stop as e:
         out = e
@@ -1429,16 +1742,22 @@ def unit_frame(kind, count, data, rem=-1, prev=None, run=1000, remain=0x12345, r
 
 def frame_allow(extra=()):
     """Writes vid_spa_frame may make: the back surface, page A's block and VR_SCRATCH, the hot
-    cells a frame owns, the DEBUG counters, the stack."""
+    cells a frame owns, the DEBUG counters, l2BackBank and l2FrontBank, the SPA_PAGE cells,
+    the stack."""
     blk, lim = S("VR_SPA") - 0xC000, S("VR_SCHED_LIMIT") - 0xC000
     scr = S("VR_SCRATCH") - 0xC000
     hot = set(hot_cells())
     for name, n in (("vidPaceRem", 2), ("vidSpaPic", 2), ("vidSpaLate", 2), ("vidSpaNone", 2),
-                    ("vidSpaSlip", 1), ("vidPalCtrl", 1)) + tuple(extra):
+                    ("vidSpaSlip", 1), ("vidPalCtrl", 1), ("vidPalPending", 1),
+                    ("vidDsFrmBlk", 1)) + tuple(extra):
         if name in SYMS:
             hot |= {off(name) + k for k in range(n)}
+    l2 = {S(n) for n in ("l2BackBank", "l2FrontBank", "frameCounter")}     # and the clock
+    cells = (S("spaCells") - 0xC000, S("spa_pre") - 0xC000)
     a = {SCHED_PAGE: lambda k: blk <= k < lim or scr <= k < scr + 512,
-         5: lambda k: (STACK - 0x100) - 0xA000 <= k < STACK - 0xA000,
+         5: lambda k: (STACK - 0x100) - 0xA000 <= k < STACK - 0xA000 or k + 0xA000 in l2,
+         4: lambda k: k + 0x8000 in l2,
+         S("SPA_PAGE"): lambda k: cells[0] <= k < cells[1],
          S("VID_PAGE"): lambda k: k in hot}
     for p in range(BACK_BANK * 2, BACK_BANK * 2 + 10):
         a[p] = True
@@ -1456,105 +1775,60 @@ def light_picture(seed=5):
     return prev, data, sps.apply_picture(prev, data), len(data) // 512
 
 
-def case_frame_never_early():
-    """A light kind 2 picture, vid_raw_rdv serving the play pointer in steps of 7 bytes from
-    vidAudBuf + 8000 (across the ring end) with vidPaceRem 300: the routine keeps polling
-    until 301 bytes have played and returns VOP_KFLIP at that poll (44 reads), the pacing
-    cells unchanged, the picture on the back surface. vidPaceRem -5: no read, at once; 0, or
-    the first read past the point: one read. DEBUG: SPA= pictures 1, late 0 or 1. The frame
-    loop runs (sparse frame - kinds, heavy picture) check every switch against its due point."""
-    prev, data, after, n = light_picture()
+def timed_rd(start_line, rem):
+    """A play pointer for unit_frame: 2 bytes a 1792 T tick from the run's start, so D (rem
+    bytes after vidAudRdPrev) falls (rem / 2) ticks in. -> rd(i, mc)."""
     base = S("vidAudBuf")
-    for rem, step, first_at, want_calls, late in ((300, 7, 0, 44, 0), (-5, 7, 0, 0, 1),
-                                                  (0, 7, 0, 1, 1), (300, 7, 400, 1, 1)):
-        what = f"vidPaceRem {rem}, first read +{first_at}"
 
-        def rd(i, first_at=first_at, step=step):
-            return base + (8000 + first_at + i * step) % 8192
-        mc, card, out, calls = unit_frame(2, n, data, rem=rem, prev=prev, rd=rd, rdprev=8000)
-        if out != S("VOP_KFLIP") or calls != want_calls:
-            raise Fail(f"{what}: {out}, {calls} pointer reads, expected VOP_KFLIP after "
-                       f"{want_calls}")
-        if not np.array_equal(surface(mc, BACK_BANK), after) or card.pos != len(card.stream):
-            raise Fail(f"{what}: the picture or the card")
-        if (mc.peek("vidPaceRem", 2), mc.peek("vidAudRdPrev", 2)) != (rem & 0xFFFF, base + 8000):
-            raise Fail(f"{what}: the pacing cells written")
-        if "vidSpaPic" in SYMS and (dbg(mc, "vidSpaPic"), dbg(mc, "vidSpaLate")) != (1, late):
-            raise Fail(f"{what}: SPA pictures/late {dbg(mc, 'vidSpaPic')}/"
-                       f"{dbg(mc, 'vidSpaLate')}")
-        stray_writes(mc.before, bytes(mc.phys), frame_allow())
+    def rd(i, mc):
+        return base + (2 * (mc.now // TICK)) % 8192
+    return rd
 
 
-def case_frame_heavy():
-    """Kinds 3, 1, 0, 2, 2, 2, 2 at 320x256 stereo through vid_run, section 3's paint made
-    1.3 periods long: it switches when its paint ends, section 4's paint starts at once and
-    switches no earlier than its due point (a light picture after a heavy one), and with the
-    modelled handler consuming the sound the ring never runs dry (no under-run tick; DEBUG
-    URUN= 0). Then a paint of 2.3 periods (section 2 of kinds 3, 1, 2, 2, 2, 2): a whole
-    period late, so the pacing drops the deficit; the session plays to its end with every
-    picture right, the next switch a period after the late one; the ring ran dry (the model
-    and DEBUG URUN= see it) and DEBUG SLIP= 1."""
-    kinds = (3, 1, 0, 2, 2, 2, 2)
-    buf, _ = spa_clip(320, 256, 2, kinds, seed=9)
-    mc, card, info = spa_session(buf, 320, 256, 2)
-    a = info["real"]
-    r = spa_run(mc, card, info, stop_loops=99, delays={3: (13 * a // 20 + 1) * TICK})
-    r["a"] = a
-    if r["why"] is None or r["why"][0] != "vid_run.restore":
-        raise Fail(f"heavy: ended with {r['why']}")
-    starts, ends, sw = check_session(mc, r, info, ref_screens(buf), kinds, "heavy")
-    if ends[3] - starts[3] < 1.3 * a or sw[3] <= 3 * a:
-        raise Fail(f"heavy: section 3 painted {starts[3]}..{ends[3]}, switched {sw[3]}")
-    if starts[4] > sw[3] + 80 * 2 or sw[4] < 4 * a:
-        raise Fail(f"heavy: section 4 started {starts[4]} (section 3 switched {sw[3]}), "
-                   f"switched {sw[4]}")
-    if r["urun"]:
-        raise Fail(f"heavy: {r['urun']} under-run ticks")
-    check_counts(mc, r, kinds, ends, info["nsec"], "heavy")
-    # a whole period late: the deficit dropped, picture and sound a period later
-    kinds = (3, 1, 2, 2, 2, 2)
-    buf, _ = spa_clip(320, 256, 2, kinds, seed=11)
-    mc, card, info = spa_session(buf, 320, 256, 2)
-    r = spa_run(mc, card, info, stop_loops=99, delays={2: (23 * a // 20 + 1) * TICK})
-    if r["why"] is None or r["why"][0] != "vid_run.restore" or card.pos != len(card.stream):
-        raise Fail(f"slip: ended with {r['why']}, card at {card.pos} of {len(card.stream)}")
-    want = ref_screens(buf)
-    for g in range(1, info["nsec"]):
-        s = r["snaps"][g + 1] if g + 1 < len(r["snaps"]) else None
-        if s is not None and not np.array_equal(s["phys_f"], want[g][0]):
-            raise Fail(f"slip: section {g} front surface differs")
-    sw = {g: switches(mc, r, g)[0][0][2] for g in range(1, info["nsec"])}
-    if sw[3] < sw[2] + a or abs(sw[4] - sw[3] - a) > 4:
-        raise Fail(f"slip: switches {sw}, expected section 3 a period after section 2")
-    if "vidSpaSlip" in SYMS and (dbg(mc, "vidSpaSlip", 1) != 1 or not dbg(mc, "vidUrunCnt")):
-        raise Fail(f"slip: SLIP= {dbg(mc, 'vidSpaSlip', 1)}, URUN= {dbg(mc, 'vidUrunCnt')}, "
-                   f"expected 1 and the under-run counted")
-    if not r["urun"]:
-        raise Fail("slip: the model saw no under-run past the one-period margin")
+def l2_cpu_writes(mc):
+    return [(t, v) for n, v, _c, _s, t, src in mc.wlog if n == NR_L2_BANK and src == "cpu"]
 
 
-def case_frame_none():
-    """Kinds 3, 1, 3, 3, 3, 0 at 320x256 stereo: the three kind 3 sections in a row write no
-    NR $12 and no palette register and leave both surfaces as they were; the sound runs on
-    (no under-run) and section 5 still switches at its due point; DEBUG: 4 kind 3 sections."""
-    kinds = (3, 1, 3, 3, 3, 0)
-    buf, _ = spa_clip(320, 256, 2, kinds, seed=3)
-    mc, card, info = spa_session(buf, 320, 256, 2)
-    r = spa_run(mc, card, info, stop_loops=99)
-    r["a"] = info["real"]
-    if r["why"] is None or r["why"][0] != "vid_run.restore":
-        raise Fail(f"no picture: ended with {r['why']}")
-    _st, ends, _sw = check_session(mc, r, info, ref_screens(buf), kinds, "no picture")
-    for g in (2, 3, 4):
-        l2, pal = switches(mc, r, g)
-        same = all(np.array_equal(r["snaps"][g + 1][k], r["snaps"][2][k])
-                   for k in ("phys_f", "phys_b"))
-        if l2 or pal or not same:
-            raise Fail(f"no picture: section {g}: NR $12 {l2}, palette {pal[:3]}, surfaces "
-                       f"kept {same}")
-    if r["urun"]:
-        raise Fail(f"no picture: {r['urun']} under-run ticks")
-    check_counts(mc, r, kinds, ends, info["nsec"], "no picture")
+def case_switch_on_time():
+    """A light kind 2 picture ready early (vid_spa_frame alone, the play pointer advancing
+    with the clock, no switch pending): D at a window line switches by the CPU at D (within
+    one poll pass and the write), in that window; D at a picture row switches on the topm line
+    of the window before D, never before D - E; DEBUG spaSwDir counts it. Full screen and 136
+    rows (the window through line 0)."""
+    prev, data, after, n = light_picture()
+    for h in (256, 136):
+        win = sw.Window(h, sw.Raster(311, 1824, TICK_CVC, TICK_T, 700))
+        e = want_early(311, h, 0)
+        for target in ("window", "rows"):
+            # D at line Ld: a window line 10 lines in, or 40 lines into the rows
+            ld = (win.bot_c + 10) % 311 if target == "window" else (win.top_c + 40) % 311
+            start = (win.top_c + 5) % 311 if target == "window" else (win.bot_c + 20) % 311
+            gap_t = ((ld - start) % 311) * 1824 + 700
+            rem = 2 * (gap_t // TICK)
+            if rem > e and target == "rows":
+                pass
+            what = f"h {h}, D in the {target}"
+            mc, card, out, _calls = unit_frame(2, n, data, rem=rem, prev=prev,
+                                               rd=timed_rd(start, rem), line=start, h=h)
+            if out != S("VOP_FEND") or not np.array_equal(surface(mc, BACK_BANK), after):
+                raise Fail(f"{what}: {out}, the picture")
+            ws = l2_cpu_writes(mc)
+            d_t = start * 1824 + (rem // 2) * TICK
+            if len(ws) != 1 or ws[0][1] != BACK_BANK:
+                raise Fail(f"{what}: CPU NR $12 writes {ws}")
+            t, ln = ws[0][0], mc.raster(ws[0][0])[0]
+            if not win.in_window(ln) or in_rows(t, h, mc.raster):
+                raise Fail(f"{what}: switched at cvc {ln}, outside the window")
+            if target == "window" and not 0 <= t - d_t <= 1200:
+                raise Fail(f"{what}: switched {t - d_t} T after D")
+            if target == "rows":
+                lo = d_t - e * 896
+                if ln != win.topm or t < lo or t > d_t:
+                    raise Fail(f"{what}: switched at cvc {ln} ({d_t - t} T before D), expected "
+                               f"the topm line {win.topm}, not before D - E")
+            if dbg(mc, "spaSwDir") not in (None, 1):
+                raise Fail(f"{what}: spaSwDir {dbg(mc, 'spaSwDir')}")
+            stray_writes(mc.before, bytes(mc.phys), frame_allow())
 
 
 def case_frame_bad_count():
@@ -1562,10 +1836,10 @@ def case_frame_bad_count():
     count 0 (no read), one less than the picture uses (stops at the open past the count, that
     sector unread), one more (the decoder ends with a sector left unread); kind 0 at 159 and
     161, kind 1 at 160, kind 3 at 1 (no read); kind 2 past vidStrmRemainBlk (no read): each a
-    stop through vid_dec_abort_pos, no write outside the back surface and the cells a frame
-    owns. Controls: the right count returns VOP_KFLIP with the picture applied, card at its
+    stop through vid_dec_abort_pos, no write outside the paint screen and the cells a frame
+    owns. Controls: the right count returns VOP_FEND with the picture applied, card at its
     end, the fast open; a run shorter than the picture takes the counted open (one walk);
-    kind 1 at 161 is the raw picture and its palette sector."""
+    kind 1 at 161 is the raw picture and its palette sector, its palette riding the switch."""
     prev, data, after, n = light_picture(seed=8)
     op, ovr = S("VID_ERR_OP"), S("VID_ERR_SRCOVR")
     pad = data + bytes(512)
@@ -1590,32 +1864,45 @@ def case_frame_bad_count():
         mc, card, out, _ = unit_frame(2, n, data, prev=prev, run=run, walk=500)
         entry = mc.peek("vr_sector_n", 2)
         want_e = S("VR_ENT_FAST") if not walks else S("VR_ENT_CROSS")
-        if out != S("VOP_KFLIP") or card.pos != len(card.stream) or len(mc.walks) != walks \
+        if out != S("VOP_FEND") or card.pos != len(card.stream) or len(mc.walks) != walks \
                 or entry != want_e or not np.array_equal(surface(mc, BACK_BANK), after):
             raise Fail(f"kind 2 run {run}: {out}, card {card.pos}/{len(card.stream)}, walks "
                        f"{len(mc.walks)}, entry ${entry:04X}")
         stray_writes(mc.before, bytes(mc.phys), frame_allow())
     px = bytes((i * 7 + 3) & 255 for i in range(320 * 256))
     mc, card, out, _ = unit_frame(1, 161, bytes(range(256)) * 2 + px, prev=prev)
-    if out != S("VOP_KFLIP") or card.pos != len(card.stream) or mc.peek("vidPalPending") != 1 \
-            or not np.array_equal(surface(mc, BACK_BANK), sps.to_memory(px, 320, 256)):
+    p43 = [x for x in mc.wlog if x[0] == 0x43]
+    if out != S("VOP_FEND") or card.pos != len(card.stream) or mc.peek("vidPalPending") \
+            or mc.peek("vidPalCtrl") != S("PAL_L2_FIRST") ^ 0x44 \
+            or not np.array_equal(surface(mc, BACK_BANK), sps.to_memory(px, 320, 256)) \
+            or len(p43) != 1 or p43[0][1] != S("PAL_L2_FIRST") ^ 0x40:
         raise Fail(f"kind 1 count 161: {out}, card {card.pos}/{len(card.stream)}, pending "
-                   f"{mc.peek('vidPalPending')}")
+                   f"{mc.peek('vidPalPending')}, control ${mc.peek('vidPalCtrl'):02X}, NR $43 "
+                   f"{p43}")
+    words = mc.progs[-1][1] if mc.progs else []
+    direct = [x for x in mc.wlog if x[0] == 0x43 and x[1] == S("PAL_L2_FIRST") ^ 0x44]
+    if not direct and cm.move(0x43, S("PAL_L2_FIRST") ^ 0x44) not in words:
+        raise Fail(f"kind 1 count 161: the new palette rides neither a direct write nor the "
+                   f"copper program {[hex(w) for w in words]}")
 
 
 def case_frame_stop_key():
-    """The stop key in the hold: vid_spa_frame with the play pointer never reaching the point
-    returns VOP_KFLIP at the first poll that sees a key down. Through vid_run (kinds 3, 1, 0,
-    2, 2, 2 at 320x256 stereo), a key down from part way into section 3's hold: section 3
-    switches before its due point, at once, and the frame loop then stops at vid_run.restore
-    without decoding another section."""
+    """The stop key ends the switch waits: vid_spa_frame with the play pointer never reaching
+    D returns VOP_FEND at the first pass that sees an armed key down (7 key reads, 6 pointer
+    reads, one more in DEBUG for the late count), the switch armed as for a due picture.
+    Through vid_run (kinds 3, 1, 2, 2, 2, 2 at 320x256 stereo), a key down from part way into
+    section 3's wait: the frame loop stops at vid_run.restore without starting section 4."""
     prev, data, _after, n = light_picture()
     base = S("vidAudBuf")
     seen = []
-    mc, card, out, calls = unit_frame(2, n, data, rem=300, prev=prev, rd=lambda i: base + 10,
+    dl = 1 if "vidSpaLate" in SYMS else 0
+    mc, card, out, calls = unit_frame(2, n, data, rem=300, prev=prev,
+                                      rd=lambda i, m: base + 10,
                                       key=lambda m: seen.append(1) or len(seen) > 6, arm=0xFF)
-    if out != S("VOP_KFLIP") or len(seen) != 7 or calls != 7:
-        raise Fail(f"unit: {out}, {len(seen)} key reads, {calls} pointer reads, expected 7, 7")
+    sws = l2_cpu_writes(mc)
+    if out != S("VOP_FEND") or len(seen) != 7 or calls != 6 + dl or not (sws or mc.progs):
+        raise Fail(f"unit: {out}, {len(seen)} key reads, {calls} pointer reads, switch "
+                   f"{sws or mc.progs}; expected 7, {6 + dl}")
     kinds = (3, 1, 2, 2, 2, 2)
     buf, _ = spa_clip(320, 256, 2, kinds, seed=4)
     mc, card, info = spa_session(buf, 320, 256, 2)
@@ -1627,14 +1914,12 @@ def case_frame_stop_key():
             hold3["at"] = m.consumed
         return "at" in hold3
     mc.key = key
-    r = spa_run(mc, card, info, stop_loops=99)
-    if r["why"] is None or r["why"][0] != "vid_run.restore" or "at" not in hold3:
-        raise Fail(f"loop: ended with {r['why']}, key at {hold3}")
-    l2, _ = switches(mc, r, 3)
+    r = spa_run(mc, card, info, stop_loops=999)
     starts = by_section(r, "start")
-    if len(l2) != 1 or not hold3["at"] <= l2[0][2] < 3 * a or max(starts) != 3:
-        raise Fail(f"loop: key at {hold3['at']}, section 3 switched {l2}, due {3 * a}, "
-                   f"sections started {sorted(starts)}")
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or "at" not in hold3 \
+            or max(starts) != 3:
+        raise Fail(f"loop: ended with {r['why']}, key at {hold3}, sections started "
+                   f"{sorted(starts)}")
 
 
 def key_calls(seq, arm=0):
@@ -1655,26 +1940,21 @@ def key_run(key, kinds=(3, 1, 2, 2, 2, 2), seed=4):
     buf, _ = spa_clip(320, 256, 2, kinds, seed=seed)
     mc, card, info = spa_session(buf, 320, 256, 2)
     mc.key = key
-    return mc, card, info, spa_run(mc, card, info, stop_loops=99), buf
+    return mc, card, info, spa_run(mc, card, info, stop_loops=999), buf
 
 
 def stopped_at(mc, r, info, g, what):
-    """The run ended at vid_run.restore after section g, whose switch came early (the hold
-    ended by the key)."""
-    a = info["real"]
+    """The run ended at vid_run.restore after section g, no later section started."""
     starts = by_section(r, "start")
-    l2, _ = switches(mc, r, g)
-    if r["why"] is None or r["why"][0] != "vid_run.restore" or max(starts) != g \
-            or len(l2) != 1 or l2[0][2] >= g * a:
-        raise Fail(f"{what}: ended with {r['why']}, sections started {sorted(starts)}, "
-                   f"section {g} switched {l2}, due {g * a}")
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or max(starts) != g:
+        raise Fail(f"{what}: ended with {r['why']}, sections started {sorted(starts)}")
 
 
 def case_key_held_start():
     """A key down when the clip starts: vid_key_any reports no stop at any of 8 readings with
     the key held, nor after down, down, idle, down. Through vid_run (kinds 3, 1, 2, 2, 2, 2,
-    320x256 stereo), the key held for the whole clip: every section plays and switches at its
-    due point (no early hold end), the card read to its end, the run ends at the drain."""
+    320x256 stereo), the key held for the whole clip: every section plays and switches by the
+    rule (no wait ended by the key), the card read to its end, the run ends at the drain."""
     for seq in ((True,) * 8, (True, True, False, True)):
         got, _ = key_calls(seq)
         if any(got):
@@ -1683,16 +1963,15 @@ def case_key_held_start():
     mc, card, info, r, buf = key_run(lambda m: True, kinds)
     if r["why"] is None or r["why"][0] != "vid_run.restore" or card.pos != len(card.stream):
         raise Fail(f"held: ended with {r['why']}, card at {card.pos} of {len(card.stream)}")
-    r["a"] = info["real"]
-    check_session(mc, r, info, ref_screens(buf), kinds, "held")
+    check_switches(mc, r, info, ref_pictures(buf), "held")
+    check_timing(mc, r, info, kinds, "held")
 
 
 def case_key_release_arms():
     """Two idle readings in a row at vid_key_any arm the stop key; the next key down stops:
     down, down, idle, idle, down stops at the last reading only, and idle, idle, down (no key
     at the start) likewise. Through vid_run: down in section 0, idle in 1 and 2, down from 3:
-    section 3's hold ends at once and the clip stops after it; idle in 0 and 1, down from 2:
-    stops after section 2."""
+    the clip stops after section 3; idle in 0 and 1, down from 2: stops after section 2."""
     for seq in ((True, True, False, False, True), (False, False, True)):
         got, _ = key_calls(seq)
         if got != [False] * (len(seq) - 1) + [True]:
@@ -1731,52 +2010,430 @@ def case_key_clip_start():
 
 
 def case_key_hold_poll():
-    """spa_hold's poll never arms and stops only armed: a light kind 2 picture, the play
-    pointer reaching the release point at the 44th read (vidPaceRem 300, steps of 7). A key
-    down, not armed: held to that read, the arm byte still 0; idle after one idle reading
-    (arm 1): held to it, the arm byte still 1; armed ($FF) and a key down: the hold ends at
-    the first poll (one read)."""
+    """The switch waits' poll never arms and stops only armed: a light kind 2 picture, the
+    play pointer reaching D at the 44th read (vidPaceRem 300, steps of 7), the beam in the
+    rows. A key down, not armed: waits to that read, the arm byte still 0; idle after one
+    idle reading (arm 1): to it, the arm byte still 1; armed ($FF) and a key down: the wait
+    ends before any pointer read but DEBUG's late count."""
     prev, data, _after, n = light_picture()
     base = S("vidAudBuf")
+    dl = 1 if "vidSpaLate" in SYMS else 0
 
-    def rd(i):
+    def rd(i, mc):
         return base + (8000 + i * 7) % 8192
     for what, key, arm, want in (("down, not armed", True, 0, 44), ("idle, arm 1", False, 1, 44),
-                                 ("down, armed", True, 0xFF, 1)):
+                                 ("down, armed", True, 0xFF, dl)):
         mc, card, out, calls = unit_frame(2, n, data, rem=300, prev=prev, rd=rd, rdprev=8000,
-                                          key=lambda m, k=key: k, arm=arm)
+                                          key=lambda m, k=key: k, arm=arm, line=60)
         after = mc.peek(ARM) if ARM in SYMS else None
-        if out != S("VOP_KFLIP") or calls != want or (arm != 0xFF and after != arm):
+        if out != S("VOP_FEND") or calls != want or (arm != 0xFF and after != arm):
             raise Fail(f"{what}: {out}, {calls} pointer reads, arm byte {after}; expected "
-                       f"VOP_KFLIP after {want}, arm byte {arm}")
+                       f"VOP_FEND after {want}, arm byte {arm}")
+
+
+LOOPK = (3, 1, 0, 0, 2, 3, 2)
 
 
 def case_frame_loop():
-    """Loop mode, kinds 3, 1, 0, 2, 3, 2 at 320x256 stereo, two passes and the next pass's
-    first section through vid_run; vid_loop_rewind is modelled (its direct path: the card past
-    the pass header block, a CRC pending, the run and the whole-pass remain reset, the frame
-    bound charged the block): every section of both passes leaves the surfaces the reference
-    keeps across the pass and switches where it does; the timing runs on across the pass -
-    section g's paint starts once (g - 1) periods have played and it switches at g periods or
-    its paint's end, so the first section's lead is taken once, not per pass; no under-run;
-    DEBUG: PASS 2, the counters over both passes."""
-    buf, _ = spa_clip(320, 256, 2, KINDS6, seed=21)
+    """Loop mode, kinds 3, 1, 0, 0, 2, 3, 2 (each pass opens 1, 0, 0) at 320x256 stereo, two passes and the next pass's
+    first section through vid_run; vid_loop_rewind is modelled: every switch shows the
+    reference's next picture across the passes, every invariant holds; the pass's last
+    switch is made before the next pass starts (no switch pending at the rewind), spaIdx 0
+    and spaPend, spaPendPal 0 there; the timing runs on across the pass (the lead taken
+    once); no under-run; DEBUG: PASS 2, the counters over both passes."""
+    buf, _ = spa_clip(320, 256, 2, LOOPK, seed=21)
     mc, card, info = spa_session(buf, 320, 256, 2, loop=True, passes=2)
     n = info["nsec"]
+    rewinds = []
     r = spa_run(mc, card, info, stop_loops=2 * n)
-    r["a"] = info["real"]
     if r["why"] is not None:
         raise Fail(f"loop: stopped with {r['why']}")
     rw = [e for e in r["events"] if e[0] == "rewind"]
     if [e[1] for e in rw] != [n - 1, 2 * n - 1]:
         raise Fail(f"loop: rewinds at sections {[e[1] for e in rw]}")
-    want = ref_screens(buf, passes=2)
-    _st, ends, _sw = check_session(mc, r, info, want, KINDS6, "loop")
+    sws = check_switches(mc, r, info, ref_pictures(buf, 3), "loop", pending_ok=True)
+    for e in rw:
+        before = [s for s in sws if s[0] <= e[2]]
+        pics_before = sum(1 for g in range(e[1] + 1) if LOOPK[g % n] != 3)
+        if len(before) != pics_before:
+            raise Fail(f"loop: {len(before)} switches before the rewind at section {e[1]}, "
+                       f"{pics_before} pictures painted")
+        rewinds.append(e)
+    if r["rewind_cells"] != [(0, 0, 0)] * 2:
+        raise Fail(f"loop: spaIdx, spaPend, spaPendPal at the rewinds {r['rewind_cells']}")
+    check_timing(mc, r, info, LOOPK, "loop")
     if r["urun"]:
         raise Fail(f"loop: {r['urun']} under-run ticks")
-    check_counts(mc, r, KINDS6, ends, 2 * n, "loop")
+    check_counts(mc, r, LOOPK, 2 * n, "loop")
     if "vidLoopPass" in SYMS and mc.peek("vidLoopPass") != 2:
         raise Fail(f"loop: vidLoopPass {mc.peek('vidLoopPass')}")
+
+
+def case_switch_rows():
+    """Never in the picture rows, one a window, three screens: kinds 3, 1, 0, 0, 2, 2, 3, 2, 2,
+    1, 0, 0, 2 at h 256 and 136, stereo and mono, random paint delays (0 to 1.4 periods):
+    every invariant of check_switches (each switch shows nxv2dec's next picture from a bank
+    neither shown nor pending at any paint's MMU2 write, palettes ride their switch)."""
+    kinds = (3, 1, 0, 0, 2, 2, 3, 2, 2, 1, 0, 0, 2)
+    rng = random.Random(31)
+    for h in (256, 136):
+        for ch in (2, 1):
+            real = nxv2enc.audio_layout(25, ch, raw=True)[2]
+            tpb = TICK // (2 if ch == 2 else 1)
+            delays = {g: int(rng.random() * 1.4 * real * tpb) for g in range(2, len(kinds))
+                      if kinds[g] != 3 and rng.random() < 0.6}
+            what = f"h {h} {form_of(ch)}"
+            mc, card, info, r, buf, sws = run_clip(kinds, 320, h, ch, seed=h + ch,
+                                                   delays=delays, what=what, urun_ok=True)
+            check_timing(mc, r, info, kinds, what)
+
+
+def case_switch_late():
+    """A late picture deferred: kinds 3, 1, 0, 2, 2, 2, section 3's paint made to end in the
+    picture rows after D: its switch is made by the copper at the next bot_c (program A, the
+    NR $12 write 52-53 T into that line) and section 4's paint starts before that switch."""
+    kinds = (3, 1, 0, 2, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    for extra in range(0, 311, 37):
+        buf, _ = spa_clip(320, 256, 2, kinds, seed=40)
+        mc, card, info = spa_session(buf, 320, 256, 2, phase=0)
+        r = spa_run(mc, card, info, stop_loops=999,
+                    delays={3: int(1.1 * real * 896) + extra * 1824})
+        sws = check_switches(mc, r, info, ref_pictures(buf), "late")
+        post = [p for p in r["posts"] if p["section"] == 3][0]
+        ln = mc.raster(post["ready"])[0]
+        if info["win"].in_window(ln) or post["at"] < post["due"]:
+            continue
+        k = [p["section"] for p in r["posts"]].index(3)
+        t, v, src, c = sws[k]
+        cvc, hc = mc.raster(t)
+        start4 = [m[2] for m in r["marks"] if m[0] == "vid_spa_frame" and m[1] == 4][0]
+        if src != "cu" or cvc != info["win"].bot_c or not 48 <= hc * 4 + (t % 4) <= 56 \
+                or not start4 < t:
+            raise Fail(f"late: switch by the {src} at cvc {cvc} hc {hc}, section 4 started "
+                       f"{start4 - t} T from it")
+        return
+    raise Fail("late: no delay ended section 3's paint in the rows after D")
+
+
+def case_switch_next():
+    """Program B: kinds 3, 1, 0, 0, 2, 2, 2, section 4's paint 0.85 periods: section 5, light,
+    ready after its due point inside the window of section 4's switch, is switched by the
+    copper (a program opening WAIT top_c, WAIT bot_c) at bot_c of the next window, 52-53 T into
+    the line; DEBUG spaSwNext 1."""
+    kinds = (3, 1, 0, 0, 2, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    mc, card, info, r, buf, sws = run_clip(kinds, seed=41, what="next",
+                                           delays={4: int(0.85 * real * 896)})
+    win = info["win"]
+    for k, (t, v, src, _c) in enumerate(sws):
+        prog = [w for tp, w in mc.progs if tp < t]
+        if src == "cu" and prog and len(prog[-1]) > 1 and prog[-1][1] & 0x8000:
+            cvc, hc = mc.raster(t)
+            if prog[-1][0] != 0x8000 | win.top_c or cvc != win.bot_c \
+                    or not 52 <= t % mc.raster.line_t <= 53 or k == 0:
+                raise Fail(f"next: program {[hex(w) for w in prog[-1]]}, switch at cvc {cvc} "
+                           f"T {t % mc.raster.line_t} into the line")
+            if "spaSwNext" in SYMS and dbg(mc, "spaSwNext") != 1:
+                raise Fail(f"next: spaSwNext {dbg(mc, 'spaSwNext')}")
+            return
+    raise Fail("next: no program B switch")
+
+
+def case_switch_screen_wait():
+    """Screen wait: a picture whose paint ends while the previous picture's copper switch is
+    pending arms nothing until NR $12 reads that bank (the next switch lands after it) and
+    DEBUG spaWScr counts it: kinds 3, 1, 0, 2, 2, 2 with section 3 late and section 4 empty
+    of work."""
+    kinds = (3, 1, 0, 2, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    for extra in range(0, 311, 29):
+        buf, _ = spa_clip(320, 256, 2, kinds, seed=42)
+        mc, card, info = spa_session(buf, 320, 256, 2, phase=0)
+        r = spa_run(mc, card, info, stop_loops=999,
+                    delays={3: int(1.0 * real * 896) + extra * 1824})
+        sws = check_switches(mc, r, info, ref_pictures(buf), "screen wait")
+        posts = r["posts"]
+        k = [p["section"] for p in posts].index(4)
+        if posts[k]["t"] < sws[k - 1][0]:          # section 4's paint ended with 3 pending
+            if posts[k]["ready"] < sws[k - 1][0]:
+                raise Fail(f"screen wait: section 4 ready {posts[k]['ready']} before section "
+                           f"3's switch {sws[k - 1][0]}")
+            if "spaWScr" in SYMS and not dbg(mc, "spaWScr"):
+                raise Fail("screen wait: spaWScr 0")
+            return
+    raise Fail("screen wait: no run ended section 4's paint with section 3 pending")
+
+
+def case_switch_palette_wait():
+    """Palette wait: kinds 3, 1, 1, 0, 2 with section 1 (a full picture, late by itself) still program pending when
+    section 2's kind 1 starts): no NR $40, $41, $43, $44 write by the CPU while a palette-
+    carrying program is armed (from its start to its NR $12), section 2's palette loads after
+    section 1's switch, and DEBUG spaWPal counts it; each new palette lands with its picture."""
+    kinds = (3, 1, 1, 0, 2)
+    for extra in range(0, 311, 31):
+        buf, _ = spa_clip(320, 256, 2, kinds, seed=43)
+        mc, card, info = spa_session(buf, 320, 256, 2, phase=0)
+        r = spa_run(mc, card, info, stop_loops=999,
+                    delays={1: extra * 1824})
+        sws = check_switches(mc, r, info, ref_pictures(buf), "palette wait")
+        armed = []
+        for tp, words in mc.progs:
+            if cm.move(0x43, 0) >> 8 in [w >> 8 for w in words]:
+                b = [w & 0xFF for w in words if w >> 8 == NR_L2_BANK][0]
+                land = [t for t, v, *_ in sws if v == b and t > tp]
+                armed.append((tp, land[0] if land else 1 << 60))
+        for n, v, _c, _s, t, src in mc.wlog:
+            if src == "cpu" and n in PAL_NRS and any(a < t < b for a, b in armed):
+                raise Fail(f"palette wait: NR ${n:02X} written by the CPU at {t} while a "
+                           f"palette program was armed {armed}")
+        if armed and "spaWPal" in SYMS and dbg(mc, "spaWPal"):
+            return
+        if armed and "spaWPal" not in SYMS:
+            return
+    raise Fail("palette wait: no run had section 2 wait for section 1's palette")
+
+
+def case_switch_copper_absent():
+    """The copper absent: kinds 3, 1, 0, 2, 2, 2, 1, 0 at h 256 and 136: the first copper
+    switch never comes, the screen wait ends after SPA_TO_FIELDS fields, the copper is stopped
+    and every switch from then on is the CPU's at a window start: all outside the rows, one a
+    window, the clip completes; DEBUG spaTo 1."""
+    kinds = (3, 1, 0, 2, 2, 2, 1, 0)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    for h in (256, 136):
+        mc, card, info, r, buf, sws = run_clip(kinds, 320, h, 2, seed=44 + h, copper=False,
+                                               delays={3: int(1.1 * real * 896)},
+                                               what=f"no copper h {h}", urun_ok=True)
+        if any(src != "cpu" for _t, _v, src, _c in sws):
+            raise Fail(f"no copper h {h}: a copper switch")
+        if "spaTo" in SYMS and (dbg(mc, "spaTo") != 1 or spa_peek(mc, "spaNoCop") != 1):
+            raise Fail(f"no copper h {h}: spaTo {dbg(mc, 'spaTo')}, spaNoCop "
+                       f"{spa_peek(mc, 'spaNoCop')}")
+
+
+def case_switch_stop_key():
+    """The stop key during the D - E wait and during a pending copper switch: the session
+    stops after that section; in the restore body the copper is stopped before NR $12 is
+    restored and no copper write lands after that stop."""
+    kinds = (3, 1, 0, 2, 2, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    for what, g, delays, at in (("D - E wait", 3, {}, -900),
+                                ("pending copper", 3, {3: int(1.1 * real * 896)}, 40)):
+        buf, _ = spa_clip(320, 256, 2, kinds, seed=45)
+        mc, card, info = spa_session(buf, 320, 256, 2, phase=0)
+        set_arm(mc, 0xFF)
+        mark = {}
+
+        def key(m, g=g, at=at):
+            if m.section == g and m.consumed >= g * real + at:
+                mark.setdefault("at", m.consumed)
+            return "at" in mark
+        mc.key = key
+        r = spa_run(mc, card, info, stop_loops=999, delays=delays, teardown=True)
+        starts = by_section(r, "start")
+        if r["restore_t"] is None or max(starts) != g or r["why"][0] == "budget":
+            raise Fail(f"{what}: {r['why']}, sections started {sorted(starts)}")
+        after = [x for x in mc.wlog if x[4] >= r["restore_t"]]
+        stop = [x[4] for x in after if x[0] == 0x62 and x[1] >> 6 == 0 and x[5] == "cpu"]
+        n12 = [x[4] for x in after if x[0] == NR_L2_BANK and x[5] == "cpu"]
+        late = [x for x in after if x[5] == "cu" and stop and x[4] > stop[0]]
+        if not stop or not n12 or stop[0] > n12[0] or late:
+            raise Fail(f"{what}: copper stop at {stop[:1]}, NR $12 restore at {n12[:1]}, "
+                       f"copper writes after the stop {late}")
+
+
+def case_switch_kind3_pending():
+    """A kind 3 section while a switch is pending: kinds 3, 1, 0, 2, 3, 2, 2 with section 3
+    late: the kind 3 section arms nothing, the pending switch lands, section 5's switch
+    follows it; every invariant holds."""
+    kinds = (3, 1, 0, 2, 3, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    mc, card, info, r, buf, sws = run_clip(kinds, seed=46, what="kind 3 pending",
+                                           delays={3: int(1.1 * real * 896)})
+    if [x for x in mc.wlog if x[3] == 4 and x[0] == 0x62 and x[1] == 0x40]:
+        raise Fail("kind 3 pending: section 4 started a copper program")
+
+
+def case_switch_end_pending():
+    """The play-once clip's last picture late (its switch pending when its spa_post would
+    return): the switch is made before the drain ends and before teardown; the last picture
+    is shown (the switch count equals the pictures)."""
+    kinds = (3, 1, 0, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    mc, card, info, r, buf, sws = run_clip(kinds, seed=47, what="end pending",
+                                           delays={4: int(1.15 * real * 896)})
+    if not sws or sws[-1][0] >= r["restore_t"]:
+        raise Fail(f"end pending: last switch {sws[-1:]} not before the teardown")
+
+
+def case_switch_other_rasters():
+    """L = 312 (1792 T lines) and L = 264 (1824 T): kinds 3, 1, 0, 2, 2, 2, 2 with random
+    paint delays, h 256 and 136: never in the rows, one a window, the right pictures."""
+    kinds = (3, 1, 0, 2, 2, 2, 2)
+    rng = random.Random(48)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    for lines, lt in ((312, 1792), (264, 1824)):
+        for h in (256, 136):
+            delays = {g: int(rng.random() * 1.3 * real * 896) for g in range(2, 7)}
+            run_clip(kinds, 320, h, 2, seed=lines + h, delays=delays, lines=lines, line_t=lt,
+                     what=f"L {lines} h {h}", urun_ok=True)
+
+
+def model_check(mc, r, info, sws, poll_t, arm_t):
+    """Each picture's machine switch against SwitchModel.switch for the machine's own ready
+    time, due point and previous switch. A direct switch is the sample of the pass that
+    decided it. -> [(section, machine s, model s, how, model how, decision to write T)]."""
+    lines, lt = info["lines"], info["line_t"]
+    arm = r["arm"]
+    lat = (arm - (TICK_CVC * lt + TICK_T)) % (lines * lt)
+    ras = sw.Raster(lines, lt, TICK_CVC, TICK_T, lat)
+    form = form_of(info["ch"])
+    m = sw.SwitchModel(info["h"], form, ras, poll_t=poll_t, arm_t=arm_t)
+    tpb = TICK / (2 if info["ch"] == 2 else 1)
+    m.early_t = info["early"] * tpb
+    ticks = r["ticks"]
+    out, prev_s = [], None
+    for k, p in enumerate(r["posts"]):
+        if k >= len(sws) or "ready" not in p:
+            break
+        due = next((t for c, t in ticks if c >= p["due"]), None)
+        if due is None:
+            break
+        t, v, src, _c = sws[k]
+        lat = 0
+        if src == "cpu":
+            how = "direct"
+            # the deciding pass's sample: its play pointer read when D had passed, else its
+            # cvc read (the topm line)
+            ps = [m[2] for m in r["marks"] if m[0] == "spa_post.poll" and m[2] < t][-1]
+            rd = min(m[2] for m in r["marks"] if m[0] == "vid_raw_rdv" and m[2] > ps)
+            cv = min(m[2] for m in r["marks"] if m[0] == "spa_cvc" and m[2] > rd)
+            dec = rd if rd >= due else cv
+            lat, t = t - dec, dec
+        else:
+            prog = [w for tp, w in mc.progs if tp < t][-1]
+            how = "next" if prog[1] & 0x8000 else "copper"
+        res = m.switch(p["ready"] - arm, due - arm,
+                       None if prev_s is None else m.window_id(prev_s), prev_s)
+        out.append((p["section"], t - arm, res.s, how, res.how, lat))
+        prev_s = t + lat - arm
+    return out
+
+
+def pass_t(r, label):
+    """Median T between successive arrivals at a label with no other label between."""
+    ms = [m for m in r["marks"] if m[0] not in SAMPLES]
+    d = sorted(b[2] - a[2] for a, b in zip(ms, ms[1:]) if a[0] == b[0] == label)
+    return d[len(d) // 2] if d else None
+
+
+def case_switch_model():
+    """Model agreement: 40 sections (kinds 3, 1, 0, 0 then kind 2), random paint delays (0 to
+    1.2 periods), 320x256 stereo: for every picture the machine's switch is within poll_t +
+    100 T of SwitchModel.switch given the machine's ready time, due point and previous switch
+    (poll_t the machine's measured poll pass, arm_t its copper arm), and how is equal; a
+    direct switch is compared at the deciding sample of its pass (the play pointer read, or
+    the cvc read on the topm line); its write follows by the decision-to-write path."""
+    kinds = (3, 1, 0, 0) + (2,) * 36
+    rng = random.Random(49)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    delays = {g: int(rng.random() * 1.2 * real * 896) for g in range(4, 40)}
+    mc, card, info, r, buf, sws = run_clip(kinds, seed=49, delays=delays, what="model",
+                                           urun_ok=True)
+    poll_t = pass_t(r, "spa_post.poll")
+    rows = model_check(mc, r, info, sws, poll_t, SPA_COST.get("arm", 0))
+    bad = [x for x in rows if x[3] != x[4] or abs(x[1] - x[2]) > poll_t + 100]
+    MODEL_ROWS[:] = rows
+    if bad or len(rows) < 30:
+        raise Fail(f"model: poll {poll_t} T, {len(rows)} pictures compared, disagreements "
+                   f"(section, machine, model, how, model how): {bad[:6]}")
+
+
+SPA_COST = {}
+SAMPLES = ("vid_raw_rdv", "spa_cvc")
+MODEL_ROWS = []
+
+
+def case_switch_costs():
+    """T of the switch path on a clocked session (recorded for the encoder's constants): the
+    trampoline and spa_pre for a picture with no wait (vid_spa_frame to vid_spa_go), spa_post
+    to its first poll, a step 2 pass, a step 3 pass, the direct path from the deciding pass's
+    start to the write, the copper loads, the longest interrupt-off span in SPA_PAGE code."""
+    kinds = (3, 1, 0, 0) + (2,) * 8
+    mc, card, info, r, buf, sws = run_clip(kinds, seed=50, what="costs")
+    ms = [m for m in r["marks"] if m[0] not in SAMPLES]
+    pre = [b[2] - a[2] for a, b in zip(ms, ms[1:]) if a[0] == "vid_spa_frame"
+           and b[0] == "vid_spa_go"]
+    first = [b[2] - a[2] for a, b in zip(ms, ms[1:]) if a[0] == "spa_post"
+             and b[0] in ("spa_post.ready",)]
+    w2 = [b[2] - a[2] for a, b in zip(ms, ms[1:]) if a[0] == "spa_post.ready"
+          and b[0] == "spa_post.w2"]
+    SPA_COST["pre"] = min(pre)
+    SPA_COST["post"] = min(first) + min(w2)
+    SPA_COST["w2"] = pass_t(r, "spa_post.w2")
+    SPA_COST["poll"] = pass_t(r, "spa_post.poll")
+    cpu_w = l2_cpu_writes(mc)
+    dirs = []
+    for t, _v in cpu_w:
+        before = [m for m in ms if m[2] <= t and m[0] in ("spa_post.poll", "spa_post.w2")]
+        if before:
+            dirs.append(t - before[-1][2])
+    SPA_COST["dir"] = max(dirs) if dirs else 0
+    # copper loads, alone
+    m2 = spa_staged()
+    spa_init(m2, 256, 2, phase=100 * 1824)
+    mapnr(m2, 6, S("SPA_PAGE"))
+    for name in ("spa_cu_A", "spa_cu_B", "spa_cu_C"):
+        m2.cpu.b, m2.cpu.c = BACK_BANK, 0x54
+        t0 = m2.now
+        crun(m2, name, {})
+        SPA_COST[name] = m2.now - t0             # the routine and its ret, not the call
+    SPA_COST["arm"] = SPA_COST["spa_cu_A"]
+    SPA_COST["di"] = max((d for d, at6 in r["di"] if at6), default=0)
+    print("    costs: " + ", ".join(f"{k} {v}" for k, v in SPA_COST.items()))
+
+
+def case_switch_window():
+    """One a window: kinds 3, 1, 0, 0 then twelve light kind 2 pictures, paint delays of 0.85
+    to 1.05 periods (pictures ready near their due points and in their previous switch's
+    window): a top_c line start between any two switches (check_switches)."""
+    kinds = (3, 1, 0, 0) + (2,) * 12
+    rng = random.Random(51)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    delays = {g: int((0.85 + 0.2 * rng.random()) * real * 896) for g in range(4, 16)}
+    run_clip(kinds, seed=51, delays=delays, what="one a window", urun_ok=True)
+
+
+def case_switch_three():
+    """Three screens: kinds 3, 1, 0, 0, 2, 2, 3, 2, 2, 1, 0, 0, 2 at 320x256 stereo, no delays:
+    each switch shows nxv2dec's next picture (three screens), switched from a bank neither
+    shown nor pending at any MMU2 write of a paint."""
+    kinds = (3, 1, 0, 0, 2, 2, 3, 2, 2, 1, 0, 0, 2)
+    run_clip(kinds, seed=52, what="three screens")
+
+
+def case_switch_palette():
+    """The palette at the switch: kinds 3, 1, 0, 2, 1, 0, 2 with the second kind 1 late and
+    on time in two runs: each change of the shown palette (NR $43 bit 2) lands right before
+    its NR $12 by the same writer (check_switches), the copper program carrying it holds the
+    MOVE $43 before the MOVE $12; vidPalPending is 0 at every return to vid_run."""
+    kinds = (3, 1, 0, 2, 1, 0, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    for d in (0, int(1.1 * real * 896)):
+        buf, _ = spa_clip(320, 256, 2, kinds, seed=53)
+        mc, card, info = spa_session(buf, 320, 256, 2)
+        r = spa_run(mc, card, info, stop_loops=999, delays={4: d} if d else {})
+        check_switches(mc, r, info, ref_pictures(buf), "palette")
+        for _tp, words in mc.progs:
+            regs = [w >> 8 for w in words if not w & 0x8000]
+            if 0x43 in regs and regs.index(0x43) > regs.index(NR_L2_BANK):
+                raise Fail(f"palette: program {[hex(w) for w in words]}")
+        if mc.peek("vidPalPending"):
+            raise Fail("palette: vidPalPending left set")
+        changes = [x for x in mc.wlog if x[0] == 0x43]
+        if len({x[1] & 4 for x in changes}) < 2:
+            raise Fail(f"palette: the shown palette never changed {changes[:4]}")
 
 
 # --------------------------------------------------------------------------- session room (task 6)
@@ -2069,12 +2726,10 @@ CASES = [
     (3, "sparse pump - kind and count", case_pump),
     (3, "raw open - unchanged", case_raw_after_sparse),
     (4, "sparse frame - kinds", case_frame_kinds),
-    (4, "sparse frame - never early", case_frame_never_early),
     (4, "sparse frame - heavy picture", case_frame_heavy),
     (4, "sparse frame - no picture", case_frame_none),
     (4, "sparse frame - bad count", case_frame_bad_count),
     (4, "sparse frame - stop key in the wait", case_frame_stop_key),
-    (4, "sparse frame - loop pass", case_frame_loop),
     (5, "stop key - held from the start", case_key_held_start),
     (5, "stop key - armed by the release", case_key_release_arms),
     (5, "stop key - bounce does not arm", case_key_bounce),
@@ -2085,6 +2740,23 @@ CASES = [
     (36, "third screen - freed on every exit", case_scr_freed),
     (36, "session hardware - on and off", case_hw_on_off),
     (36, "raw session - no copper", case_raw_no_copper),
+    (38, "switch - costs", case_switch_costs),
+    (38, "switch - never in the picture rows", case_switch_rows),
+    (38, "switch - one a window", case_switch_window),
+    (38, "switch - on time", case_switch_on_time),
+    (38, "switch - late picture deferred", case_switch_late),
+    (38, "switch - next window", case_switch_next),
+    (38, "switch - screen wait", case_switch_screen_wait),
+    (38, "switch - three screens", case_switch_three),
+    (38, "switch - palette at the switch", case_switch_palette),
+    (38, "switch - palette wait", case_switch_palette_wait),
+    (38, "switch - copper absent", case_switch_copper_absent),
+    (38, "switch - stop key", case_switch_stop_key),
+    (38, "switch - loop pass", case_frame_loop),
+    (38, "switch - kind 3 while pending", case_switch_kind3_pending),
+    (38, "switch - end of clip while pending", case_switch_end_pending),
+    (38, "switch - other rasters", case_switch_other_rasters),
+    (38, "switch - model agreement", case_switch_model),
 ]
 
 def main():
