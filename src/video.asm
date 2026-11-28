@@ -7655,7 +7655,7 @@ nxbSesSysEnd:
 
 ; ---------------------------------------------------------------------
 ; LOG STEP by nxbMode (via nxb_hop6, untimed, corrupts everything): 15 "#NXB ffff", rows 0-31,
-; #HIST to NXBENCH.TXT; 16 "#PLAY ccc pp ffff s v", rows 23-28 to NXPLAY.TXT; read back, then
+; #HIST to NXBENCH.TXT; 16 "#PLAY ccc pp ffff s v", rows 23-29 to NXPLAY.TXT; read back, then
 ; LOG OK / ERR xx on row 31. 17 blanks; 18/19 set vidMonoDma (MONO CTC/DMA); above: LOG ERR 01.
 ; ---------------------------------------------------------------------
 NXB_LOG_WMODE    equ $0B     ; F_OPEN open_creat + read/write: the API append (.extract -a)
@@ -7668,15 +7668,15 @@ NXB_LOG_CLW      equ $80     ; close after writing
 NXB_LOG_REOP     equ $A0     ; drive, reopen for read, size, seek back
 NXB_LOG_RD       equ $C0     ; read
 NXB_LOG_CMP      equ $E0     ; compare, final close
-NXB_PLAY_ROW0    equ 23      ; vid_fail_puts' refusal row, then the report's five
-NXB_PLAY_ROWS    equ 6
+NXB_PLAY_ROW0    equ 23      ; vid_fail_puts' refusal row, then the report's six
+NXB_PLAY_ROWS    equ 7
 NXB_POOL_NONE    equ $FF     ; vidPoolAtOpen until an open writes it: above any pool count
 NXB_SND_PATHS    equ 3       ; vidSndPath 0-2; mode 17 leaves NXB_POOL_NONE until .vec writes it
     ASSERT NXB_PLAY_ROW0 == VID_FAIL_ROW && VID_TL_ROW0 == NXB_PLAY_ROW0 + 1
     ASSERT NXB_PLAY_ROW0 + NXB_PLAY_ROWS < TM_ROWS - 1
     ASSERT NXB_POOL_NONE >= NXB_SND_PATHS
 
-; Mode 17: blank rows 23-28 and row 31, so a capture and LOG OK are the next step's own;
+; Mode 17: blank rows 23-29 and row 31, so a capture and LOG OK are the next step's own;
 ; the pool figure and the sound path read NXB_POOL_NONE unless the play's open writes them
 ; (nxv2_open_body, vid_stage_common.vec).
 nxb_log_clr:
@@ -12172,8 +12172,15 @@ vid_tl_report_body:
     call dbg_puts
     ld a, (vidSpaSlipL)
     call dbg_hex8
+    ld a, (vidP_Sparse)          ; SW row: sparse sessions only, from the SPA_PAGE counters
+    or a
+    jr z, .done
+    call data_save
+    ld a, SPA_PAGE
+    call data_map_page
+    call spa_tl_row
+    call data_restore
  ENDIF
-    jr .done
 .done:
     ld a, (vidTlNr69)            ; hand the picture back
     nextreg NR_DISPLAY_CTRL, a
@@ -13508,6 +13515,65 @@ spa_slip:
     ld hl, vidSpaSlip
     inc (hl)
     ret
+
+; Report row SW from vid_tl_report_body (MMU6 = SPA_PAGE): direct / copper / of them next
+; window, WAIT screen / palette and TO saturating at $FF, LN = L, PH = cvc at the first section.
+spa_tl_row:
+    ld bc, (VID_TL_ROW0 + 5) << 8
+    call dbg_at
+    ld hl, spaMsgSw
+    call dbg_puts
+    ld hl, (spaSwDir)
+    call dbg_hex16
+    call .slash
+    ld hl, (spaSwCop)
+    ld de, (spaSwNext)
+    add hl, de
+    call dbg_hex16
+    call .slash
+    ld hl, (spaSwNext)
+    call dbg_hex16
+    ld hl, spaMsgWait
+    call dbg_puts
+    ld hl, (spaWScr)
+    call .sat
+    call .slash
+    ld hl, (spaWPal)
+    call .sat
+    ld hl, spaMsgTo
+    call dbg_puts
+    ld hl, (spaTo)
+    call .sat
+    ld hl, spaMsgLn
+    call dbg_puts
+    ld hl, (spaLines)
+    call .h3
+    ld hl, spaMsgPh
+    call dbg_puts
+    ld hl, (spaPh)
+.h3:                             ; HL bits 11-0 as three digits
+    push hl
+    ld a, h
+    call dbg_hex8.nib
+    pop hl
+    ld a, l
+    jp dbg_hex8
+.sat:                            ; HL as two digits, FF above $FF
+    ld a, h
+    or a
+    ld a, l
+    jp z, dbg_hex8
+    ld a, $FF
+    jp dbg_hex8
+.slash:
+    ld a, '/'
+    jp dbg_putc
+
+spaMsgSw:    db "SW     =", 0
+spaMsgWait:  db " WAIT=", 0
+spaMsgTo:    db " TO=", 0
+spaMsgLn:    db " LN=", 0
+spaMsgPh:    db " PH=", 0
   ENDIF
  ENDIF
 

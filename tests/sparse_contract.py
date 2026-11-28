@@ -2436,6 +2436,66 @@ def case_switch_palette():
             raise Fail(f"palette: the shown palette never changed {changes[:4]}")
 
 
+# --------------------------------------------------------------------------- report row (task 9)
+
+def tl_report(mc):
+    """vid_tl_report_body to its hop back, the prints trapped. -> {row: text}."""
+    scr = vc.Screen(mc)
+    traps = scr.traps()
+
+    def hop(c):
+        c.pc = RET
+    traps[S("vid_hop1")] = hop
+    mapnr(mc, 7, S("VID_PAGE2"))
+    mc.run("vid_tl_report_body", traps=traps)
+    rows = {}
+    for row, col, text in scr.lines:
+        if col != 0 or row in rows:
+            raise Fail(f"report: row {row} column {col} printed twice or off column 0")
+        rows[row] = text
+    return rows
+
+
+def want_sw(mc):
+    """The switch row from the SPA_PAGE counters: c = all copper switches, n of them at the
+    next window, waits and timeouts saturating at $FF, L and the phase as three digits."""
+    v = {n: spa_peek(mc, n, 2) for n in SPA_DBG + ("spaLines", "spaPh")}
+    return (f"SW     ={v['spaSwDir']:04X}/{(v['spaSwCop'] + v['spaSwNext']) & 0xFFFF:04X}/"
+            f"{v['spaSwNext']:04X} WAIT={min(v['spaWScr'], 255):02X}/{min(v['spaWPal'], 255):02X} "
+            f"TO={min(v['spaTo'], 255):02X} LN={v['spaLines'] & 0xFFF:03X} "
+            f"PH={v['spaPh'] & 0xFFF:03X}")
+
+
+def case_report_switch_row():
+    """The DEBUG report after a short sparse session prints the switch row on row 29 (the
+    seventh capture row) from the SPA_PAGE counters, at most 53 characters, the other report
+    rows on 24-28; with counters poked past a byte the waits and TO print FF; after a raw
+    open's parse (vidP_Sparse 0) the row is absent."""
+    if "spaSwDir" not in SYMS or "vid_tl_report_body" not in SYMS:
+        raise Skip("no switch counters in this image")
+    row0 = S("VID_TL_ROW0")
+    kinds = (3, 1, 0, 0, 2, 2, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    mc, *_ = run_clip(kinds, seed=61, delays={5: int(1.1 * real * 896)}, what="report")
+    if not spa_peek(mc, "spaSwDir", 2) or not spa_peek(mc, "spaLines", 2):
+        raise Fail("report: the session left no direct switch or no L")
+    for poke in (None, {"spaWScr": 0x123, "spaWPal": 0x100, "spaTo": 0x2FF, "spaSwDir": 0xBEEF,
+                        "spaSwCop": 0x8001, "spaSwNext": 0x7FFF, "spaPh": 0x13F}):
+        for n, v in (poke or {}).items():
+            spa_poke(mc, n, v.to_bytes(2, "little"))
+        rows = tl_report(mc)
+        want = want_sw(mc)
+        got = rows.get(row0 + 5)
+        if got != want or len(got) > 53 or sorted(rows) != list(range(row0, row0 + 6)):
+            raise Fail(f"report{' (poked)' if poke else ''}: row {row0 + 5} {got!r}, expected "
+                       f"{want!r}; rows printed {sorted(rows)}")
+    if not parse(mc, header(0x13)):
+        raise Fail("report: the raw header was refused")
+    rows = tl_report(mc)
+    if sorted(rows) != list(range(row0, row0 + 5)) or any(t.startswith("SW") for t in rows.values()):
+        raise Fail(f"report after a raw open: rows {sorted(rows)}")
+
+
 # --------------------------------------------------------------------------- session room (task 6)
 
 def p3_addr(name):
@@ -2757,6 +2817,7 @@ CASES = [
     (38, "switch - end of clip while pending", case_switch_end_pending),
     (38, "switch - other rasters", case_switch_other_rasters),
     (38, "switch - model agreement", case_switch_model),
+    (39, "report - switch row", case_report_switch_row),
 ]
 
 def main():
