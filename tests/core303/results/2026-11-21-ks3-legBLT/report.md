@@ -203,21 +203,21 @@ NR: 01=33 0E=03 0F=03 03=33 05=5B 07=33  SRAM: 2048 KB
 | ZPF3 Q=212 | pad proof: column 320, reload | BLT | - | 3965.84 | 11.34 |  |
 | ZPF4 Q=212 | pad proof: column 320, full program | BLT | - | 4710.12 | 13.67 |  |
 
-BREAK-EVEN part 3X span BLT column reload Q=002: 27
-BREAK-EVEN part 3X span BLT column Q=002: 62
-BREAK-EVEN part 3X span BLT linear Q=002: 62
-BREAK-EVEN part 3X span BLT row reload Q=002: 27
-BREAK-EVEN part 3X span BLT row Q=002: 62
-BREAK-EVEN part 3Y span BLT column reload Q=202: 27
-BREAK-EVEN part 3Y span BLT column Q=202: 62
-BREAK-EVEN part 3Y span BLT linear Q=202: 62
-BREAK-EVEN part 3Y span BLT row reload Q=202: 27
-BREAK-EVEN part 3Y span BLT row Q=202: 62
-BREAK-EVEN part 3Z span BLT column reload Q=212: 27
-BREAK-EVEN part 3Z span BLT column Q=212: 62
-BREAK-EVEN part 3Z span BLT linear Q=212: 62
-BREAK-EVEN part 3Z span BLT row reload Q=212: 27
-BREAK-EVEN part 3Z span BLT row Q=212: 62
+BREAK-EVEN part 3X span BLT column reload Q=002: 20
+BREAK-EVEN part 3X span BLT column Q=002: 61
+BREAK-EVEN part 3X span BLT linear Q=002: 61
+BREAK-EVEN part 3X span BLT row reload Q=002: 20
+BREAK-EVEN part 3X span BLT row Q=002: 61
+BREAK-EVEN part 3Y span BLT column reload Q=202: 20
+BREAK-EVEN part 3Y span BLT column Q=202: 61
+BREAK-EVEN part 3Y span BLT linear Q=202: 61
+BREAK-EVEN part 3Y span BLT row reload Q=202: 20
+BREAK-EVEN part 3Y span BLT row Q=202: 61
+BREAK-EVEN part 3Z span BLT column reload Q=212: 20
+BREAK-EVEN part 3Z span BLT column Q=212: 61
+BREAK-EVEN part 3Z span BLT linear Q=212: 61
+BREAK-EVEN part 3Z span BLT row reload Q=212: 20
+BREAK-EVEN part 3Z span BLT row Q=212: 61
 
 
 ## Gates

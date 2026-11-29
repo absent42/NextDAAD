@@ -597,14 +597,27 @@ def test_crossover_multi_run():
 
 def test_breakeven_pairs_cpu_baseline(tmp_path):
     # CAL0 = 0 T, R = 1: T/unit = D x 1824 / N. CPU 71.25 T/B at both sizes; the
-    # blitter (Q=213) is 142.5 at 256 and 35.625 at 1024, so they cross at 768.
+    # blitter (Q=213) costs 36480 T at either size, so the totals cross at 512.
     rows = [row("CAL0", r=1, f=0, d=0),
             row("DFC1", r=1, f=0, d=10, n=256), row("DFC2", r=1, f=0, d=40, n=1024),
             row("DFB1", r=1, f=0, d=20, n=256, extra=" Q=213"),
             row("DFB2", r=1, f=0, d=20, n=1024, extra=" Q=213")]
     text = parse.report([parse.parse_log(mk(tmp_path, rows))], None, None)
     lines = [l for l in text.splitlines() if l.startswith("BREAK-EVEN")]
-    assert lines == ["BREAK-EVEN part 1b fill BLT Q=213: 768"], lines
+    assert lines == ["BREAK-EVEN part 1b fill BLT Q=213: 512"], lines
+
+
+def test_breakeven_interpolates_totals_across_a_wide_gap(tmp_path):
+    # The legBLT shape at the DF sizes (256 / 1024): CPU 132 + 16.6 T/B = 4382 / 17130 T,
+    # blitter 4684 + 5.22 T/B = 6020 / 10029 T. Totals cross at 400 bytes; interpolating
+    # T per byte instead gave 625. R = 1824 makes D the T per transfer.
+    rows = [row("CAL0", r=1, f=0, d=0),
+            row("DFC1", r=1824, f=0, d=4382, n=256), row("DFC2", r=1824, f=0, d=17130, n=1024),
+            row("DFB1", r=1824, f=0, d=6020, n=256, extra=" Q=213"),
+            row("DFB2", r=1824, f=0, d=10029, n=1024, extra=" Q=213")]
+    text = parse.report([parse.parse_log(mk(tmp_path, rows))], None, None)
+    lines = [l for l in text.splitlines() if l.startswith("BREAK-EVEN")]
+    assert lines == ["BREAK-EVEN part 1b fill BLT Q=213: 400"], lines
 
 
 def test_multi_run_baseline():
