@@ -3,7 +3,7 @@
 #   pwsh -File tests\fragcard.ps1 -Drive E: -Source <clip.VID> -Dest <path on the card> -Runs 4 [-WhatIf]
 #   pwsh -File tests\fragcard.ps1 -Source <clip.VID> -Layout     (prints the walk only, no drive)
 #
-# Sparse clips (flags 33): sections, each the raw sound area whose last byte is the kind (0-3) and
+# Sparse clips (flags 73): sections, each the raw sound area whose last byte is the kind (0-3) and
 # second-last the picture's sector count, then that many sectors; the first section is kind 3.
 # Meant for a FRESHLY FORMATTED card. The clip is split into -Runs chunks, each a whole number of
 # the volume's clusters. Each chunk is appended to -Dest (flushed, closed); after every chunk but
@@ -81,10 +81,10 @@ $fs = [IO.File]::OpenRead($src)
 try {
     $hb = New-Object byte[] 512
     if ($fs.Read($hb, 0, 512) -ne 512) { Stop-Refused "$src is shorter than a header" }
-    if ([Text.Encoding]::ASCII.GetString($hb, 0, 5) -ne 'NXVID' -or $hb[5] -ne 2 -or ($hb[12] -ne 0x13 -and $hb[12] -ne 0x33)) {
-        Stop-Refused "$src is not a raw or sparse NXV clip (NXVID, version 2, flags 13 or 33)"
+    if ([Text.Encoding]::ASCII.GetString($hb, 0, 5) -ne 'NXVID' -or $hb[5] -ne 2 -or ($hb[12] -ne 0x13 -and $hb[12] -ne 0x73)) {
+        Stop-Refused "$src is not a raw or sparse NXV clip (NXVID, version 2, flags 13 or 73)"
     }
-    $sparse = $hb[12] -eq 0x33
+    $sparse = $hb[12] -eq 0x73
     $nFrames = $hb[14] + 256 * $hb[15] + 65536 * $hb[16]
     $real = $hb[17] + 256 * $hb[18]
     $sndSec = [math]::Floor($real / 512) + 1

@@ -407,6 +407,11 @@ NXBS  136     verb
 ; video sittings (100 also aliases TORCH, the same harmless synonymy).
 ; Verb numbers 116-118: 116 is the last of the retired NXBEN block,
 ; 117-118 were never assigned.
+; Video cache flush pair (-VidSparse): FLUSH fills the picture cache with
+; 18 full-screen pictures (011-028) so the sparse open of 049 is refused
+; for banks and empties the cache; KEEP is the same sequence unfilled.
+FLUSH 137     verb
+KEEP  138     verb
 PICK  116     verb
 GO    117     verb
 PLAY  117     verb
@@ -1396,6 +1401,70 @@ $pictureOK
                 DONE
 
 > GOX     _     MES "No clip armed - PICK nn first.#n"
+                DONE
+
+; FLUSH / KEEP: blank Layer 2, (FLUSH only) PICTURE 011-028 fill the pool,
+; PICTURE 30 (320x128) staged, clip 049 once with the play log, then
+; DISPLAY 0 with the text window on rows 16-22 below the picture (rows
+; 0-15) and the report on rows 23-29. A key clears it and restores rows 0-7.
+> FLUSH   _     DISPLAY 1
+                PICTURE 11
+                PICTURE 12
+                PICTURE 13
+                PICTURE 14
+                PICTURE 15
+                PICTURE 16
+                PICTURE 17
+                PICTURE 18
+                PICTURE 19
+                PICTURE 20
+                PICTURE 21
+                PICTURE 22
+                PICTURE 23
+                PICTURE 24
+                PICTURE 25
+                PICTURE 26
+                PICTURE 27
+                PICTURE 28
+                PICTURE 30
+                LET     140 49
+                LET     250 17
+                EXTERN  0 12
+                GFX     @140 13
+                LET     250 16
+                EXTERN  0 12
+                WINDOW  1
+                WINAT   16 0
+                WINSIZE 7 128
+                CLS
+                DISPLAY 0
+                MES "FLUSH: picture 30 above.#n"
+                ANYKEY
+                DISPLAY 1
+                WINAT   0 0
+                WINSIZE 8 128
+                CLS
+                DONE
+
+> KEEP    _     DISPLAY 1
+                PICTURE 30
+                LET     140 49
+                LET     250 17
+                EXTERN  0 12
+                GFX     @140 13
+                LET     250 16
+                EXTERN  0 12
+                WINDOW  1
+                WINAT   16 0
+                WINSIZE 7 128
+                CLS
+                DISPLAY 0
+                MES "KEEP: picture 30 above.#n"
+                ANYKEY
+                DISPLAY 1
+                WINAT   0 0
+                WINSIZE 8 128
+                CLS
                 DONE
 
 ; The VSTG/VS* staged-entry ladder responses (verbs 88-91, 96-100)
