@@ -23,8 +23,8 @@ NR_INT_EN_1     equ $C4     ; int enables: bit 0 ULA, bit 1 line, bit 7 expansio
 NR_INT_EN_2     equ $C5     ; int enables: bit n = CTC channel n
 NR_INT_EN_3     equ $C6     ; int enables: UART Rx/Tx
 ; Which interrupters may interrupt a RUNNING zxnDMA (hardware IM2 only) -
-; the $C4/$C5/$C6 enable trio's exact mirror at +8. NO RESET VALUE IS
-; DOCUMENTED for any of the three, so im2_init writes all three explicitly.
+; the $C4/$C5/$C6 enable trio's mirror at +8. Soft reset is 0, but an earlier
+; program may have changed them, so im2_init writes all three explicitly.
 NR_DMA_INT_EN_1 equ $CC     ; DMA pre-emption: bit 0 ULA, bit 1 line
 NR_DMA_INT_EN_2 equ $CD     ; DMA pre-emption: bit n = CTC channel n
 NR_DMA_INT_EN_3 equ $CE     ; DMA pre-emption: UART Rx/Tx
