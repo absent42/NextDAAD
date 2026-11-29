@@ -3151,21 +3151,68 @@ def case_pend_picture():
         raise Fail(f"PICTURE 7: gfx_load entered with (A, gfxPendPic) {seen}, expected [(7, 0)]")
 
 
-def case_pend_reset():
-    """gfxPendPic 2 is cleared by RESTART (h_restart, overlay0), by the resident reset walker
-    gfx_drawtarget_clear (game start, same-part LOAD and RAMLOAD call it) and by a part
-    switch's gfx_cache_free_banks (overlay0)."""
-    for name, page, regs in (("h_restart", "OVL0_PAGE", {}),
-                             ("gfx_drawtarget_clear", None, {"a": 0}),
-                             ("gfx_cache_free_banks", "OVL0_PAGE", {})):
-        mc = cache_machine((), list(range(48, 64)))
-        if page:
-            mapnr(mc, 7, S(page))
-        mc.poke("gfxPendPic", 2)
-        noop = vc.ret_trap(lambda c: None)
-        mc.run(name, traps={S("spr_stop_all"): noop, S("cyc_stop"): noop}, **regs)
-        if pend(mc):
-            raise Fail(f"{name}: gfxPendPic {pend(mc)}, expected 0")
+PEND_FILES = {"001.NX2": pic_file()}
+
+
+def run_site(mc, name, page, regs):
+    if page:
+        mapnr(mc, 7, S(page))
+    noop = vc.ret_trap(lambda c: None)
+    mc.run(name, traps={S("spr_stop_all"): noop, S("cyc_stop"): noop, S("kb_flush"): noop,
+                        S("spr_boot_init"): noop}, **regs)
+
+
+def parity(name, page=None, regs=None):
+    """Picture 1 staged, then the site, then DISPLAY: once with no video (the cache intact)
+    and once after a flushing open. -> ((end, picture) without, with the flush, gfxPendPic
+    after the site, gfx_load entries with the flush)."""
+    mc = cache_machine(range(48, 96), list(range(96, 112)))
+    run_site(mc, name, page, regs or {})
+    plain, _, _ = display(mc, PEND_FILES)
+    mc, _ = flushed()
+    run_site(mc, name, page, regs or {})
+    after = pend(mc)
+    got, loads, _ = display(mc, PEND_FILES)
+    return plain[:2], got[:2], after, loads
+
+
+def case_pend_restart():
+    """Parity: RESTART (h_restart, condact 117, every move) leaves the stage as it is today,
+    so it leaves the pending picture too: PICTURE 1, a flushing video, RESTART, DISPLAY shows
+    picture 1, as without the video."""
+    plain, got, after, loads = parity("h_restart", "OVL0_PAGE")
+    if plain != ("drawn", 1) or got != plain or after != 2 or loads != 1:
+        raise Fail(f"RESTART: without the flush {plain}, with it {got}, gfxPendPic after RESTART "
+                   f"{after}, {loads} loads")
+
+
+def case_pend_walker():
+    """Parity: game start, same-part LOAD and RAMLOAD clear only the transient buffer state
+    (gfx_drawtarget_clear) and leave the stage, so the pending picture stays: DISPLAY shows
+    picture 1 with and without the flush."""
+    plain, got, after, loads = parity("gfx_drawtarget_clear", None, {"a": 0})
+    if plain != ("drawn", 1) or got != plain or after != 2 or loads != 1:
+        raise Fail(f"game start / LOAD / RAMLOAD: without the flush {plain}, with it {got}, "
+                   f"gfxPendPic {after}, {loads} loads")
+
+
+def case_pend_part():
+    """Parity: a part switch empties the cache and the stage (gfx_cache_free_banks), so it
+    cancels the pending picture: DISPLAY finds nothing staged with and without the flush."""
+    plain, got, after, loads = parity("gfx_cache_free_banks", "OVL0_PAGE")
+    if plain[0] != "empty" or got[0] != "empty" or after or loads:
+        raise Fail(f"part switch: without the flush {plain}, with it {got}, gfxPendPic {after}, "
+                   f"{loads} loads")
+
+
+def case_pend_boot():
+    """Boot, cold or a warm re-entry, empties the cache (gfx_cache_reset) and rebuilds the
+    bank table (bank_table_init), which clears gfxPendPic."""
+    mc = cache_machine((), list(range(48, 64)))
+    mc.poke("gfxPendPic", 2)
+    run_site(mc, "bank_table_init", None, {})
+    if pend(mc):
+        raise Fail(f"boot: gfxPendPic {pend(mc)}, expected 0")
 
 
 def case_pend_fails():
@@ -3520,7 +3567,10 @@ CASES = [
     (40, "cache flush - nothing staged, nothing pending", case_pend_none),
     (40, "cache flush - no flush, DISPLAY loads nothing", case_pend_noflush),
     (40, "cache flush - new PICTURE cancels the pending one", case_pend_picture),
-    (40, "cache flush - restart and part switch cancel", case_pend_reset),
+    (40, "cache flush - restart keeps the pending picture", case_pend_restart),
+    (40, "cache flush - game start, LOAD and RAMLOAD keep it", case_pend_walker),
+    (40, "cache flush - part switch cancels", case_pend_part),
+    (40, "cache flush - boot clears it", case_pend_boot),
     (40, "cache flush - deferred load fails quietly", case_pend_fails),
 ]
 

@@ -186,7 +186,6 @@ h_restart:                      ; 117: wipe the process stack and the
                                 ; would need to re-issue it each turn.
                                 ; It still resets at game start, part
                                 ; switch and same-part LOAD/RAMLOAD.
-    ld (gfxPendPic), a          ; A=0: no picture left for DISPLAY by a video
     ld a, $FF
     ld (doallObj), a
     ret
