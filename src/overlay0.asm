@@ -1819,12 +1819,12 @@ sm_first_char:
 ; prompt (echoing each character, acting only on ENTER), not a single
 ; keypress; jDAAD and msx2daad agree. This reproduces that: the input
 ; is a LINE, nothing acts until ENTER, and the first character decides.
-; Unlike inp_edit (overlay1) this has no in-line editing (no backspace,
-; no recall) - there is no resident trampoline to reach inp_edit from
-; overlay0.
+; DELETE (CAPS+0) removes the last character; unlike inp_edit (overlay1)
+; there is no cursor left and no recall - there is no resident
+; trampoline to reach inp_edit from overlay0.
 confirm_read:
     xor a
-    ld (cfmFirst), a
+    ld (cfmLen), a
     ; Both locks, for the same two reasons inp_edit takes them (see its
     ; head). wrapLock: prn_char otherwise BUFFERS printable non-space
     ; characters into wrapBuf to wrap whole words (print.asm), so the
@@ -1844,19 +1844,45 @@ confirm_read:
     pop af
     cp 13
     jr z, .done
+    cp 8
+    jr z, .del
     cp ' '
     jr c, .key                  ; other controls: ignored, not echoed
     call fold_upper             ; fold to upper before BOTH the echo and
                                 ; the latch: key_scan's map is lowercase
                                 ; only; classic DAAD input reads all-caps
     ld c, a                     ; C = the char, for prn_char
-    ld a, (cfmFirst)
-    or a
+    ld hl, cfmLen
+    ld a, (hl)
+    inc a
+    jr z, .key                  ; 255 typed: the count is full
+    ld (hl), a
+    dec a
     jr nz, .echo
     ld a, c
     ld (cfmFirst), a            ; latch the first printable character
 .echo:
     call prn_char
+    jr .key
+.del:                           ; step the window cursor back one cell;
+    ld hl, cfmLen               ; the cursor drawn there next covers the
+    ld a, (hl)                  ; deleted character
+    or a
+    jr z, .key                  ; nothing typed
+    dec (hl)
+    ld a, WIN_CURX
+    call win_field
+    dec (hl)
+    jp p, .key                  ; same row (CURX < WIN_W <= 80)
+    dec hl
+    dec hl                      ; -> WIN_W (windows.asm ASSERT)
+    ld a, (hl)
+    dec a
+    inc hl
+    inc hl
+    ld (hl), a                  ; CURX = W-1 on the row above: an echo
+    inc hl                      ; that wrapped (and scrolled) left the
+    dec (hl)                    ; character there
     jr .key
 .done:
     call prn_newline            ; the ENTER moves off the reply line -
@@ -1865,11 +1891,16 @@ confirm_read:
     xor a
     ld (wrapLock), a
     ld (moreLock), a
+    ld a, (cfmLen)
+    or a
+    ret z                       ; empty line (typed and deleted counts)
     ld a, (cfmFirst)
     ret
 cfmFirst: db 0
+cfmLen:   db 0                  ; characters on the reply line
 
-; key_wait_char with the cursor blinking while it waits. Out: A = char.
+; key_wait_char with the cursor blinking while it waits. Out: A = char,
+; 8 for DELETE (CAPS+0: key_scan hides CAPS, so it reads '0').
 ; Corrupts all.
 cfm_wait_char:
 .settle:
@@ -1882,6 +1913,14 @@ cfm_wait_char:
     call key_scan
     or a
     jr z, .press
+    cp '0'
+    jr nz, .store
+    ld bc, $FEFE
+    in c, (c)
+    bit 0, c                    ; CAPS SHIFT, active low
+    jr nz, .store
+    ld a, 8
+.store:
     ld (kwcChar), a
     jp key_wait_char.release
 

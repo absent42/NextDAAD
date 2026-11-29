@@ -423,6 +423,7 @@ class WinCell:
         lo, hi = rd(s, "CURWIN", 2)
         win = s.read(lo | (hi << 8), 12)
         self.col, self.row = win[0] + win[4] + dx, win[1] + win[5]
+        self.x, self.w = win[0], win[2]
         self.win_attr, self.win_attrinv = win[WIN_ATTR], win[WIN_ATTRINV]
         stride = rd(s, "TMCOLS") * 2
         self.addr = TM_MAP + self.row * stride + self.col * 2
@@ -433,6 +434,13 @@ class WinCell:
     def __repr__(self):
         return "cell(%d,%d) glyph %d attr %d [win %d inv %d]" % (
             self.row, self.col, self.glyph, self.attr, self.win_attr, self.win_attrinv)
+
+
+def delete(s, n=1):
+    """DELETE (CAPS+0) n times at a confirmation reply."""
+    for _ in range(n):
+        s.press("CAPS+0")
+    s.wait_frames(3, WAIT_S)
 
 
 def confirm_samples(s, frames):
@@ -456,6 +464,29 @@ def check_confirm(s, verbose):
     expect(c.glyph == 95 and c.attr == c.win_attr, "QUIT GLYPH: underscore in the straight pair: %r" % c)
     expect((WinCell(s, -2).glyph, WinCell(s, -1).glyph) == (ord("?"), ord(">")),
            "QUIT: the prompt follows the question on its line (got %d %d)" % (WinCell(s, -2).glyph, WinCell(s, -1).glyph))
+    # DELETE: ignored on an empty reply; removes the N so Y decides; then a
+    # reply typed past the line end and deleted back across the wrap
+    delete(s)
+    expect(WinCell(s).col == c.col, "QUIT DELETE on an empty reply: the cursor stays: %r" % WinCell(s))
+    s.type_text("n")
+    s.wait_frames(3, WAIT_S)
+    delete(s)
+    d1 = WinCell(s)
+    expect(d1.col == c.col and d1.glyph == 95, "QUIT DELETE: back one cell, the cursor over the N: %r" % d1)
+    n = c.x + c.w - c.col + 4          # four cells onto the next row
+    s.type_text("x" * n)
+    s.wait_frames(3, WAIT_S)
+    w1 = WinCell(s)
+    expect(w1.col == c.x + 4, "QUIT: %d characters wrapped onto the next row: %r" % (n, w1))
+    delete(s, 5)
+    w2 = WinCell(s)
+    expect(w2.row == w1.row - 1 and w2.col == c.x + c.w - 1,
+           "QUIT DELETE across the wrap: last column of the row above: %r" % w2)
+    delete(s, n - 5)
+    w3 = WinCell(s)
+    expect(w3.row == w1.row - 1 and w3.col == c.col, "QUIT DELETE back to the reply's start: %r" % w3)
+    expect(w3.again(s).glyph == 95, "QUIT: the cursor is drawn at the reply's start: %r" % w3.again(s))
+    c = w3
     s.type_text("y")
     s.wait_frames(3, WAIT_S)
     c2 = WinCell(s)
