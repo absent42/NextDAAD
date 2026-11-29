@@ -51,7 +51,8 @@ All notable changes to NextDAAD are recorded here.
   is now followed on its own line by the SM33 prompt and the parser
   cursor, as the original interpreters show it, and the reply is typed
   there instead of on the next line. The cursor follows `GFX n 22` to
-  `26` (glyph, blink, colours) like the input line's.
+  `26` (glyph, blink, colours) like the input line's. DELETE removes the
+  last character of the reply; it used to type a `0`.
 
 ## v0.13.0 - 30/10/2026
 
