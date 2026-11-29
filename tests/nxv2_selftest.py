@@ -6941,7 +6941,8 @@ def t17_cli_and_arg_hash():
     ps1 = (ROOT / "authoring-kit" / "lib" / "video.ps1").read_text(encoding="utf-8")
     # Convert-RetiredArgs drops only the $deltaOnly options; --retime must not be one.
     expect("$conv = Convert-RetiredArgs @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)\n"
-           "    $videoArgs = $conv.Args\n"
+           in ps1.replace("\r\n", "\n")
+           and "    $videoArgs = @($conv.Args) + $routeArgs\n"
            "    $hash = Get-ArgHash $videoArgs" in ps1.replace("\r\n", "\n"),
            "video.ps1 must build the arg vector from shape, fps, VIDOPTS + VIDOPTS_NNN "
            "through Convert-RetiredArgs and hash that same vector")
