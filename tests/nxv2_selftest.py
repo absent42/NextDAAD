@@ -10300,12 +10300,25 @@ def t18_sparse3_gate():
            and all(abs(fit["armed"][f] - k["armed"][f]) < 1e-5 for f in ("stereo", "mono")),
            f"SPARSE_K {k} against the fit")
     expect((k["open_t"], k["fast_open"]) == (50.0, 104.0), "the part 2 listing terms")
-    # the section and switch path terms are pinned to the player by sparse_contract
-    expect(all(k[t] > 0 for t in ("sec_sparse", "sec_full", "sec_none", "page_t", "pre_t",
-                                  "post_t", "poll_t", "w2_t"))
-           and all(v > 0 for v in k["arm_t"].values())
-           and set(k["path"]) == set(sw.PATH_KEYS),
-           "the three-screen terms")
+    # the section and switch path terms: measured on the DEBUG player (sparse_contract's pin
+    # case, which skips on other builds); held here on any build
+    want = {
+        "sec_sparse": 366.0, "sec_full": 102.0, "sec_none": 483.0, "page_t": 325.0,
+        "pre_t": 453.0, "post_t": 426.0, "pend_t": 103.0, "scr_t": 221.0, "w2_t": 422.03,
+        "poll_t": 514.03, "arm_t": {"direct": 612.0, "copper": 1520.0, "next": 1431.0},
+        "path": {"w2_s": 207.0, "w2_x": 444.0, "cvc": 205.0, "due_cvc": 210.0, "due_rr": 464.0,
+                 "due_wr": 686.0, "topm_rr": 188.0, "topm_wr": 410.0, "cu_a": 1011.0,
+                 "wrap": 26.0, "stale": 24.0, "back": 411.0},
+        "by_form": {"mono": {
+            "post_t": 517.0, "w2_t": 513.03, "poll_t": 605.04,
+            "arm_t": {"copper": 1548.0, "next": 1458.0},
+            "path": {"w2_s": 271.0, "w2_x": 535.0, "cvc": 232.0, "due_cvc": 237.0,
+                     "due_rr": 491.0, "due_wr": 713.0, "cu_a": 1038.0, "back": 475.0}}}}
+    expect({n: k[n] for n in want} == want and set(k["path"]) == set(sw.PATH_KEYS),
+           "the three-screen terms: change them with the pin case's player figures")
+    mono = enc.sparse_form_k(k, "mono")
+    expect(mono["poll_t"] == 605.04 and mono["arm_t"]["direct"] == 612.0
+           and mono["path"]["topm_wr"] == 410.0 and "by_form" not in mono, "mono terms merged")
     expect(k["play"] == 1.03 and enc.SPARSE_LATE_MARGIN == 0.1,
            f"KS3 playback terms: play {k['play']}, margin {enc.SPARSE_LATE_MARGIN}")
     old_k = dict(k, te=92.83)

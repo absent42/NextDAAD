@@ -5539,10 +5539,17 @@ SPARSE_K = dict(
     poll_t=514.03,       # one step 3 pass
     # to the frame loop: from the write (direct), from the deciding read (programs A, B)
     arm_t={"direct": 612.0, "copper": 1520.0, "next": 1431.0},
-    # nxv2switch.PATH_KEYS; back is the listing's (re-read to the next pass's read)
+    # nxv2switch.PATH_KEYS, from the play position read (HL') or NR $1F's
     path={"w2_s": 207.0, "w2_x": 444.0, "cvc": 205.0, "due_cvc": 210.0, "due_rr": 464.0,
           "due_wr": 686.0, "topm_rr": 188.0, "topm_wr": 410.0, "cu_a": 1011.0, "wrap": 26.0,
-          "stale": 24.0, "back": 418.0})
+          "stale": 24.0, "back": 411.0},
+    # mono reads the play position from the zxnDMA (vid_dma_rd_hl, 91 T more a read): the
+    # terms holding a read, and the offsets after one
+    by_form={"mono": dict(
+        post_t=517.0, w2_t=513.03, poll_t=605.04,
+        arm_t={"copper": 1548.0, "next": 1458.0},
+        path={"w2_s": 271.0, "w2_x": 535.0, "cvc": 232.0, "due_cvc": 237.0, "due_rr": 491.0,
+              "due_wr": 713.0, "cu_a": 1038.0, "back": 475.0})})
 SPARSE_LATE_MARGIN = 0.1        # periods: paint must end by (f + 1) P less this
 SPARSE_AUTO_STEREO = 0.90       # auto sound: stereo when this share is on time
 SPARSE_HOLDS = ("hidden", "previous")
@@ -5552,14 +5559,25 @@ _SPARSE_EPS = 1e-6
 SPARSE_LEAVE_RULES = ("return", "switch")    # the first is the default
 
 
-def _sparse_k(costs=None):
-    return dict(SPARSE_K, **costs) if costs else SPARSE_K
+def sparse_form_k(k, form):
+    """k with its by_form entries for the sound form merged in (arm_t and path entry by
+    entry), by_form dropped."""
+    over = (k.get("by_form") or {}).get(form, {})
+    out = {n: v for n, v in k.items() if n != "by_form"}
+    for n, v in over.items():
+        out[n] = dict(out[n], **v) if isinstance(v, dict) and isinstance(out.get(n), dict) else v
+    return out
+
+
+def _sparse_k(costs=None, form="stereo"):
+    k = sparse_form_k(SPARSE_K, form)
+    return dict(k, **costs) if costs else k
 
 
 def sparse_switch_model(height, form, raster=nxv2switch.BENCH, k=None, cpu=1.0):
-    """nxv2switch.SwitchModel with the player's switch path terms of k (SPARSE_K), each
-    CPU T scaled by cpu (elapsed T a T of switch code)."""
-    k = k or SPARSE_K
+    """nxv2switch.SwitchModel with the player's switch path terms of k (SPARSE_K; its by_form
+    entries for the form), each CPU T scaled by cpu (elapsed T a T of switch code)."""
+    k = sparse_form_k(k or SPARSE_K, form)
     arm = k["arm_t"]
     arm = {n: v * cpu for n, v in arm.items()} if isinstance(arm, dict) else arm * cpu
     w2 = k.get("w2_t")
@@ -5612,7 +5630,7 @@ class SparseClock:
 
     def __init__(self, width, height, fps, form, *, costs=None, palette_wait=True,
                  raster=nxv2switch.BENCH):
-        self.k = _sparse_k(costs)
+        self.k = _sparse_k(costs, form)
         self.c = sparse_costs(width, height, fps, form, self.k)
         self.P = self.c["period"]
         self.tax = 1.0 / (1.0 - self.c["share"])
