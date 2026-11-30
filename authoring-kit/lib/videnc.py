@@ -176,6 +176,40 @@ def probe_source_fps(ffmpeg, input_path, stderr=None):
     return float(m.group(1))
 
 
+def aspect_ratio(text):
+    """The displayed ratio of an --aspect value: a number, a shape preset or
+    WIDTHxHEIGHT (that shape as the Next shows it). SystemExit otherwise."""
+    import nxv2enc
+    t = str(text)
+    try:
+        r = float(t)
+    except ValueError:
+        r = None
+        m = re.fullmatch(r"(\d+)x(\d+)", t.lower())
+        dims = nxv2enc.PRESETS.get(t) or (m and (int(m.group(1)), int(m.group(2))))
+        if dims and dims[1]:
+            r = nxv2enc.display_aspect(*dims)
+        if r is None:
+            raise SystemExit(f"error: --aspect {t}: give a number (e.g. 2.35), a shape preset "
+                             f"or WIDTHxHEIGHT") from None
+    if not r > 0:
+        raise SystemExit(f"error: --aspect must be above 0, got {t}")
+    return r
+
+
+def probe_display_aspect(ffmpeg, input_path, stderr=None):
+    """(ratio, text) of the source as displayed: its DAR when the banner gives
+    one (a non-square sample aspect), else width/height."""
+    if stderr is None:
+        stderr = _probe_stderr(ffmpeg, input_path)
+    w, h = probe_dimensions(ffmpeg, input_path, stderr=stderr)
+    m = re.search(rf"{w}x{h}\s*\[SAR \d+:\d+ DAR (\d+):(\d+)\]", stderr)
+    if m and int(m.group(2)):
+        return int(m.group(1)) / int(m.group(2)), f"{m.group(1)}:{m.group(2)}"
+    g = __import__("math").gcd(w, h)
+    return w / h, f"{w // g}:{h // g}"
+
+
 def retime_plan(src_fps, target_fps, width, height, mode=RETIME_MODE_DEFAULT):
     """Returns (stages, report_line): the ffmpeg -vf stages that carry
     the frames from the (already-applied) crop to the target surface,
@@ -321,9 +355,10 @@ RETIRED = "retired: the build drops it and the compressed route refuses it"
 def build_parser():
     import nxv2enc
 
+    # allow_abbrev off: the build reads options by their full names
     ap = argparse.ArgumentParser(
         description="Encode a video file into NextDAAD's native NXV v2 "
-                    "format (see docs/reference/video-format.html).")
+                    "format (see docs/reference/video-format.html).", allow_abbrev=False)
     ap.add_argument("input", help="any video file ffmpeg can read")
     ap.add_argument("output", help="destination .VID file")
     ap.add_argument("--shape", default=None,
@@ -333,15 +368,16 @@ def build_parser():
                           "1-256; without --direct the picture plays on "
                           "the 320 wide screen, so 256x1-192, classic and "
                           "classic-wide need --direct)")
-    ap.add_argument("--width", type=int, choices=(256, 320), default=None,
-                     help="Layer 2 width for --aspect free-height "
-                          "derivation (256 or 320); ignored if --shape "
-                          "is given")
-    ap.add_argument("--aspect", type=float, default=None,
-                     help="derive a free height for --width from a "
-                          "target displayed aspect ratio (w/h, e.g. "
-                          "2.35 for cinema scope) - see nxv2enc."
-                          "derive_free_height; overrides --shape")
+    ap.add_argument("--width", type=int, default=None,
+                     help="picture width, 4-320 in steps of 4; the height follows "
+                          "from --aspect, or without it from the source's own "
+                          "displayed shape (a --shape sets both and wins)")
+    ap.add_argument("--aspect", default=None,
+                     help="derive a free height for --width (default 320) from a "
+                          "displayed aspect ratio: a number (w/h, e.g. 2.35 for "
+                          "cinema scope), or a shape preset or WIDTHxHEIGHT for "
+                          "that shape's ratio - see nxv2enc.free_height; "
+                          "overrides --shape")
     ap.add_argument("--fps", type=float, default=None,
                      help="frames per second (default: 25; with --direct, the "
                           "fastest rate up to 25 at which the shape keeps up). "
@@ -530,8 +566,9 @@ def main(argv):
         raise SystemExit(f"error: {', '.join(given)} needs --direct")
     if args.fps is not None and not args.fps > 0:
         raise SystemExit(f"error: --fps must be above 0, got {args.fps:g}")
-    if args.aspect is not None and not args.aspect > 0:
-        raise SystemExit(f"error: --aspect must be above 0, got {args.aspect:g}")
+    ratio = None if args.aspect is None else aspect_ratio(args.aspect)
+    if args.width is not None and not (4 <= args.width <= 320 and args.width % 4 == 0):
+        raise SystemExit(f"error: --width {args.width}: the width is 4-320 in steps of 4")
     if args.sparse_hold is not None and not sparse:
         raise SystemExit("error: --sparse-hold applies only without --direct")
     if given and nxv2enc.DIRECT_LAYOUT == "old":
@@ -585,12 +622,42 @@ def main(argv):
     if sparse and delta_only:
         raise SystemExit(f"error: {', '.join(delta_only)}: these belong to the old compressed "
                          f"format, which this encoder no longer writes; remove them")
+    # --tile-slack names itself in nxv2enc
+    quiet = [n for n in delta_only if n != "--tile-slack"]
+    if args.direct and quiet:
+        print(f"  note: {', '.join(quiet)} {'has' if len(quiet) == 1 else 'have'} no effect with "
+              f"--direct - options of the old compressed format do nothing on the uncompressed route")
+    if args.fps is not None and args.fps > 25:
+        print(f"  warning: {args.fps:g} frames a second is above 25, which is not a tested rate "
+              f"on the Next")
+        import warnings
+        warnings.filterwarnings("ignore", message=r"fps\*10", category=UserWarning)
 
+    if args.width is not None and args.aspect is None and args.shape is not None:
+        print(f"  note: --shape {args.shape} sets both width and height; --width {args.width} "
+              f"is set aside")
+    elif args.width is not None and args.aspect is None:
+        # no ratio given: the source's own displayed ratio at this width
+        src_ratio, src_txt = probe_display_aspect(ffmpeg, input_path)
+        width = args.width
+        height, clamped = nxv2enc.free_height(width, src_ratio)
+        shape = (width, height)
+        print(f"  note: --width {width}: source is {src_txt} -> {width}x{height}")
+        if clamped:
+            print(f"  note: the source is too tall for {width} wide; the height is limited to "
+                  f"{height} lines, so the picture is not at the source's ratio")
     if args.aspect is not None:
         width = args.width or 320
-        height = nxv2enc.derive_free_height(width, args.aspect)
+        height, clamped = nxv2enc.free_height(width, ratio)
         shape = (width, height)
-        print(f"--aspect {args.aspect}: width {width} -> free height {height}")
+        if args.shape is not None:
+            print(f"  note: --aspect {args.aspect} sets the shape; --shape {args.shape} is set aside")
+        print(f"  note: --aspect {args.aspect}: width {width} -> free height {height}")
+        if clamped:
+            print(f"  note: --aspect {args.aspect} asks for a picture taller than the screen; "
+                  f"the height is limited to {height} lines, so the picture is not at the asked ratio")
+    elif args.width is not None and args.shape is None:
+        pass
     elif args.shape is not None and "x" in args.shape.lower() and args.shape not in nxv2enc.PRESETS:
         w_str, h_str = args.shape.lower().split("x", 1)
         try:
@@ -648,8 +715,10 @@ def main(argv):
                                 ("stall_budget", args.stall_budget)) if v not in (None, "off")}
         best = nxv2enc.uncompressed_best_fit(width, height, 25, args.direct_sound or "auto", **kw)
         rate = best[0] if best else rate
-    # with the fallback the route and rate are decided after the compressed walk
-    at = "" if sparse and fallback else f" @ {rate:g} fps ({label})"
+    # with the fallback the route (and an untyped rate) are decided after the compressed walk
+    at = f" @ {rate:g} fps ({label})"
+    if sparse and fallback:
+        at = "" if args.fps is None else f" @ {rate:g} fps"
     print(f"encoding {width}x{height}{at} -> {args.output}{why}")
     try:
         report = nxv2enc.encode(

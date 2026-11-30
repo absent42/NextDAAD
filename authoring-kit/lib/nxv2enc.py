@@ -4282,6 +4282,27 @@ def derive_free_height(width, display_aspect):
     return max(1, min(max_height, h))
 
 
+def display_aspect(width, height):
+    """Displayed w/h of a width x height picture: 256 wide on its square-pixel
+    screen, any other width on the 320 screen."""
+    corr = PIXEL_ASPECT_CORRECTION_256 if width == 256 else PIXEL_ASPECT_CORRECTION_320
+    return width * corr / height
+
+
+def free_height(width, display_aspect):
+    """(height, clamped) for a picture `width` wide (4-320) shown at
+    display_aspect: derive_free_height at 256 and 320, the 320 screen's pixel
+    shape and 256 lines at any other width. clamped: the ratio asked for a
+    taller picture than fits."""
+    if width in CODE_BY_WIDTH:
+        corr = PIXEL_ASPECT_CORRECTION_320 if width == 320 else PIXEL_ASPECT_CORRECTION_256
+        limit = MAX_HEIGHT_BY_WIDTH[width]
+    else:
+        corr, limit = PIXEL_ASPECT_CORRECTION_320, 256
+    h = int(round(width * corr / float(display_aspect)))
+    return max(1, min(limit, h)), h > limit
+
+
 def resolve_shape(shape):
     """shape: a preset name, an explicit (width, height) tuple, or
     None (default: 'full', 320x256)."""
@@ -4426,6 +4447,19 @@ SILENCE_U8 = 128
 # entry point (T1 step 8).
 # ---------------------------------------------------------------------
 
+def _duration_note(duration, nframes, fps):
+    """A note when the source ends before --duration (ffmpeg -t stops at the end)."""
+    try:
+        parts = [float(p) for p in str(duration).split(":")]
+    except ValueError:
+        return
+    asked = sum(p * 60 ** i for i, p in enumerate(reversed(parts)))
+    got = nframes / float(fps)
+    if got < asked - 1.0 / float(fps):
+        print(f"  note: --duration {duration} runs past the end of the source; the clip is "
+              f"{got:.2f} seconds long")
+
+
 def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dither,
                     dither_mode=None, retime=None, prefilter=None,
                     raw=False, channels=2):
@@ -4487,6 +4521,8 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
         crop=crop, stages=stages)
     if nframes == 0:
         raise SystemExit("error: no frames decoded - check input/--start/--duration")
+    if duration:
+        _duration_note(duration, nframes, fps_frac)
     needed = nframes * abytes_real
     if not has_audio:
         # Source has no audio stream at all (both SP15 research demo
@@ -6349,8 +6385,9 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     ROUTE_ON_TIME_MIN on time, fallback writes all-full at the best fit instead
     (kept sparse when that refuses, _try_allfull_route), else a warning. With
     fallback and an author's fps the comparison is against fps itself: all-full
-    only at fps where it holds (_typed_allfull), else sparse with
-    typed_rate_warning. With fallback, direct_transport_factor and stall_budget
+    only at fps where it holds (_typed_allfull), else sparse, with
+    typed_rate_warning only where the plan would fall back untyped (below the
+    best fit up to fps, or under ROUTE_ON_TIME_MIN on time). With fallback, direct_transport_factor and stall_budget
     reach the best fit and the all-full encode, as --direct with them writes."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
@@ -6412,7 +6449,8 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     poor = typed and (_route_below(tl.avg_fps, fps_val) or tl.on_time < ROUTE_ON_TIME_MIN)
     if typed and not best:
         info["uncompressed_fps"] = fit[0] if fit else None
-        if poor:
+        # warned only where no typed rate would have fallen back: below the fit, or rarely on time
+        if fit and (_route_below(tl.avg_fps, fit[0]) or tl.on_time < ROUTE_ON_TIME_MIN):
             info["route_reason"] = "fps"
             print(f"  {typed_rate_warning(tl.avg_fps, tl.on_time, fps_val, shape_txt, fit and fit[0])}")
     elif typed:

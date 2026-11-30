@@ -11189,12 +11189,17 @@ def t18_route_resolve():
             (["--direct"], ("uncompressed", True, False)),
             (["--compressed"], ("compressed", True, False)),
             (["--sparse-hold", "previous"], ("compressed", True, False)),
-            (["--sparse-hold=hidden"], ("compressed", True, False)),
-            # argparse prefix spellings resolve as the full option
-            (["--compr"], ("compressed", True, False)),
-            (["--sparse-h", "previous"], ("compressed", True, False))):
+            (["--sparse-hold=hidden"], ("compressed", True, False))):
         got = videnc.resolve_route(argv)
         expect(got == want, f"{argv}: {got}, want {want}")
+    # abbreviations are refused: the build reads options by their full names
+    for argv in (["--compr"], ["--sparse-h", "previous"]):
+        try:
+            with contextlib.redirect_stderr(__import__("io").StringIO()):
+                videnc.resolve_route(argv)
+            expect(False, f"{argv} accepted")
+        except SystemExit:
+            pass
     expect(videnc.DEFAULT_ROUTE == "compressed", f"shipped DEFAULT_ROUTE {videnc.DEFAULT_ROUTE!r}")
     msg = _exit_text(videnc.resolve_route, ["--compressed", "--direct"])
     expect(msg.startswith("error: ") and "--compressed" in msg and "--direct" in msg
@@ -11593,7 +11598,7 @@ def t18_route_typed_kept_warns():
         expect(rc == 0 and r["mode"] == "sparse" and calls["allfull"] == 0
                and _route_lines(text, "warning:") == [_typed_warning(avg_txt, "2", "25")],
                f"on time:\n{text}")
-    # nothing uncompressed holds at all: no rate to offer
+    # nothing uncompressed holds at all: no untyped fallback either, so no warning
     real = enc.uncompressed_best_fit
     enc.uncompressed_best_fit = lambda *a, **k: None
     try:
@@ -11601,10 +11606,11 @@ def t18_route_typed_kept_warns():
             rc, text, out, r, calls = run("c", ["--fps", "25"])
     finally:
         enc.uncompressed_best_fit = real
-    w = _route_lines(text, "warning:")
-    expect(rc == 0 and r["mode"] == "sparse" and r["uncompressed_fps"] is None and len(w) == 1
-           and w[0].endswith(" or at any steady rate below it. Leave --fps out to let the encoder "
-                             "choose, or use a smaller shape."), f"no fit:\n{text}")
+    expect(rc == 0 and r["mode"] == "sparse" and r["uncompressed_fps"] is None
+           and not _route_lines(text, "warning:"), f"no fit:\n{text}")
+    expect(enc.typed_rate_warning(17.3, 0.5, 25.0, "320x256", None).endswith(
+        " or at any steady rate below it. Leave --fps out to let the encoder choose, or use a "
+        "smaller shape."), "no-fit text")
 
 
 @case(18, "route - typed rate falls back only at that rate")
@@ -11671,6 +11677,21 @@ def t18_route_typed_fine():
         expect(rc == 0 and r["mode"] == "sparse" and r["route_reason"] is None
                and r["uncompressed_fps"] == _BF and not _route_lines(text, "warning:"),
                f"25:\n{text}")
+
+        # below 25 but above the uncompressed fit: nothing better exists, no warning
+        def above_fit(*a, **kw):
+            tl = counted(*a, **kw)
+            if not kw.get("all_full"):
+                tl.avg_fps, tl.on_time = 24.0, 0.8
+            return tl
+        enc.sparse_timeline = above_fit
+        try:
+            rc, text, out, r, calls = run("c", ["--fps", "25"])
+        finally:
+            enc.sparse_timeline = counted
+        expect(rc == 0 and r["mode"] == "sparse" and r["route_reason"] is None
+               and not _route_lines(text, "warning:") and "encoding 320x256 @ 25 fps -> " in text,
+               f"24 against 25:\n{text}")
 
 
 @case(18, "route - no typed rate unchanged and raw options kept compressed are named")
