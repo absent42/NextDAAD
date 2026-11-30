@@ -3811,13 +3811,13 @@ def case_allfull_mono():
 
 def case_allfull_cut_pair():
     """Scene cuts on consecutive frames at 18.92 stereo with the model's paint times: the
-    timeline gives kinds 3, 1, 1, 0, 0 and one palette wait (section 2, section 1's copper
-    switch pending at its release); no NR $40, $41, $43, $44 write by the CPU while a
-    palette-carrying program is armed; every switch invariant holds; DEBUG spaWPal 1, SLIP 0."""
+    one-frame opening scene is left out (kinds 3, 3, 1, 0, 0), so no palette wait; no NR $40,
+    $41, $43, $44 write by the CPU while a palette-carrying program is armed; every switch
+    invariant holds; DEBUG spaWPal 0, SLIP 0."""
     x = allfull_run(18.92, "stereo", (0, 1, 1, 1))
     mc, r, info, buf, tl = x["mc"], x["r"], x["info"], x["buf"], x["tl"]
     waits = [i for i, s in enumerate(tl.sections) if s.wait_pal > 0]
-    if x["kinds"] != (3, 1, 1, 0, 0) or tl.left_out or waits != [2]:
+    if x["kinds"] != (3, 3, 1, 0, 0) or tl.left_out != 1 or waits:
         raise Fail(f"cut pair: model kinds {x['kinds']}, left out {tl.left_out}, palette "
                    f"waits at {waits}")
     sws = check_switches(mc, r, info, ref_pictures(buf), "cut pair")
@@ -3832,7 +3832,7 @@ def case_allfull_cut_pair():
         if src == "cpu" and n in PAL_NRS and any(a < t < b for a, b in armed):
             raise Fail(f"cut pair: NR ${n:02X} written by the CPU at {t} while a palette "
                        f"program was armed {armed}")
-    if len(armed) < 2 or ("spaWPal" in SYMS and dbg(mc, "spaWPal") != 1):
+    if not armed or ("spaWPal" in SYMS and dbg(mc, "spaWPal") != 0):
         raise Fail(f"cut pair: {len(armed)} palette programs, spaWPal {dbg(mc, 'spaWPal')}")
 
 
