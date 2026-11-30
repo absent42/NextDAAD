@@ -1,4 +1,4 @@
-"""A clip's own VIDOPTS_NNN wins over VIDASPECT/VIDFPS/VIDOPTS/VIDROUTE: one
+"""A clip's own VIDOPTS_NNN wins over VIDASPECT/VIDFPS/VIDOPTS: one
 table of cases run through video.ps1 and through vidtune's vector builder
 (same vector, same hash, same set-aside notices); vectors without a conflict
 unchanged; vidtune's settings, route presets and encode follow the result."""
@@ -120,16 +120,16 @@ def _kit(tmp, glob, per, videnc=FAKE_VIDENC, ffmpeg=None):
         shutil.copy(LIB / f, tmp / "lib" / f)
     (tmp / "lib" / "videnc.py").write_text(videnc)
     (tmp / "VIDEO" / "001.mp4").write_bytes(b"x")
-    g = {k: glob.get(k, "") for k in ("vid_aspect", "vid_fps", "vid_opts", "vid_route")}
+    g = {k: glob.get(k, "") for k in ("vid_aspect", "vid_fps", "vid_opts")}
     (tmp / "CONFIG.BAT").write_text(
         f"SET TOOLSDIR=tools\r\nSET VIDASPECT={g['vid_aspect']}\r\nSET VIDFPS={g['vid_fps']}\r\n"
-        f"SET VIDOPTS={g['vid_opts']}\r\nSET VIDROUTE={g['vid_route']}\r\n"
+        f"SET VIDOPTS={g['vid_opts']}\r\n"
         f"SET VIDOPTS_001={per}\r\n", newline="")
     if ffmpeg is None:
         ffmpeg = tmp / "ffmpeg.exe"
         ffmpeg.write_bytes(b"x")
     cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT='{g['vid_aspect']}'; $env:VIDFPS='{g['vid_fps']}';"
-           f"$env:VIDOPTS='{g['vid_opts']}'; $env:VIDROUTE='{g['vid_route']}'; $env:VIDPROFILE='';"
+           f"$env:VIDOPTS='{g['vid_opts']}'; $env:VIDPROFILE='';"
            f"$env:FFMPEG='{ffmpeg}'; $env:VIDOPTS_001='{per}';"
            f"& '{tmp / 'lib' / 'video.ps1'}'; exit $LASTEXITCODE")
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],

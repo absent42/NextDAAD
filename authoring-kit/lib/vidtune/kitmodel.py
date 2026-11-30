@@ -46,12 +46,11 @@ class KitConfig:
     vid_aspect: str = ""
     vid_fps: str = ""
     vid_opts: str = ""
-    vid_route: str = ""      # VIDROUTE: route of clips without one; blank = encoder default
     toolsdir: str = "tools"
     vidtoolsdir: str = ""
     per_clip: dict = field(default_factory=dict)
-    # VIDROUTE_NNN: vidtune's own route marker; the build never reads it.
-    routes: dict = field(default_factory=dict)
+    # VIDAUTO_NNN: vidtune's marker that Auto was accepted; the build never reads it.
+    auto_accepted: dict = field(default_factory=dict)
     vidprofile: str = ""
     ffmpegdir: str = ""
 
@@ -99,8 +98,6 @@ def parse_config(config_path, local_path=None, game_cfg=None):
             cfg.vid_fps = value
         elif name == "VIDOPTS":
             cfg.vid_opts = value
-        elif name == "VIDROUTE":
-            cfg.vid_route = value
         elif name == "TOOLSDIR":
             cfg.toolsdir = value or "tools"
         elif name == "VIDTOOLSDIR":
@@ -116,10 +113,10 @@ def parse_config(config_path, local_path=None, game_cfg=None):
                     cfg.per_clip[suffix] = value
                 else:
                     cfg.per_clip.pop(suffix, None)   # SET X= deletes, as cmd
-        elif name.startswith("VIDROUTE_"):
-            suffix = name[len("VIDROUTE_"):]
+        elif name.startswith("VIDAUTO_"):
+            suffix = name[len("VIDAUTO_"):]
             if suffix.isdigit() and len(suffix) == 3 and value:
-                cfg.routes[suffix] = value
+                cfg.auto_accepted[suffix] = value
     return cfg
 
 

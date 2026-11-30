@@ -57,12 +57,12 @@ def test_untouched_clip_opens_on_auto(fixture_kit, qtbot):
     assert not hasattr(presets, "OPENING_ROUTE")
 
 
-def test_auto_follows_vidroute(fixture_kit, qtbot):
+def test_auto_ignores_a_leftover_vidroute_line(fixture_kit, qtbot):
     with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
         f.write("SET VIDROUTE=uncompressed\r\n")
     win = _window(fixture_kit, qtbot)
-    assert win.settings_panel.size_label.text().startswith("Auto (kit default): uncompressed")
-    assert win.full_argv("001")[-2:] == ["--default-route", "uncompressed"]
+    assert win.settings_panel.size_label.text() == presets.auto_text()
+    assert win.full_argv("001") == []
 
 
 def test_accept_in_auto_leaves_the_build_vector(fixture_kit, qtbot):
@@ -74,7 +74,7 @@ def test_accept_in_auto_leaves_the_build_vector(fixture_kit, qtbot):
     win.on_accept()
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
     assert build_arg_vector(cfg, "001") == before
-    assert "001" not in cfg.per_clip and cfg.routes == {"001": "quiet"}   # the Auto marker
+    assert "001" not in cfg.per_clip and cfg.auto_accepted == {"001": "accepted"}   # the Auto marker
     assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")
 
 
@@ -100,7 +100,7 @@ def test_configs_from_older_vidtune_load_and_build_unchanged(fixture_kit, qtbot)
         (fixture_kit / "VIDEO" / f"{n}.mp4").write_bytes(b"x")
     (fixture_kit / "CONFIG.local.BAT").write_bytes(
         b"@echo off\r\nSET VIDOPTS_001=--shape 256x192 --direct\r\n"
-        b"SET VIDOPTS_003=\r\nSET VIDROUTE_003=quiet\r\n")
+        b"SET VIDOPTS_003=\r\nSET VIDAUTO_003=accepted\r\n")
     files = {p: p.read_bytes() for p in fixture_kit.rglob("*") if p.suffix.upper() in (".BAT", ".CFG")}
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
     want = {"001": ["--shape", "256x192", "--direct"], "002": ["--shape", "16:9"],
@@ -226,7 +226,7 @@ def test_auto_menu_entry_returns_a_preset_clip_to_auto(fixture_kit, qtbot):
     (win.scratch_dir / "full_001.vid").write_bytes(b"FAKEVID")
     win.on_accept()
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
-    assert "001" not in cfg.per_clip and cfg.routes == {"001": "quiet"}
+    assert "001" not in cfg.per_clip and cfg.auto_accepted == {"001": "accepted"}
     assert build_arg_vector(cfg, "001") == []
 
 
@@ -249,25 +249,20 @@ def test_auto_keeps_the_trim_as_presets_do(fixture_kit, qtbot):
     (win.scratch_dir / "full_001.vid").write_bytes(b"FAKEVID")
     win.on_accept()
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
-    assert cfg.per_clip["001"] == trim and "001" not in cfg.routes   # options saved: no marker
+    assert cfg.per_clip["001"] == trim and "001" not in cfg.auto_accepted   # options saved: no marker
     assert build_arg_vector(cfg, "001") == trim.split() == win.full_argv("001")
     assert (fixture_kit / "VIDEO" / "1.vid.args").read_text().strip() == \
         arg_hash("sp3", build_arg_vector(cfg, "001"))
 
 
-def test_sparse_hold_or_no_fallback_in_vidopts_decides_auto(fixture_kit, qtbot):
-    for n in ("003",):
-        (fixture_kit / "VIDEO" / f"{n}.mp4").write_bytes(b"x")
+def test_sparse_hold_in_vidopts_decides_auto(fixture_kit, qtbot):
     (fixture_kit / "CONFIG.local.BAT").write_bytes(
-        b"@echo off\r\nSET VIDOPTS_002=--shape 16:9 --sparse-hold hidden\r\n"
-        b"SET VIDOPTS_003=--no-route-fallback\r\n")
+        b"@echo off\r\nSET VIDOPTS_002=--shape 16:9 --sparse-hold hidden\r\n")
     win = _fresh(fixture_kit, qtbot)
     win.select_clip("002")                     # --sparse-hold: compressed, explicit
     assert not win.settings_panel.size_label.text().startswith("Auto")
     assert win.full_argv("002") == build_arg_vector(win.cfg, "002")
     assert "--sparse-hold" in win.full_argv("002") and _status(win, "002") != "edited"
-    win.select_clip("003")
-    assert win.settings_panel.size_label.text() == "Auto (kit default): compressed"
     with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
         f.write("SET VIDOPTS=--sparse-hold hidden\r\n")
     again = _window(fixture_kit, qtbot)       # kit-wide: every clip explicit

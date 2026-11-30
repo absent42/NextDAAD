@@ -174,16 +174,6 @@ def test_meters_follow_the_route_of_the_selected_clip(fixture_kit, qtbot):
     assert not win.metrics_bar._psnr_meter.isHidden()
 
 
-def test_meters_follow_vidroute_for_a_clip_without_a_route(fixture_kit, qtbot):
-    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
-        f.write("SET VIDROUTE=uncompressed\r\n")
-    win = MainWindow(fixture_kit)
-    qtbot.addWidget(win)
-    win.select_clip("002")                      # Auto under VIDROUTE=uncompressed
-    assert win.metrics_bar._fps_meter.isHidden()
-    assert not win.metrics_bar._psnr_meter.isHidden()
-
-
 def test_size_line_refuses_the_rate_the_build_gives(fixture_kit, qtbot):
     # VIDFPS=25 puts --fps 25 in the vector: 320x256 uncompressed is refused at it
     with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:

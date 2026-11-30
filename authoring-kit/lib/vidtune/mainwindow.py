@@ -818,7 +818,7 @@ class SettingsPanel(QWidget):
         settings = self.get_settings()
         route = self._route_of(settings)
         if route is not None and not route[1]:
-            text = self._auto_result or presets.auto_text(route[0], route[2])
+            text = self._auto_result or presets.auto_text()
         else:
             text = presets.size_text(settings, self.clip_seconds(settings),
                                      self.fps_given(settings))
@@ -1219,11 +1219,11 @@ class MainWindow(QMainWindow):
 
     def _quiet_unsaved(self, num3, settings):
         """True when an author touched a fresh clip and left it on the kit
-        defaults (no options) and no VIDROUTE_NNN records that choice yet."""
+        defaults (no options) and no VIDAUTO_NNN records that choice yet."""
         return (num3 in self._opened_fresh
                 and num3 not in self._opening_untouched
                 and num3 not in self.cfg.per_clip
-                and num3 not in self.cfg.routes
+                and num3 not in self.cfg.auto_accepted
                 and not settingsmodel.deviations(settings, self.cfg))
 
     def _on_panel_touched(self):
@@ -1285,7 +1285,7 @@ class MainWindow(QMainWindow):
             settings = self._guarded(effective_settings, self.cfg, num3)
             if settings is None:
                 settings = dict(self.kit_base)
-            elif num3 not in self.cfg.per_clip and num3 not in self.cfg.routes:
+            elif num3 not in self.cfg.per_clip and num3 not in self.cfg.auto_accepted:
                 # No saved settings: Auto (kit default), the build's own vector.
                 self._opened_fresh.add(num3)
                 self._opening_untouched.add(num3)
@@ -1432,7 +1432,7 @@ class MainWindow(QMainWindow):
         raw per-clip string - build_arg_vector(cfg, num3) is exactly
         this function applied to effective_settings(cfg, num3)."""
         dev = settingsmodel.deviations(settings, self.cfg)
-        return settingsmodel.clip_args(self.cfg, settingsmodel.compose(self.cfg, dev)[0])
+        return settingsmodel.clip_args(settingsmodel.compose(self.cfg, dev)[0])
 
     # -- argv construction ------------------------------------------------
 
@@ -1503,7 +1503,7 @@ class MainWindow(QMainWindow):
         enabled = argv is not None and self.full_ok.get(num3) == argv
         self.accept_button.setEnabled(bool(enabled))
         edited = argv is not None and self._job is None \
-            and (num3 in self.cfg.routes
+            and (num3 in self.cfg.auto_accepted
                  or self._guarded(self._has_unsaved_edits, num3))
         self.revert_button.setEnabled(bool(edited))
 
@@ -1640,12 +1640,12 @@ class MainWindow(QMainWindow):
 
     def on_revert(self):
         """Drops the open clip's unsaved edits, reloading its saved
-        settings into the panel. A remembered Quiet scene marker goes too,
+        settings into the panel. A remembered Auto marker goes too,
         so the clip is back to no settings."""
         num3 = self._current_clip
         if num3 is None or self._job is not None:
             return
-        if num3 in self.cfg.routes and self._write_clip_line(
+        if num3 in self.cfg.auto_accepted and self._write_clip_line(
                 num3, self.cfg.per_clip.get(num3, ""), None, "Revert") is None:
             return
         settings = self._guarded(effective_settings, self.cfg, num3)
@@ -1664,19 +1664,19 @@ class MainWindow(QMainWindow):
         dev = self._guarded(settingsmodel.deviations, settings, self.cfg)
         if dev is None:
             return None
-        # No options left (kit defaults): the VIDROUTE_NNN marker records the choice.
+        # No options left (kit defaults): the VIDAUTO_NNN marker records the choice.
         return self._write_clip_line(num3, " ".join(dev),
-                                     None if dev else "quiet", action)
+                                     None if dev else "accepted", action)
 
-    def _write_clip_line(self, num3, opts, route, action):
-        """Writes VIDOPTS_NNN (and the VIDROUTE_NNN marker when route is
+    def _write_clip_line(self, num3, opts, auto, action):
+        """Writes VIDOPTS_NNN (and the VIDAUTO_NNN marker when auto is
         given) and returns the argv re-read from the saved config, or None
         on failure."""
         config_path = self.kit_root / "CONFIG.BAT"
         try:
             write_vidopts_line(config_path, num3, opts,
                                expected_stamp=self.cfg_stamp,
-                               target_path=self.vidopts_target, route=route)
+                               target_path=self.vidopts_target, auto=auto)
         except (StarterProtected, LocalOverride) as exc:
             QMessageBox.critical(self, "vidtune", str(exc))
             return None

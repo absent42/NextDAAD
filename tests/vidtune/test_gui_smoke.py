@@ -141,7 +141,7 @@ def test_accepting_untouched_auto_saves_only_the_marker(fixture_kit, qtbot):
     win.select_clip("001")
     _accept_current(win)
     assert "001" not in win.cfg.per_clip
-    assert win.cfg.routes == {"001": "quiet"}
+    assert win.cfg.auto_accepted == {"001": "accepted"}
     assert build_arg_vector(win.cfg, "001") == no_settings
 
 
@@ -156,9 +156,9 @@ def test_accepted_quiet_scene_saves_compressed(fixture_kit, qtbot):
 
     local = (fixture_kit / "CONFIG.local.BAT").read_bytes()
     assert b"SET VIDOPTS_001=--compressed\r\n" in local
-    assert b"VIDROUTE" not in local                  # the route is in the options
+    assert b"VIDAUTO" not in local                  # the route is in the options
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
-    assert cfg.routes == {} and cfg.per_clip["001"] == "--compressed"
+    assert cfg.auto_accepted == {} and cfg.per_clip["001"] == "--compressed"
     assert build_arg_vector(cfg, "001") == no_settings + ["--compressed"]
 
     again = MainWindow(fixture_kit)
@@ -187,9 +187,9 @@ def test_accepted_kit_defaults_are_remembered_and_build_as_no_settings(
     _accept_current(win)
 
     local = (fixture_kit / "CONFIG.local.BAT").read_bytes()
-    assert b"SET VIDROUTE_001=quiet\r\n" in local
+    assert b"SET VIDAUTO_001=accepted\r\n" in local
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
-    assert cfg.routes == {"001": "quiet"} and "001" not in cfg.per_clip
+    assert cfg.auto_accepted == {"001": "accepted"} and "001" not in cfg.per_clip
     assert build_arg_vector(cfg, "001") == no_settings
 
     again = MainWindow(fixture_kit)
@@ -204,8 +204,8 @@ def test_accepted_kit_defaults_are_remembered_and_build_as_no_settings(
 
     assert again.revert_button.isEnabled()
     again.on_revert()
-    assert b"VIDROUTE" not in (fixture_kit / "CONFIG.local.BAT").read_bytes()
-    assert "001" not in again.cfg.routes
+    assert b"VIDAUTO" not in (fixture_kit / "CONFIG.local.BAT").read_bytes()
+    assert "001" not in again.cfg.auto_accepted
     assert build_arg_vector(again.cfg, "001") == no_settings
 
 
@@ -220,7 +220,7 @@ def test_encode_all_saves_a_chosen_quiet_scene_as_compressed(fixture_kit, qtbot,
     qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
     assert [name for name, _ in _RecordingEncodeJob.runs] == [win.clips[0].vid.name]
     assert "--compressed" in _RecordingEncodeJob.runs[0][1]
-    assert win.cfg.per_clip["001"] == "--compressed" and win.cfg.routes == {}
+    assert win.cfg.per_clip["001"] == "--compressed" and win.cfg.auto_accepted == {}
     assert _rail_status(win, "001") == "tuned"
 
 
@@ -238,7 +238,7 @@ def test_encode_all_remembers_chosen_kit_defaults(fixture_kit, qtbot, monkeypatc
     qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
     assert [name for name, _ in _RecordingEncodeJob.runs] == [win.clips[0].vid.name]
     assert _RecordingEncodeJob.runs[0][1] == no_settings
-    assert win.cfg.routes == {"001": "quiet"} and "001" not in win.cfg.per_clip
+    assert win.cfg.auto_accepted == {"001": "accepted"} and "001" not in win.cfg.per_clip
     assert _rail_status(win, "001") == "default"
 
 

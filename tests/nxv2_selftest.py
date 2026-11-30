@@ -11088,43 +11088,37 @@ def t18_route_best_fit():
 
 @case(18, "route - resolve")
 def t18_route_resolve():
+    import io
     import videnc
-    saved = videnc.DEFAULT_ROUTE
-    try:
-        for default in ("compressed", "uncompressed"):
-            videnc.DEFAULT_ROUTE = default
-            dflt = (default, False, default == "compressed")
-            for argv, want in (
-                    ([], dflt),
-                    (["--fps", "16.67", "--shape", "320x192", "--dither", "0.3", "--direct-sound",
-                      "mono", "--start", "00:00:01", "--duration", "2"], dflt),
-                    (["--direct"], ("uncompressed", True, False)),
-                    (["--direct", "--default-route", "compressed"], ("uncompressed", True, False)),
-                    (["--compressed"], ("compressed", True, False)),
-                    (["--compressed", "--default-route", "uncompressed"], ("compressed", True, False)),
-                    (["--sparse-hold", "previous"], ("compressed", True, False)),
-                    (["--sparse-hold=hidden"], ("compressed", True, False)),
-                    (["--default-route", "uncompressed"], ("uncompressed", False, False)),
-                    (["--default-route", "compressed"], ("compressed", False, True)),
-                    (["--no-route-fallback"], (default, False, False)),
-                    (["--default-route", "compressed", "--no-route-fallback"],
-                     ("compressed", False, False)),
-                    # argparse prefix spellings resolve as the full option
-                    (["--compr"], ("compressed", True, False)),
-                    (["--sparse-h", "previous"], ("compressed", True, False)),
-                    (["--default-r", "uncompressed"], ("uncompressed", False, False)),
-                    (["--no-route"], (default, False, False))):
-                got = videnc.resolve_route(argv)
-                expect(got == want, f"DEFAULT_ROUTE {default} {argv}: {got}, want {want}")
-        msg = _exit_text(videnc.resolve_route, ["--compressed", "--direct"])
-        expect(msg.startswith("error: ") and "--compressed" in msg and "--direct" in msg
-               and "\n" not in msg, f"--compressed --direct: {msg!r}")
-        with tempfile.TemporaryDirectory() as td:
-            msg = _exit_text(videnc.main, _videnc_base(Path(td) / "x.vid") + ["--compressed", "--direct"])
-            expect("--compressed" in msg and "--direct" in msg, f"videnc --compressed --direct: {msg!r}")
-    finally:
-        videnc.DEFAULT_ROUTE = saved
-    expect(saved == "compressed", f"shipped DEFAULT_ROUTE {saved!r}")
+    dflt = ("compressed", False, True)
+    for argv, want in (
+            ([], dflt),
+            (["--fps", "16.67", "--shape", "320x192", "--dither", "0.3", "--direct-sound",
+              "mono", "--start", "00:00:01", "--duration", "2"], dflt),
+            (["--direct"], ("uncompressed", True, False)),
+            (["--compressed"], ("compressed", True, False)),
+            (["--sparse-hold", "previous"], ("compressed", True, False)),
+            (["--sparse-hold=hidden"], ("compressed", True, False)),
+            # argparse prefix spellings resolve as the full option
+            (["--compr"], ("compressed", True, False)),
+            (["--sparse-h", "previous"], ("compressed", True, False))):
+        got = videnc.resolve_route(argv)
+        expect(got == want, f"{argv}: {got}, want {want}")
+    expect(videnc.DEFAULT_ROUTE == "compressed", f"shipped DEFAULT_ROUTE {videnc.DEFAULT_ROUTE!r}")
+    msg = _exit_text(videnc.resolve_route, ["--compressed", "--direct"])
+    expect(msg.startswith("error: ") and "--compressed" in msg and "--direct" in msg
+           and "\n" not in msg, f"--compressed --direct: {msg!r}")
+    with tempfile.TemporaryDirectory() as td:
+        msg = _exit_text(videnc.main, _videnc_base(Path(td) / "x.vid") + ["--compressed", "--direct"])
+        expect("--compressed" in msg and "--direct" in msg, f"videnc --compressed --direct: {msg!r}")
+    # the route options of the earlier development kit are unknown options
+    for argv in (["--default-route", "uncompressed"], ["--no-route-fallback"], ["--default-r", "compressed"]):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            msg = _exit_text(videnc.resolve_route, argv)
+        expect(msg == "2" and "unrecognized arguments" in err.getvalue(), f"{argv}: {msg!r} {err.getvalue()!r}")
+    expect("--default-route" not in videnc.build_parser().format_help()
+           and "--no-route-fallback" not in videnc.build_parser().format_help(), "help names a removed option")
 
 
 @case(18, "route - default compressed falls back")
@@ -11202,9 +11196,9 @@ def t18_route_explicit_warns():
     expect(len(start) == 1 and "--compressed" in start[0], f"start line {start}")
 
 
-@case(18, "route - no-route-fallback warns")
-def t18_route_no_fallback_warns():
-    _route_warns(["--no-route-fallback"])
+@case(18, "route - sparse-hold warns")
+def t18_route_sparse_hold_warns():
+    _route_warns(["--sparse-hold", "hidden"])
 
 
 @case(18, "route - on time falls back")
@@ -11236,7 +11230,7 @@ def t18_route_on_time_threshold():
         expect(got == want, f"{share}: {got!r}, want {want!r}")
     # the warning and the plan line under it give one figure
     with _route_run(**_ROUTE_STILL) as run, _on_time_at(0.096):
-        rc, text, _out, r, _calls = run("w", ["--no-route-fallback"])
+        rc, text, _out, r, _calls = run("w", ["--compressed"])
         plan = [l for l in text.splitlines() if "in 100 frames arrive on time" in l]
         expect(rc == 0 and _route_lines(text, "warning: compressed") == [f"warning: {_on_time_body('9.6')}."]
                and len(plan) == 1 and "; 9.6 in 100 frames arrive on time;" in plan[0],
@@ -11255,47 +11249,7 @@ def t18_route_on_time_threshold():
                    and _route_lines(text, "note: compressed") == [note], f"0.099 falls back:\n{text}")
 
 
-@case(18, "route - default uncompressed")
-def t18_route_default_uncompressed():
-    import videnc
-    saved = videnc.DEFAULT_ROUTE
-    try:
-        with _route_run(**_ROUTE_STILL) as run:
-            for name, extra, default in (("a", ["--default-route", "uncompressed"], "compressed"),
-                                         ("b", [], "uncompressed")):
-                videnc.DEFAULT_ROUTE = default
-                rc, text, out, r, calls = run(name, extra)
-                expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == _BF
-                       and r["route"] == "allfull" and r["route_fallback"] is False
-                       and r["uncompressed_fps"] == _BF and r["route_reason"] is None
-                       and out.read_bytes()[12] == 0x73 and calls["timeline"] == 0
-                       and calls["allfull"] == 1 and calls["extract"] == [(320, 256, _BF, 2)],
-                       f"{name}: report {r['mode']} {r['fps']} {r.get('route')}, calls {calls}")
-                expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:")
-                       and _route_lines(text, "uncompressed:") == [
-                           f"uncompressed: {_BF:g} frames a second, the fastest rate up to 25 at "
-                           f"which 320x256 keeps up"]
-                       and _route_lines(text, "note: this clip plays at") == [enc.cadence_note(_BF)],
-                       f"{name}: lines:\n{text}")
-            # no best fit (hook: every rate refuses): compressed with a note
-            videnc.DEFAULT_ROUTE = "uncompressed"
-            real_bf = enc.uncompressed_best_fit
-            enc.uncompressed_best_fit = lambda *a, **k: None
-            try:
-                rc, text, out, r, calls = run("c", ["--fps", "12"])
-            finally:
-                enc.uncompressed_best_fit = real_bf
-            notes = _route_lines(text, "note: the uncompressed route")
-            expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
-                   and r["route_fallback"] is True and r["uncompressed_fps"] is None
-                   and r["route_reason"] is None and notes ==["note: the uncompressed route cannot keep up with 320x256 at any rate "
-                                 "up to 12 frames a second" + enc.ROUTE_NOTE_NONE],
-                   f"c: report {r['mode']} {r.get('route')} {r.get('route_fallback')}:\n{text}")
-    finally:
-        videnc.DEFAULT_ROUTE = saved
-
-
-def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=(), default=False):
+def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=()):
     """A no-route clip whose all-full encode is refused (enc.<attr> = value for
     the run) stays compressed with one note naming reason; nothing announces
     the uncompressed encode."""
@@ -11309,17 +11263,12 @@ def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=(), defau
             setattr(enc, attr, real)
         head, valid = out.read_bytes()[:16], dec.validate(out)
     notes = _route_lines(text, "note:")
-    if default:
-        want = [f"note: {reason}; encoding it compressed."]
-        ok = notes == want
-    else:
-        ok = len(notes) == 1 and re.fullmatch(
-            r"note: " + _ROUTE_BODY + ", but " + re.escape(reason) + r"; keeping it compressed\.",
-            notes[0]) is not None
-        want = reason
-    expect(ok, f"{name}: notes {notes}, want {want}:\n{text}")
+    ok = len(notes) == 1 and re.fullmatch(
+        r"note: " + _ROUTE_BODY + ", but " + re.escape(reason) + r"; keeping it compressed\.",
+        notes[0]) is not None
+    expect(ok, f"{name}: notes {notes}, want {reason}:\n{text}")
     expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
-           and r["route_fallback"] is default and r["uncompressed_fps"] == _BF
+           and r["route_fallback"] is False and r["uncompressed_fps"] == _BF
            and r["route_reason"] is None and head[12] == 0x73 and valid == [],
            f"{name}: report {r['mode']} {r.get('route')} {r.get('route_fallback')}")
     expect(not any(l.strip().startswith(("error:", "raw direct:", "uncompressed:"))
@@ -11329,19 +11278,9 @@ def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=(), defau
 
 @case(18, "route - fallback refused by size keeps sparse")
 def t18_route_fallback_size():
-    # all-full heavy clip over 1,000,000 B, sparse 682,496 B; still over 500,000 B, sparse 269,824 B
+    # all-full heavy clip over 1,000,000 B, sparse 682,496 B; still over 500,000 B
     too_long = f"this clip is too long for the uncompressed route at 320x256 and {_BF:g} frames a second"
     _route_refused("size", "PLAYER_MAX_BYTES", 1_000_000, too_long)
-    import videnc
-    saved = videnc.DEFAULT_ROUTE
-    try:
-        for name, extra, default in (("u1", ["--default-route", "uncompressed"], "compressed"),
-                                     ("u2", [], "uncompressed")):
-            videnc.DEFAULT_ROUTE = default
-            _route_refused(name, "PLAYER_MAX_BYTES", 500_000, too_long, clip=_ROUTE_STILL,
-                           extra=extra, default=True)
-    finally:
-        videnc.DEFAULT_ROUTE = saved
     # an explicit --direct still refuses on size
     with _route_run(**_ROUTE_STILL) as run:
         real = enc.PLAYER_MAX_BYTES

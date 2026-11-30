@@ -25,32 +25,23 @@ def test_parse_config(fixture_kit):
     assert cfg.vidprofile == ""
 
 
-def test_parse_config_vidroute(fixture_kit):
-    assert parse_config(fixture_kit / "CONFIG.BAT").vid_route == ""
+def test_parse_config_auto_marker(fixture_kit):
+    from vidtune.settingsmodel import build_arg_vector
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDAUTO_002=accepted\r\n")
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert cfg.auto_accepted == {"002": "accepted"}     # the per-clip marker stays apart
+    assert build_arg_vector(cfg, "002") == ["--shape", "16:9"]
+
+
+def test_unknown_route_keys_are_ignored(fixture_kit):
+    from vidtune.settingsmodel import build_arg_vector
+    before = parse_config(fixture_kit / "CONFIG.BAT")
     with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
         f.write("SET VIDROUTE=uncompressed\r\nSET VIDROUTE_002=quiet\r\n")
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
-    assert cfg.vid_route == "uncompressed"
-    assert cfg.routes == {"002": "quiet"}     # the per-clip marker stays apart
-
-
-def test_vidroute_joins_the_hashed_vector(fixture_kit):
-    import pytest
-    from vidtune.kitmodel import KitConfig
-    from vidtune.settingsmodel import build_arg_vector
-    c001, c002 = list_clips(fixture_kit)
-    assert build_arg_vector(KitConfig(per_clip={"002": "--shape 16:9"}), "002") == \
-        ["--shape", "16:9"]
-    cfg = KitConfig(per_clip={"002": "--shape 16:9"}, vid_route="compressed")
-    want = ["--shape", "16:9", "--default-route", "compressed"]
-    assert build_arg_vector(cfg, "002") == want
-    c002.vid.write_bytes(b"v")
-    c002.sidecar.write_text(arg_hash("sp3", ["--shape", "16:9"]))
-    assert clip_state(c002, cfg, "sp3") == (True, True)    # flipping VIDROUTE re-encodes
-    c002.sidecar.write_text(arg_hash("sp3", want))
-    assert clip_state(c002, cfg, "sp3") == (True, False)
-    with pytest.raises(ValueError, match="VIDROUTE 'fast' not understood"):
-        build_arg_vector(KitConfig(vid_route="fast"), "001")
+    assert cfg == before and not hasattr(cfg, "vid_route")
+    assert build_arg_vector(cfg, "002") == ["--shape", "16:9"]
 
 
 def test_parse_config_vidtoolsdir(tmp_path):

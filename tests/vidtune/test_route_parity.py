@@ -2,7 +2,6 @@
 the same vector, the same bytes, the build's hash, and the encoder's route
 note shown; a clip with the compressed knob stays compressed with the warning
 shown. Single (Encode Full + Accept) and batch (Encode Stale + Edited) paths."""
-import json
 import shutil
 import subprocess
 import sys
@@ -59,7 +58,7 @@ def route_kit(tmp_path):
     (tmp_path / "lib" / "videnc.py").write_text(WRAPPER)
     (tmp_path / "VIDEO" / "001.mp4").write_bytes(b"x")
     (tmp_path / "CONFIG.BAT").write_text(
-        "SET TOOLSDIR=tools\r\nSET VIDASPECT=\r\nSET VIDFPS=\r\nSET VIDOPTS=\r\nSET VIDROUTE=\r\n",
+        "SET TOOLSDIR=tools\r\nSET VIDASPECT=\r\nSET VIDFPS=\r\nSET VIDOPTS=\r\n",
         newline="")
     return tmp_path
 
@@ -70,7 +69,7 @@ def _build(kit):
     per = cfg.per_clip.get("001", "")
     ffmpeg = kit / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe"
     cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT=''; $env:VIDFPS=''; $env:VIDOPTS='';"
-           f"$env:VIDROUTE=''; $env:VIDPROFILE=''; $env:FFMPEG='{ffmpeg}';"
+           f"$env:VIDPROFILE=''; $env:FFMPEG='{ffmpeg}';"
            f"$env:VIDOPTS_001='{per}'; & '{kit / 'lib' / 'video.ps1'}'; exit $LASTEXITCODE")
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
                        cwd=kit, capture_output=True, text=True, timeout=600)
@@ -93,13 +92,6 @@ def _wait(win, qtbot):
 def _box(win):
     box = win.metrics_bar._failure_box
     return "" if box.isHidden() else box.toPlainText()
-
-
-def _commands(kit, win):
-    out = []
-    for p in list((kit / "VIDEO").glob("*.argv.json")) + list(win.scratch_dir.glob("*.argv.json")):
-        out.append(json.loads(p.read_text()))
-    return out
 
 
 def _flags(path):
@@ -148,7 +140,6 @@ def test_no_route_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     win.on_accept()
     assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
     assert "encoding 001.mp4" not in _build(kit)
-    assert all("--no-route-fallback" not in c for c in _commands(kit, win))
 
 
 def test_untouched_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
@@ -197,4 +188,3 @@ def test_compressed_knob_stays_compressed_with_the_warning(route_kit, qtbot, mon
     assert parse_config(kit / "CONFIG.BAT").per_clip["001"] == "--compressed"
     assert any(l.startswith("001: warning: compressed plays this clip at")
                for l in _box(win).splitlines()), _box(win)
-    assert all("--no-route-fallback" not in c for c in _commands(kit, win))

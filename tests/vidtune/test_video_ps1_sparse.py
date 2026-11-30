@@ -1,7 +1,7 @@
 """video.ps1 against vidtune's arg vector for saved settings from an older
 kit: options of the old compressed format dropped with a notice naming the
-clip, a 256-wide compressed shape encoded uncompressed, the same hash; the
-kit route switch VIDROUTE in the hashed vector."""
+clip, a 256-wide compressed shape encoded uncompressed, the same hash; a
+leftover VIDROUTE line ignored."""
 import json
 import shutil
 import subprocess
@@ -91,38 +91,29 @@ def test_video_ps1_retires_old_options_like_vidtune(tmp_path):
     assert build_arg_vector(cfg, "002") == ["--shape", "classic", "--direct"]
 
 
-@pytest.mark.parametrize("vidroute", ["", "compressed", "uncompressed"])
-def test_vidroute_joins_the_vector_and_hash(tmp_path, vidroute):
+@pytest.mark.parametrize("vidroute", ["uncompressed", "fast"])
+def test_leftover_vidroute_line_is_ignored(tmp_path, vidroute):
+    # an unknown key, as any other: no notice, no change to vector or hash
     per = {"001": "--dither 0", "002": "--compressed"}
     _kit(tmp_path, per, vidroute=vidroute)
     r = _run(tmp_path, per, vidroute=vidroute)
     assert r.returncode == 0, r.stdout + r.stderr
+    assert "VIDROUTE" not in r.stdout and "--default-route" not in r.stdout
     _cfg, got = _check_parity(tmp_path)
-    tail = ["--default-route", vidroute] if vidroute else []
-    assert got["001"] == ["--dither", "0"] + tail
-    assert got["002"] == ["--compressed"] + tail
+    assert got["001"] == ["--dither", "0"]
+    assert got["002"] == ["--compressed"]
 
 
-def test_parity_hold_256_wide_direct_preset_and_vidroute_case(tmp_path):
+def test_parity_hold_256_wide_direct_preset(tmp_path):
     per = {"001": "--sparse-hold previous", "002": "--shape 256x192",
            "003": "--direct --shape 280x224 --fps 25"}
-    _kit(tmp_path, per, vidroute="Uncompressed")
-    r = _run(tmp_path, per, vidroute="Uncompressed")
+    _kit(tmp_path, per)
+    r = _run(tmp_path, per)
     assert r.returncode == 0, r.stdout + r.stderr
     _cfg, got = _check_parity(tmp_path)
-    tail = ["--default-route", "uncompressed"]
-    assert got["001"] == ["--sparse-hold", "previous"] + tail
-    assert got["002"] == ["--shape", "256x192", "--direct"] + tail
-    assert got["003"] == ["--direct", "--shape", "280x224", "--fps", "25"] + tail
-
-
-def test_vidroute_bad_value_refused(tmp_path):
-    per = {"001": "--dither 0"}
-    _kit(tmp_path, per, vidroute="fast")
-    r = _run(tmp_path, per, vidroute="fast")
-    assert r.returncode == 1
-    assert "ERROR: VIDROUTE 'fast' not understood" in r.stdout
-    assert not (tmp_path / "VIDEO" / "001.vid").exists()
+    assert got["001"] == ["--sparse-hold", "previous"]
+    assert got["002"] == ["--shape", "256x192", "--direct"]
+    assert got["003"] == ["--direct", "--shape", "280x224", "--fps", "25"]
 
 
 @pytest.mark.parametrize("opts, named", [

@@ -7,7 +7,7 @@
 # encode runs once per source/config change, not once per build. Cache
 # identity is a sidecar file, VIDEO\NNN.vid.args, holding an 8-hex-char hash of the exact videnc
 # argument list used for that video's last successful encode; changing
-# VIDASPECT/VIDFPS/VIDOPTS/VIDROUTE/VIDOPTS_NNN changes the hash and forces a
+# VIDASPECT/VIDFPS/VIDOPTS/VIDOPTS_NNN changes the hash and forces a
 # re-encode automatically - nothing to delete by hand. Shape and options
 # come from CONFIG.BAT:
 #   VIDASPECT   - shape for every encode: a preset (full 16:9 scope
@@ -39,12 +39,9 @@
 #                 --compressed or --sparse-hold the build stops instead.
 #                 --direct writes an uncompressed clip of full pictures,
 #                 tear-free, at --fps or else the fastest steady rate.
-#   VIDROUTE    - route for every clip whose options choose none (no
-#                 --direct, --compressed or --sparse-hold): compressed or
-#                 uncompressed, passed as --default-route and hashed, so
-#                 changing it re-encodes. Blank = the encoder's default:
-#                 compressed, uncompressed where compressed plays fewer
-#                 frames a second or under 10 in 100 on time.
+#                 With neither --direct nor --compressed: compressed,
+#                 uncompressed where compressed plays fewer frames a
+#                 second or under 10 in 100 on time (the encoder decides).
 #   VIDOPTS_NNN - extra options for video NNN only (3-digit number),
 #                 appended AFTER VIDOPTS. For most repeated options
 #                 videnc takes the last occurrence, so VIDOPTS_NNN wins
@@ -359,18 +356,6 @@ if ($env:VIDFPS) {
 $globalOpts = @()
 if ($env:VIDOPTS) { $globalOpts = @($env:VIDOPTS -split '\s+' | Where-Object { $_ }) }
 
-# VIDROUTE: the route of every clip without one; joins the hashed vector.
-# vidtune's settingsmodel.route_args mirrors this.
-$routeArgs = @()
-$vidRoute = if ($env:VIDROUTE) { $env:VIDROUTE.Trim().ToLowerInvariant() } else { '' }
-if ($vidRoute) {
-    if ($vidRoute -cnotmatch '^(compressed|uncompressed)$') {
-        Write-Host "ERROR: VIDROUTE '$($env:VIDROUTE.Trim())' not understood - set compressed or uncompressed, or leave it blank for the kit default (see CONFIG.BAT)"
-        exit 1
-    }
-    $routeArgs = @('--default-route', $vidRoute)
-}
-
 # Build each source's effective argument vector (used both to decide
 # whether the cache is stale and, unchanged, to invoke the encoder) and
 # check it against the mtime + sidecar-hash cache.
@@ -395,7 +380,7 @@ foreach ($clip in $sources) {
         Write-Host "ERROR: ${num3}: $($conv.Conflict) - remove it from VIDOPTS / VIDOPTS_$num3, or choose a 320-wide shape"
         exit 1
     }
-    $videoArgs = @($conv.Args) + $routeArgs
+    $videoArgs = @($conv.Args)
     $hash = Get-ArgHash $videoArgs
 
     $stale = $false

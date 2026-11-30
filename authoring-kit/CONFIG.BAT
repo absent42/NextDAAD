@@ -122,24 +122,19 @@ REM lower dither also keeps more compressed frames on time).
 REM --prefilter (off by default) is the one to try on a grainy or noisy
 REM source: it denoises lightly before scaling, trading a little texture
 REM for fewer changed pixels on the compressed route.
-REM A clip's own VIDOPTS_NNN wins over VIDOPTS and VIDROUTE for that clip,
-REM the route included: --compressed here and --direct in VIDOPTS_NNN
-REM gives that clip the uncompressed route.
+REM The route: --compressed or --direct (uncompressed). With neither, the
+REM kit default: compressed, uncompressed where that plays more frames a
+REM second or compressed shows under 10 in 100 frames on time (the build
+REM prints a note).
+REM A clip's own VIDOPTS_NNN wins over VIDOPTS for that clip, the route
+REM included: --compressed here and --direct in VIDOPTS_NNN gives that
+REM clip the uncompressed route.
 REM Options of the old compressed format (--tile-slack, --stream-budget,
 REM --budget-target, --byte-cap, --kf-cadence, --no-merge) are dropped
 REM with a notice.
 REM Recommended settings per kind of clip: docs\video.html "The presets".
 REM Full list: docs\reference\video-format.html, or run the encoder with --help.
 SET VIDOPTS=
-
-REM Route for every clip whose options choose none (no --direct,
-REM --compressed or --sparse-hold). Blank or compressed = the kit default:
-REM compressed, uncompressed where that plays more frames a second or
-REM compressed shows under 10 in 100 frames on time (the build prints a
-REM note). uncompressed = every such clip uncompressed at the fastest
-REM steady rate its shape keeps, compressed where none does. A clip's own
-REM route in VIDOPTS_NNN wins over this setting.
-SET VIDROUTE=
 
 REM Per-video overrides: VIDOPTS_NNN (3-digit video number) appends options
 REM for that video only, after VIDOPTS, and wins over it - including for

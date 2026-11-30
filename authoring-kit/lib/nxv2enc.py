@@ -6156,17 +6156,9 @@ ROUTE_ON_TIME_MIN = 0.10
 # Endings of the automatic route notes; vidtune matches them (encoderun.encoder_warnings).
 ROUTE_NOTE_RAW = "; encoding uncompressed. --compressed keeps it compressed."
 ROUTE_NOTE_KEPT = "; keeping it compressed."
-ROUTE_NOTE_SPARSE = "; encoding it compressed."
-ROUTE_NOTE_NONE = "; encoding compressed."
-ROUTE_NOTES = (ROUTE_NOTE_RAW, ROUTE_NOTE_KEPT, ROUTE_NOTE_SPARSE, ROUTE_NOTE_NONE)
+ROUTE_NOTES = (ROUTE_NOTE_RAW, ROUTE_NOTE_KEPT)
 # Ending of the all-full note on frames left out (back-to-back scene cuts, or lateness).
 ROUTE_NOTE_CUTS = " frames, at scene cuts on consecutive frames or where a frame would be late."
-
-
-def route_none_note(shape_txt, fps_val):
-    """The note when no rate holds the shape uncompressed (default uncompressed)."""
-    return (f"note: the uncompressed route cannot keep up with {shape_txt} at any rate "
-            f"up to {fps_val:g} frames a second{ROUTE_NOTE_NONE}")
 
 
 def _route_below(avg, best):
@@ -6328,12 +6320,11 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     route None: sparse, no comparison. "compressed": the plan (after auto
     sound) against uncompressed_best_fit: below its rate, or under
     ROUTE_ON_TIME_MIN on time, fallback writes all-full at the best fit instead
-    (kept sparse when that refuses, _try_allfull_route), else a warning.
-    "uncompressed": all-full at the best fit; sparse when there is none or it refuses."""
+    (kept sparse when that refuses, _try_allfull_route), else a warning."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
-    if route not in (None, "compressed", "uncompressed"):
-        raise ValueError(f"route must be compressed or uncompressed, got {route!r}")
+    if route not in (None, "compressed"):
+        raise ValueError(f"route must be None or compressed, got {route!r}")
     width, height = sparse_shape(shape)
     fps_val = 25.0 if fps is None else float(fps)
     amp, dmode = _dither_amp(dither), _dither_mode(dither_mode)
@@ -6348,20 +6339,6 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                    dither_mode=dmode, retime=retime, prefilter=prefilter, report_path=report_path)
     if direct_transport_factor is not None:
         print("  note: --direct-transport-factor has no effect without --direct")
-    if route == "uncompressed":
-        if best is None:
-            print(f"  {route_none_note(shape_txt, fps_val)}")
-            info["route_fallback"] = True
-        else:
-            report, held = _try_allfull_route(src_path, out_path, width, height, best,
-                                              dict(uncompressed_fps=best[0]), **full_kw)
-            if report:
-                print(f"  uncompressed: {report.fps:g} frames a second, the fastest rate up to "
-                      f"{fps_val:g} at which {shape_txt} keeps up")
-                sys.stdout.write(held)
-                return report
-            print(f"  note: {held}{ROUTE_NOTE_SPARSE}")
-            info.update(route_fallback=True, uncompressed_fps=best[0])
 
     def extract(channels):
         return _extract_source(src_path, width, height, fps_val, start, duration, ffmpeg, amp,
@@ -6703,9 +6680,8 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     sparse plan with uncompressed_best_fit: average rate below it, or on-time
     share under ROUTE_ON_TIME_MIN, and fallback True writes all-full at that
     rate instead with a note (sparse kept, second note, when all-full refuses
-    the clip); fallback False writes sparse with a warning. "uncompressed"
-    writes all-full at the best fit, sparse with a note when there is none or
-    it refuses. Report fields route, route_fallback, uncompressed_fps, route_reason.
+    the clip); fallback False writes sparse with a warning. Report fields
+    route, route_fallback, uncompressed_fps, route_reason.
 
     dither (--dither): dither strength, a float 0.0-1.0. In the default
     MIXTURE mode (Yliluoma positional mixture dithering) it is the

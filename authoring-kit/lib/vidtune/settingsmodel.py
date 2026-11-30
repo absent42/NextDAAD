@@ -179,7 +179,6 @@ def on_256_screen(shape):
     return bool(m) and 1 <= int(m.group(1)) <= 192
 
 
-ROUTES = ("compressed", "uncompressed")
 COMPRESSED_ONLY = ("--compressed", "--sparse-hold")
 
 
@@ -241,21 +240,9 @@ def is_auto(tokens):
     return route is not None and not route[1]
 
 
-def route_args(cfg):
-    """VIDROUTE as video.ps1 passes it: --default-route, or nothing when blank."""
-    value = (cfg.vid_route or "").strip()
-    if not value:
-        return []
-    if value.lower() not in ROUTES:
-        raise ValueError(
-            f"VIDROUTE '{value}' not understood - set compressed or uncompressed, "
-            f"or leave it blank for the kit default (see CONFIG.BAT)")
-    return ["--default-route", value.lower()]
-
-
-def clip_args(cfg, tokens):
+def clip_args(tokens):
     """A clip's full vector from its raw tokens, as video.ps1 builds it."""
-    return normalize_args(tokens) + route_args(cfg)
+    return normalize_args(tokens)
 
 
 def compose(cfg, per):
@@ -278,7 +265,7 @@ def _raw_vector(cfg, num3, notes=False):
 
 
 def build_arg_vector(cfg, num3):
-    return clip_args(cfg, _raw_vector(cfg, num3))
+    return clip_args(_raw_vector(cfg, num3))
 
 
 def set_aside_options(cfg, num3):

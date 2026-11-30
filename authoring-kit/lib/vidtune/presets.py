@@ -190,18 +190,10 @@ def uncompressed_rate(settings, fps_given=None):
     return out
 
 
-def auto_text(route, fallback):
-    """The size line of a clip with no route; (route, fallback) as
-    videnc.resolve_route gives them for the clip's vector."""
-    if route == "uncompressed":
-        how = ("uncompressed at the fastest rate the shape holds, compressed where "
-               "it holds none - Encode Full shows which")
-    elif fallback:
-        how = ("compressed, or uncompressed where that plays more frames a second or "
-               "compressed shows few frames on time - Encode Full shows which")
-    else:
-        how = "compressed"
-    return f"{AUTO_LABEL}: {how}"
+def auto_text():
+    """The size line of a clip with no route: the kit default."""
+    return (f"{AUTO_LABEL}: compressed, or uncompressed where that plays more frames a "
+            f"second or compressed shows few frames on time - Encode Full shows which")
 
 
 def auto_result_text(summary, sound=None):

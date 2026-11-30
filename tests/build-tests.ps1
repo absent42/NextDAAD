@@ -464,7 +464,7 @@
 #   -VidSparse stage the sparse video playback card into sd\VIDSP\: sparse
 #              clips 040-052, 054, 055 through videnc.py --compressed (table at
 #              the switch's block), old-format 056, all-full twins 057-059, 061,
-#              062 (--default-route uncompressed), all-full 063-066 (--direct),
+#              062 (--direct, at the best fit), all-full 063-066 (--direct),
 #              controls raw 129, raw 256x192 100 and delta 004 copied from the
 #              -VidRaw / -Vid caches, and the cache flush art 011-028, 030 for
 #              FLUSH / KEEP. Encodes and their --report JSON cached in
@@ -6084,7 +6084,7 @@ if ($VidSparse) {
     #   049 police car 5 s (loop)  050 UU 151 dither 0        051 UU 151 hold previous
     #   052 UU 151 auto sound      054 bunny sound (zoom)     055 sintel sound (scenes)
     # 056 old-format refusal; 057-059, 061, 062 all-full twins of 040, 045, 054, 044, 041
-    # (uncompressed default route); 063-066 all-full through --direct.
+    # (--direct at the best fit); 063-066 all-full through --direct.
     # boat.mp4 has no sound stream, so the looping clip is police car.mp4 (continuous sound).
     # The three "sound" demo files carry one shared stereo track (not the films' own sound).
     $spClips = [ordered]@{
@@ -6177,18 +6177,20 @@ if ($VidSparse) {
     $h051 = (Get-FileHash -LiteralPath $spRes['051'].file -Algorithm SHA256).Hash
     if ($h040 -eq $h051) { throw "-VidSparse 051: byte-identical to 040 - --sparse-hold previous changed nothing" }
     "VIDSP 051 differs from 040 (hold previous vs hidden)"
-    # All-full twins: the sparse twin's source and options under --default-route uncompressed,
+    # All-full twins: the sparse twin's source, shape and sound with --direct and no --fps,
     # written all-full at the best fit (nxv2enc.uncompressed_best_fit); default = the twin's own.
     $spAll = [ordered]@{}
     foreach ($t in @(@('057', '040'), @('058', '045'), @('059', '054'), @('061', '044'), @('062', '041'))) {
         $s = $spRes[$t[1]]
-        $f = Get-SpEncode $t[0] "$($t[0])_twin$($t[1])_$($s.e.tag)_$($s.dims)_$($s.e.sound)" $s.e.src ($s.optv + @('--default-route', 'uncompressed'))
+        $tv = @('--direct')
+        for ($i = 0; $i -lt $s.optv.Count; $i++) { if ($s.optv[$i] -eq '--fps') { $i++ } else { $tv += $s.optv[$i] } }
+        $f = Get-SpEncode $t[0] "$($t[0])_twin$($t[1])_$($s.e.tag)_$($s.dims)_$($s.e.sound)" $s.e.src $tv
         $chk = @(& python "$PSScriptRoot\sparse_fixture_check.py" $f "$f.json" --all-full --num $t[0] --name "twin of $($t[1])" `
                      --sound $s.e.sound --shape $s.dims --default $s.p.default 2>&1 | ForEach-Object { "$_" })
         if ($LASTEXITCODE -ne 0) { throw "-VidSparse $($t[0]) (twin of $($t[1])): $($chk -join ' | ')" }
         $pr = Read-SpPredict $t[0] $chk
         $spAll[$t[0]] = @{ of = $t[1]; file = $f; line = $pr.line; p = $pr.p; src = $s.e.src; srcsnd = $s.srcsnd
-                           opts = "$($s.optv -join ' ') --default-route uncompressed"; notes = @() }
+                           opts = "$($tv -join ' ')"; notes = @() }
         "VIDSP $($t[0]) twin of $($t[1]): all-full $($s.dims) at $($pr.p.fps) fps $($pr.p.sound) (best fit), late $($pr.p.late); sparse $($t[1]) averages $($s.p.avg_fps), on time $($s.p.on_time)"
     }
     # All-full through --direct: an author's rate (063, 064) or the automatic rate (065, 066).
