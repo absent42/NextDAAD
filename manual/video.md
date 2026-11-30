@@ -165,6 +165,24 @@ sound. If uncompressed could not hold the
 clip either - too long for the 256 MB file limit at its rate, say - the
 note says so and the clip stays compressed.
 
+**When you give a rate.** A rate you type with `--fps` (or set with
+`VIDFPS`) is never changed. With no route given, the build still
+compares the two routes, but against your rate: it encodes the clip
+uncompressed only when uncompressed keeps that shape at your rate, and
+the note names the rate kept:
+
+```
+  note: compressed plays this clip at 20.0 frames a second on average, below the 25.0 asked for; the uncompressed route keeps 320x192 at 25 frames a second; encoding uncompressed. --compressed keeps it compressed.
+```
+
+Where uncompressed cannot keep your rate at that shape, the clip stays
+compressed at your rate and the encoder prints a warning with what it
+does get and what you can do:
+
+```
+  warning: this clip cannot keep the 25 frames a second asked for: compressed plays it at 17.9 frames a second on average with 62 in 100 frames on time, and the uncompressed route cannot hold 320x256 at 25 (its fastest steady rate there is 18.92). Leave --fps out to let the encoder choose, give --fps 18.92, or use a smaller shape.
+```
+
 **Choosing a route yourself.** An explicit choice is always carried
 out:
 
@@ -309,7 +327,7 @@ from your `.CFG`, or reset the clip in the tuner.
 | Setting | Meaning |
 |---------|---------|
 | `VIDASPECT` | Shape for every encode: a preset name, `WIDTHxHEIGHT`, or a bare aspect number (`2.35`, a free height at 320 wide). Blank = `full`. |
-| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed; an uncompressed clip takes the fastest steady rate up to 25. `VIDFPS=25` is not the same as blank: it holds every uncompressed clip to 25, which the larger shapes (320x256 among them) cannot keep, so the encoder refuses those clips. |
+| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate, with a warning when neither keeps it (section 2); a `--direct` clip whose shape cannot keep it is refused. |
 | `VIDOPTS` | Extra encoder options for every encode (`--dither 0.3`, say). |
 | `VIDOPTS_NNN` | Extra options for video `NNN` only (3-digit number), appended after `VIDOPTS`. |
 | `VIDPROFILE` | An older way of naming the shape (`n0` to `n4`), read only when `VIDASPECT` is blank. Use `VIDASPECT` instead. |
@@ -797,7 +815,7 @@ document uses:
 |---|---|
 | `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`. |
 | `--aspect A` | Derive a free height from a displayed aspect ratio instead; pairs with `--width` (default 320) and wins over `--shape`. |
-| `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. |
+| `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning when it cannot keep the rate. |
 | `--compressed` | The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second, or where fewer than 10 in 100 pictures are on time. |
 | `--direct` | The uncompressed route (Presets 2 and 3). |
 | `--direct-sound M` | `auto` (default), `stereo` or `mono`, on either route. See [Mono sound](#mono-sound). |

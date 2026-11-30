@@ -43,7 +43,10 @@ game behaves, how it builds, or what the kit gives you, it is here.
 - **The build chooses the route.** A clip with no route of its own is
   encoded compressed, or uncompressed where that plays more frames a
   second or compressed would show fewer than 10 in 100 frames on time,
-  with a note saying which and why. `--compressed` or `--direct` chooses
+  with a note saying which and why. A rate you set with `--fps` or
+  `VIDFPS` is never changed: such a clip goes uncompressed only where its
+  shape keeps that rate, and otherwise stays compressed at it, with a
+  warning when it cannot keep the rate. `--compressed` or `--direct` chooses
   the route yourself, in `VIDOPTS` for a whole game or in a clip's
   `VIDOPTS_NNN`; a clip's own line wins over `VIDOPTS`, except that
   `--compressed` in a clip's line cannot override a 256-wide shape of

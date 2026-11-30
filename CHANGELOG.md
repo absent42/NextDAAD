@@ -64,7 +64,9 @@ All notable changes to NextDAAD are recorded here.
 - **Route choice**: a clip without `--direct`, `--compressed` or
   `--sparse-hold` is encoded compressed, falling back to uncompressed
   where that plays more frames a second or compressed has under 10 in
-  100 frames on time, with a note. `--compressed` keeps a clip
+  100 frames on time, with a note; a rate given with `--fps` or
+  `VIDFPS` is never changed (uncompressed only where the shape keeps
+  it, else compressed with a warning). `--compressed` keeps a clip
   compressed (a warning where uncompressed would do better); `--direct`
   makes it uncompressed. A clip's own `VIDOPTS_NNN` route wins over
   `VIDOPTS`, except `--compressed` against a 256-wide global shape of

@@ -60,7 +60,8 @@ python lib\videnc.py INPUT OUTPUT.VID [options]
                      default 25. Uncompressed: default the fastest
                      steady rate up to 25 the shape keeps up with;
                      given, that rate, refused when the shape does not
-                     keep up at it
+                     keep up at it. A given rate is never changed (see
+                     "Route choice")
   --compressed       the compressed route, carried out even where the
                      uncompressed route plays more frames a second (a
                      warning then). Not with --direct
@@ -253,8 +254,8 @@ stereo share. Under half on time, the encoder suggests a lower
 
 **Uncompressed.** Every picture is full: with the palette when the
 previous shown picture is of another scene, else without. The rate is
-the fastest legal rate up to 25 (or up to `--fps` when the build
-falls back from compressed) at which a steady walk of 250 pictures,
+the fastest legal rate up to 25 (the `--fps` given, when the build
+falls back from compressed, see "Route choice") at which a steady walk of 250 pictures,
 each priced 1 percent above the fitted cost, has no late picture and
 none left out; legal rates are 15625 / s to 2 places for each whole
 sample count s, less those whose sound leaves fewer than 3 pad bytes.
@@ -288,7 +289,10 @@ A clip given `--direct` is uncompressed; one given `--compressed` or
 `--sparse-hold` is compressed. Any other clip takes the default route,
 compressed with a fallback: the encoder encodes the compressed timeline
 (after its sound choice) and compares it with the uncompressed fastest
-steady rate at the same shape, up to the same `--fps`. When the
+steady rate at the same shape, up to 25. With `--fps` given, the rate
+is never changed: the comparison is against that rate itself, and
+uncompressed is a candidate only when the shape holds that rate (the
+same test `--direct --fps` passes). When the
 compressed average is lower than that rate (by more than 0.01 fps), or
 fewer than 10 in 100 frames are on time, it writes the clip
 uncompressed instead and prints a note ending `; encoding uncompressed.
@@ -296,11 +300,16 @@ uncompressed instead and prints a note ending `; encoding uncompressed.
 write the clip (too long for the file limit at that rate, say), the
 note ends `; keeping it compressed.` With `--compressed` (or
 `--sparse-hold`), the same comparison prints a warning and the clip
-stays compressed.
+stays compressed. With `--fps` given and a shape that does not hold
+it, a clip that fails the comparison stays compressed at that rate and
+prints a warning beginning `warning: this clip cannot keep the N frames
+a second asked for`, naming the uncompressed fastest steady rate.
 
 `--report` records the outcome: `route` (`sparse` or `allfull`),
-`route_fallback`, `route_reason` (`rate` or `on_time`) and
-`uncompressed_fps`.
+`route_fallback`, `route_reason` (`rate` or `on_time` for a fallback;
+`fps` for a clip kept compressed with that warning) and
+`uncompressed_fps` (the `--fps` given where the shape holds it, else the
+fastest steady rate).
 
 ## Encode-time refusals
 

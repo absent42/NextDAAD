@@ -244,6 +244,18 @@ half, the encoder adds a line suggesting a lower <code>--dither</code> or mono
 sound. If uncompressed could not hold the
 clip either - too long for the 256 MB file limit at its rate, say - the
 note says so and the clip stays compressed.</p>
+<p><strong>When you give a rate.</strong> A rate you type with <code>--fps</code> (or set with
+<code>VIDFPS</code>) is never changed. With no route given, the build still
+compares the two routes, but against your rate: it encodes the clip
+uncompressed only when uncompressed keeps that shape at your rate, and
+the note names the rate kept:</p>
+<pre><code>  note: compressed plays this clip at 20.0 frames a second on average, below the 25.0 asked for; the uncompressed route keeps 320x192 at 25 frames a second; encoding uncompressed. --compressed keeps it compressed.
+</code></pre>
+<p>Where uncompressed cannot keep your rate at that shape, the clip stays
+compressed at your rate and the encoder prints a warning with what it
+does get and what you can do:</p>
+<pre><code>  warning: this clip cannot keep the 25 frames a second asked for: compressed plays it at 17.9 frames a second on average with 62 in 100 frames on time, and the uncompressed route cannot hold 320x256 at 25 (its fastest steady rate there is 18.92). Leave --fps out to let the encoder choose, give --fps 18.92, or use a smaller shape.
+</code></pre>
 <p><strong>Choosing a route yourself.</strong> An explicit choice is always carried
 out:</p>
 <ul>
@@ -380,7 +392,7 @@ from your <code>.CFG</code>, or reset the clip in the tuner.</p>
 </tr>
 <tr>
 <td><code>VIDFPS</code></td>
-<td>Frames per second for every encode. Blank = 25 compressed; an uncompressed clip takes the fastest steady rate up to 25. <code>VIDFPS=25</code> is not the same as blank: it holds every uncompressed clip to 25, which the larger shapes (320x256 among them) cannot keep, so the encoder refuses those clips.</td>
+<td>Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate, with a warning when neither keeps it (section 2); a <code>--direct</code> clip whose shape cannot keep it is refused.</td>
 </tr>
 <tr>
 <td><code>VIDOPTS</code></td>
@@ -874,7 +886,7 @@ document uses:</p>
 </tr>
 <tr>
 <td><code>--fps N</code></td>
-<td>Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25.</td>
+<td>Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning when it cannot keep the rate.</td>
 </tr>
 <tr>
 <td><code>--compressed</code></td>

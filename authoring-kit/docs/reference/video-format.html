@@ -63,7 +63,8 @@ needs none of the Python stack - only ffmpeg.</p>
                      default 25. Uncompressed: default the fastest
                      steady rate up to 25 the shape keeps up with;
                      given, that rate, refused when the shape does not
-                     keep up at it
+                     keep up at it. A given rate is never changed (see
+                     &quot;Route choice&quot;)
   --compressed       the compressed route, carried out even where the
                      uncompressed route plays more frames a second (a
                      warning then). Not with --direct
@@ -263,8 +264,8 @@ stereo share. Under half on time, the encoder suggests a lower
 <code>--dither</code> or mono sound.</p>
 <p><strong>Uncompressed.</strong> Every picture is full: with the palette when the
 previous shown picture is of another scene, else without. The rate is
-the fastest legal rate up to 25 (or up to <code>--fps</code> when the build
-falls back from compressed) at which a steady walk of 250 pictures,
+the fastest legal rate up to 25 (the <code>--fps</code> given, when the build
+falls back from compressed, see "Route choice") at which a steady walk of 250 pictures,
 each priced 1 percent above the fitted cost, has no late picture and
 none left out; legal rates are 15625 / s to 2 places for each whole
 sample count s, less those whose sound leaves fewer than 3 pad bytes.
@@ -292,7 +293,10 @@ card's longest block wait to every picture.</p>
 <code>--sparse-hold</code> is compressed. Any other clip takes the default route,
 compressed with a fallback: the encoder encodes the compressed timeline
 (after its sound choice) and compares it with the uncompressed fastest
-steady rate at the same shape, up to the same <code>--fps</code>. When the
+steady rate at the same shape, up to 25. With <code>--fps</code> given, the rate
+is never changed: the comparison is against that rate itself, and
+uncompressed is a candidate only when the shape holds that rate (the
+same test <code>--direct --fps</code> passes). When the
 compressed average is lower than that rate (by more than 0.01 fps), or
 fewer than 10 in 100 frames are on time, it writes the clip
 uncompressed instead and prints a note ending <code>; encoding uncompressed.
@@ -300,10 +304,15 @@ uncompressed instead and prints a note ending <code>; encoding uncompressed.
 write the clip (too long for the file limit at that rate, say), the
 note ends <code>; keeping it compressed.</code> With <code>--compressed</code> (or
 <code>--sparse-hold</code>), the same comparison prints a warning and the clip
-stays compressed.</p>
+stays compressed. With <code>--fps</code> given and a shape that does not hold
+it, a clip that fails the comparison stays compressed at that rate and
+prints a warning beginning <code>warning: this clip cannot keep the N frames
+a second asked for</code>, naming the uncompressed fastest steady rate.</p>
 <p><code>--report</code> records the outcome: <code>route</code> (<code>sparse</code> or <code>allfull</code>),
-<code>route_fallback</code>, <code>route_reason</code> (<code>rate</code> or <code>on_time</code>) and
-<code>uncompressed_fps</code>.</p>
+<code>route_fallback</code>, <code>route_reason</code> (<code>rate</code> or <code>on_time</code> for a fallback;
+<code>fps</code> for a clip kept compressed with that warning) and
+<code>uncompressed_fps</code> (the <code>--fps</code> given where the shape holds it, else the
+fastest steady rate).</p>
 <h2 id="encode-time-refusals">Encode-time refusals</h2>
 <p>Every refusal names its remedy and is raised before a byte is written.</p>
 <ul>

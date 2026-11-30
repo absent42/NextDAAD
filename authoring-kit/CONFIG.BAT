@@ -112,7 +112,10 @@ SET VIDASPECT=
 
 REM Frames per second for encoded cutscenes. Blank = 25 for a compressed
 REM clip; an uncompressed clip takes the fastest steady rate up to 25 that
-REM its shape keeps. Audio floor: 10.17
+REM its shape keeps. Set, the rate is never changed: a clip with no route
+REM stays compressed at it, or goes uncompressed only where its shape keeps
+REM it, with a warning when neither keeps it; a --direct clip whose shape
+REM cannot keep it is refused. Audio floor: 10.17
 REM or more, so 12.5 is available with sound (see docs\video.html).
 SET VIDFPS=
 
