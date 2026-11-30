@@ -54,5 +54,6 @@ owner notes, leg B (verbatim):
   B.16 no tear, clean, slightly uneven
 
   log in folder
+owner answer after the sitting, for B.11 (129) and B.13 (100), verbatim: "no tear noticed on any clip"
 absent notes are absences of a note, not observations.
 ingest: python tests\core303\playlog.py NXPLAY.TXT --out playback.md
