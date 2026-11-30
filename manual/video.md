@@ -719,11 +719,15 @@ the sound floor (raise `--fps`) and an uncompressed shape that will not
 keep up at the rate you gave:
 
 ```
-error: the uncompressed route cannot keep 320x256 on time at 25 fps with stereo or mono sound. 320x256 plays at up to 19.10 fps stereo, 20.45 fps mono; the tallest picture 320 wide at 25 fps is 320x192 stereo, 320x204 mono. Use a lower --fps or a smaller shape, or leave --fps out for the fastest steady rate.
+error: the uncompressed route cannot keep 320x256 on time at 25 fps with stereo or mono sound. 320x256 plays at up to 18.92 fps stereo, 20.27 fps mono; the tallest picture 320 wide at 25 fps is 320x192 stereo, 320x203 mono. Use a lower --fps or a smaller shape, or leave --fps out for the fastest steady rate.
 ```
 
 Take one of those, or leave `--fps` out and let the encoder pick the
-fastest steady rate (18.92 here, a margin below the measured 19.10).
+fastest steady rate (18.92 here). The rates and heights the message
+names keep the same 1 percent margin as the fastest steady rate. A rate
+you type with `--fps` is accepted up to the measured limit itself (about
+19.10 for 320x256 with stereo sound), with no margin in hand: on a
+slower card a clip right at that limit may show late frames.
 
 ## Memory
 

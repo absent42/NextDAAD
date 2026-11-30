@@ -5855,13 +5855,14 @@ def _pad_refusal(route, fps, forms):
 
 
 def _allfull_refusal(width, height, fps, forms, no_pad=(), **kw):
+    # advice at the automatic choice's margin (ALLFULL_SCALE), not the x1.00 edge
     label = " or ".join(forms)
-    rates = [allfull_fastest(width, height, fps, f, scale=1.0, **kw) for f in forms]
+    rates = [allfull_fastest(width, height, fps, f, **kw) for f in forms]
     at = ", ".join(f"{r:.2f} fps {f}" if r else f"no rate in {f}" for r, f in zip(rates, forms))
     tall = []
     for f in forms:
         h = next((h for h in range(int(height) - 1, 0, -1)
-                  if _allfull_holds(width, h, fps, f, 1.0, **kw)), 0)
+                  if _allfull_holds(width, h, fps, f, ALLFULL_SCALE, **kw)), 0)
         tall.append(f"{width}x{h} {f}" if h else f"no height in {f}")
     pad = (f" {' or '.join(no_pad).capitalize()} sound leaves no room for its pad bytes "
            f"at {float(fps):g} fps." if no_pad else "")

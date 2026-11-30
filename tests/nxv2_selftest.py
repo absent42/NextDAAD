@@ -11049,6 +11049,15 @@ def t18_allfull_author_rate():
                and "the tallest picture 320 wide at 25 fps is 320x" in msg
                and msg.endswith("Use a lower --fps or a smaller shape, or leave --fps out for the "
                                 "fastest steady rate."), f"320x256 at 25: {msg!r}")
+        # the advice quotes what the automatic choice uses (ALLFULL_SCALE), not the x1.00 edge
+        st, mo = (enc.allfull_fastest(320, 256, 25, f) for f in ("stereo", "mono"))
+        expect((st, mo) == (18.92, 20.27)
+               and f"320x256 plays at up to {st:.2f} fps stereo, {mo:.2f} fps mono; the tallest "
+                   "picture 320 wide at 25 fps is 320x192 stereo, 320x203 mono." in msg
+               and not enc._allfull_holds(320, 204, 25, "mono", enc.ALLFULL_SCALE),
+               f"advice at the automatic margin: {msg!r}")
+        expect(msg in (ROOT / "manual" / "video.md").read_text(encoding="utf-8"),
+               "manual/video.md section 8 does not quote the refusal word for word")
         # auto at a rate stereo's pad rule breaks and mono cannot hold: both named
         msg = _exit_text(enc.allfull_pick_sound, 320, 256, 20.37, transport_factor=1.5)
         expect(msg.startswith("error: the uncompressed route cannot keep 320x256 on time at 20.37 fps "

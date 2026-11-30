@@ -795,10 +795,14 @@ the remedies in the same breath - it will not produce a video that
 cannot play. The ones you are most likely to meet are a frame rate below
 the sound floor (raise <code>--fps</code>) and an uncompressed shape that will not
 keep up at the rate you gave:</p>
-<pre><code>error: the uncompressed route cannot keep 320x256 on time at 25 fps with stereo or mono sound. 320x256 plays at up to 19.10 fps stereo, 20.45 fps mono; the tallest picture 320 wide at 25 fps is 320x192 stereo, 320x204 mono. Use a lower --fps or a smaller shape, or leave --fps out for the fastest steady rate.
+<pre><code>error: the uncompressed route cannot keep 320x256 on time at 25 fps with stereo or mono sound. 320x256 plays at up to 18.92 fps stereo, 20.27 fps mono; the tallest picture 320 wide at 25 fps is 320x192 stereo, 320x203 mono. Use a lower --fps or a smaller shape, or leave --fps out for the fastest steady rate.
 </code></pre>
 <p>Take one of those, or leave <code>--fps</code> out and let the encoder pick the
-fastest steady rate (18.92 here, a margin below the measured 19.10).</p>
+fastest steady rate (18.92 here). The rates and heights the message
+names keep the same 1 percent margin as the fastest steady rate. A rate
+you type with <code>--fps</code> is accepted up to the measured limit itself (about
+19.10 for 320x256 with stereo sound), with no margin in hand: on a
+slower card a clip right at that limit may show late frames.</p>
 <h2 id="memory">Memory</h2>
 <p>Video needs a 2MB Next. While a clip plays it holds a set of RAM banks
 for reading ahead, a copy of the picture that was on screen (put back
