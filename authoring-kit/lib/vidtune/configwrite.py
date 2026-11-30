@@ -178,6 +178,6 @@ def write_vidopts_line(config_path, num3, opts, expected_stamp=None,
 
 
 def write_sidecar(sidecar, stamp, args, source=None):
-    """The .vid.args video.ps1 writes: the hash, then the source's size and ticks."""
+    """The .vid.args video.ps1 writes: the hash, then the source's size."""
     text = arg_hash(stamp, args) + (f" {source_stamp(source)}" if source is not None else "")
     Path(sidecar).write_bytes(text.encode())

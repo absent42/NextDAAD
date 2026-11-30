@@ -167,14 +167,13 @@ def arg_hash(stamp, args):
 
 
 def source_stamp(path):
-    """"size ticks" of a source as video.ps1 records it (.NET UTC ticks)."""
-    st = Path(path).stat()
-    return f"{st.st_size} {st.st_mtime_ns // 100 + 621355968000000000}"
+    """The source's size as video.ps1 records it (file times do not survive a clone)."""
+    return str(Path(path).stat().st_size)
 
 
 def clip_state(clip, cfg, stamp):
-    """(tuned, stale) as video.ps1 decides it: a sidecar "hash size ticks"
-    must match the source; a hash-only sidecar (earlier kits) matches on the hash."""
+    """(tuned, stale) as video.ps1 decides it: a sidecar "hash size" must match
+    the source; a hash-only sidecar (earlier kits) matches on the hash."""
     tuned = clip.num3 in cfg.per_clip
     if stamp is None or not clip.vid.is_file():
         return tuned, True
@@ -186,4 +185,4 @@ def clip_state(clip, cfg, stamp):
     have = clip.sidecar.read_text(errors="replace").split()
     if not have or have[0] != want:
         return tuned, True
-    return tuned, len(have) > 1 and " ".join(have[1:]) != source_stamp(clip.mp4)
+    return tuned, len(have) > 1 and have[1] != source_stamp(clip.mp4)

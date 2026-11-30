@@ -70,6 +70,10 @@ def test_write_sidecar(tmp_path):
     sc = tmp_path / "003.vid.args"
     write_sidecar(sc, "pal9k", ["--direct"])
     assert sc.read_bytes() == arg_hash("pal9k", ["--direct"]).encode()  # no newline
+    src = tmp_path / "003.mp4"
+    src.write_bytes(b"12345")
+    write_sidecar(sc, "pal9k", ["--direct"], src)
+    assert sc.read_bytes() == (arg_hash("pal9k", ["--direct"]) + " 5").encode()
 
 
 def test_insert_with_no_vidopts_anchor(tmp_path):

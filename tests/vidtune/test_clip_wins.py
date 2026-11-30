@@ -172,7 +172,7 @@ def test_video_ps1(tmp_path, name, glob, per, vector, notes, route):
     stamp = read_generation_stamp(tmp_path)
     assert stamp == "sp5"
     side = (tmp_path / "VIDEO" / "001.vid.args").read_text().split()
-    assert side == [arg_hash(stamp, vector), *source_stamp(tmp_path / "VIDEO" / "001.mp4").split()]
+    assert side == [arg_hash(stamp, vector), source_stamp(tmp_path / "VIDEO" / "001.mp4")]
     cfg = parse_config(tmp_path / "CONFIG.BAT")
     assert build_arg_vector(cfg, "001") == vector
     said = [l.strip()[len("001: its own "):] for l in out.splitlines()

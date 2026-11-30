@@ -3,12 +3,11 @@
 # Encodes VIDEO\NNN.mp4 -> VIDEO\NNN.vid via lib\videnc whenever the
 # .vid is stale: missing, older than its .mp4, or its cached ARGUMENT
 # VECTOR (shape/fps/options - see below) no longer matches the current
-# CONFIG.BAT, or the source's size or last-write time differs from the
-# one encoded. The .vid beside the source is the encode cache, so a slow
+# CONFIG.BAT, or the source's size differs from the one encoded. The .vid beside the source is the encode cache, so a slow
 # encode runs once per source/config change, not once per build. Cache
 # identity is a sidecar file, VIDEO\NNN.vid.args, holding an 8-hex-char hash of the exact videnc
 # argument list used for that video's last successful encode, then the
-# source's size and last-write ticks; changing
+# source's size in bytes; changing
 # VIDASPECT/VIDFPS/VIDOPTS/VIDOPTS_NNN changes the hash and forces a
 # re-encode automatically - nothing to delete by hand. Shape and options
 # come from CONFIG.BAT:
@@ -495,10 +494,10 @@ foreach ($clip in $sources) {
     $videoArgs = @($conv.Args)
     $hash = Get-ArgHash $videoArgs
 
-    # Sidecar: "hash size ticks" (the source's length and UTC last-write ticks), so a
-    # replaced source re-encodes even when older. A hash-only sidecar (earlier kits)
-    # matches when the hash and file times do, and gains the fields. kitmodel mirrors.
-    $srcStamp = "$($clip.Length) $($clip.LastWriteTimeUtc.Ticks)"
+    # Sidecar: "hash size" (the source's length; file times do not survive a clone), so a
+    # replaced source of another size re-encodes even when older. A hash-only sidecar
+    # (earlier kits) matches when the hash and file times do, and gains the size. kitmodel mirrors.
+    $srcStamp = "$($clip.Length)"
     $stale = $false
     $upgrade = $false
     if (-not (Test-Path -LiteralPath $vid)) {
@@ -512,7 +511,7 @@ foreach ($clip in $sources) {
         $fields = @(if ($prev) { $prev.Trim() -split '\s+' })
         if (-not $fields.Count -or $fields[0] -ne $hash) { $stale = $true }
         elseif ($fields.Count -eq 1) { $upgrade = $true }
-        elseif (($fields[1..($fields.Count - 1)] -join ' ') -ne $srcStamp) { $stale = $true }
+        elseif ($fields[1] -ne $srcStamp) { $stale = $true }
     }
     if ($upgrade) { [IO.File]::WriteAllText($sidecar, "$hash $srcStamp", [Text.Encoding]::ASCII) }
     if ($stale) {

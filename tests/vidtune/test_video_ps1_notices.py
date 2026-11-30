@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -89,21 +90,31 @@ def test_replaced_source_older_reencodes_and_old_sidecars_do_not(tmp_path):
     assert len(_encodes(_run(tmp_path, env))) == 2
     assert _encodes(_run(tmp_path, env)) == []          # second build: nothing
     video = tmp_path / "VIDEO"
-    # an earlier kit's hash-only sidecar: up to date, and gains the fields
-    side2 = video / "002.vid.args"
-    side2.write_text(side2.read_text().split()[0])
     cfg = parse_config(tmp_path / "CONFIG.BAT")
     stamp = read_generation_stamp(tmp_path)
+    # the sidecar is "hash size": nothing that a fresh checkout changes
+    side1 = video / "001.vid.args"
+    assert side1.read_text().split()[1:] == [str((video / "001.mp4").stat().st_size)]
+    assert source_stamp(video / "001.mp4") == str((video / "001.mp4").stat().st_size)
+    # an earlier kit's hash-only sidecar: up to date, and gains the size
+    side2 = video / "002.vid.args"
+    side2.write_text(side2.read_text().split()[0])
     clip2 = Clip("002", video / "002.mp4", video / "002.vid", side2)
     assert clip_state(clip2, cfg, stamp)[1] is False
     assert _encodes(_run(tmp_path, env)) == []
-    assert side2.read_text().split()[1:] == source_stamp(video / "002.mp4").split()
-    # 001 replaced by a different file dated before its .vid (a copy keeps its date)
+    assert side2.read_text().split()[1:] == [source_stamp(video / "002.mp4")]
+    # a fresh checkout: every file gets a new time, the .vid no older than its source
+    fresh = time.time() - 60
+    for f in video.iterdir():
+        os.utime(f, (fresh, fresh))
+    assert _encodes(_run(tmp_path, env)) == []
+    # 001 replaced by a different-size file dated before its .vid (a copy keeps its date)
     src = video / "001.mp4"
     old = os.stat(video / "001.vid").st_mtime - 3600
     src.write_bytes(b"another clip")
     os.utime(src, (old, old))
-    clip1 = Clip("001", src, video / "001.vid", video / "001.vid.args")
+    clip1 = Clip("001", src, video / "001.vid", side1)
     assert clip_state(clip1, cfg, stamp)[1] is True
     assert _encodes(_run(tmp_path, env)) == ["encoding 001.mp4 -> 001.vid (--direct)"]
     assert clip_state(clip1, cfg, stamp)[1] is False
+    assert _encodes(_run(tmp_path, env)) == []
