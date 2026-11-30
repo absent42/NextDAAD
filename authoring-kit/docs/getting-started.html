@@ -412,7 +412,7 @@ unchanged. The build only reads these files; it never runs them.</p>
 <td>The loader intro launcher to ship. Default <code>intro.nex</code>.</td>
 </tr>
 <tr>
-<td><code>VIDASPECT</code>, <code>VIDFPS</code>, <code>VIDOPTS</code>, <code>VIDOPTS_NNN</code></td>
+<td><code>VIDASPECT</code>, <code>VIDFPS</code>, <code>VIDOPTS</code>, <code>VIDROUTE</code>, <code>VIDOPTS_NNN</code></td>
 <td>Cutscene encoding - see <a href="video.html">Video</a>.</td>
 </tr>
 </tbody>
@@ -679,8 +679,12 @@ copy it first - see <a href="#starting-a-new-game">Starting a new game</a>.</p>
 <td>Install Arkos Tracker 3, or fix <code>TOOLSDIR</code>.</td>
 </tr>
 <tr>
-<td><code>this encode cannot stream</code> / <code>cannot play at rate</code></td>
-<td>No encode of that clip fits the playback budget. Use a smaller shape, a lower frame rate, or a shorter clip - see <a href="reference/video-delivery.html">Video delivery</a>.</td>
+<td><code>the uncompressed route cannot keep ... on time</code></td>
+<td>The clip's shape does not keep up at the frame rate you gave. The message names the rates it does reach and the tallest picture that keeps yours; use one of those, or leave <code>--fps</code> out - see <a href="video.html#uncompressed-limits-and-your-card">Video</a>.</td>
+</tr>
+<tr>
+<td><code>dropped ... - options of the old compressed format</code></td>
+<td><code>VIDOPTS</code> or <code>VIDOPTS_NNN</code> still carries an option from an earlier kit's encoder. The build leaves it out; remove it from your <code>.CFG</code>.</td>
 </tr>
 <tr>
 <td><code>audio bytes/frame ... exceeds</code></td>

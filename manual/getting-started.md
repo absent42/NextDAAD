@@ -362,7 +362,7 @@ The settings:
 | `NEXFILE` | The interpreter file to ship. Default `nextdaad.nex`. The build stages it under your game's name - see [What comes out](#what-comes-out). |
 | `NEXTDAWDIR` | Your NextDAW install, only for `MUSIC NDR` in a [loader intro](intro.md). |
 | `INTRONEX` | The loader intro launcher to ship. Default `intro.nex`. |
-| `VIDASPECT`, `VIDFPS`, `VIDOPTS`, `VIDOPTS_NNN` | Cutscene encoding - see [Video](video.md). |
+| `VIDASPECT`, `VIDFPS`, `VIDOPTS`, `VIDROUTE`, `VIDOPTS_NNN` | Cutscene encoding - see [Video](video.md). |
 
 **Local overrides.** The build reads three files in turn, and a later
 file wins:
@@ -550,7 +550,8 @@ copy it first - see [Starting a new game](#starting-a-new-game).
 | `must be a paletted 8-bit PNG` | Export the image again as an indexed-colour PNG. Truecolour is rejected. |
 | `GAME.AKY is N bytes, over the 10208 song limit` | The tune does not fit the song slot. Shorten it, reduce channels, or stream it - see [Audio](audio.md). |
 | `SongToAky not found` / `SongToYm not found` | Install Arkos Tracker 3, or fix `TOOLSDIR`. |
-| `this encode cannot stream` / `cannot play at rate` | No encode of that clip fits the playback budget. Use a smaller shape, a lower frame rate, or a shorter clip - see [Video delivery](reference/video-delivery.md). |
+| `the uncompressed route cannot keep ... on time` | The clip's shape does not keep up at the frame rate you gave. The message names the rates it does reach and the tallest picture that keeps yours; use one of those, or leave `--fps` out - see [Video](video.md#uncompressed-limits-and-your-card). |
+| `dropped ... - options of the old compressed format` | `VIDOPTS` or `VIDOPTS_NNN` still carries an option from an earlier kit's encoder. The build leaves it out; remove it from your `.CFG`. |
 | `audio bytes/frame ... exceeds` | The frame rate is below the floor sound needs. Raise `VIDFPS`. |
 | `over the NXV player's ... ceiling` | The clip is too big or too long to play. The message names the longest clip your shape and frame rate allow. |
 

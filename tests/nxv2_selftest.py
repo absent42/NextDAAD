@@ -5113,16 +5113,6 @@ RAW_TARGET_ROUTES = {(256, 192, 25.0): "fullrate", (320, 160, 25.0): "fullrate-w
                      (320, 240, 16.67): "action", (256, 240, 16.67): "action-narrow"}
 
 
-def _raw_pick(w, h, fps):
-    """(form, utilisation) raw_pick_sound auto gives, or None when refused."""
-    sw, _ = enc.raw_surface(w, h)
-    try:
-        form, chk = _quiet(enc.raw_pick_sound, w, h, sw, fps)[0]
-    except SystemExit:
-        return None
-    return form, chk["utilization"]
-
-
 def _allfull_pick(w, h, fps):
     """The form allfull_pick_sound auto gives, or None when refused."""
     try:
@@ -5138,7 +5128,7 @@ def t11_direct_routes():
     from vidtune import presets
     from vidtune.settingsmodel import KNOBS
     kit_fps = float(next(k.default for k in KNOBS if k.name == "fps"))
-    routes, raw_forms = {}, {}
+    routes = {}
     for r in presets.all_routes():
         if not r.values.get("direct"):
             continue
@@ -5152,7 +5142,6 @@ def t11_direct_routes():
             expect(best is not None, f"route {r.key}: no all-full rate up to {kit_fps:g}")
             fps, form = best
         routes[r.key] = (shape, w, h, fps, form)
-        raw_forms[(w, h, fps)] = (_raw_pick(w, h, fps) or (form,))[0]
         expect("direct_sound" not in r.values, f"route {r.key} forces a sound form")
         expect(("mono" in r.blurb.lower()) == (form == "mono"),
                f"route {r.key} plays {form}; its blurb must say mono exactly when it is: {r.blurb!r}")
@@ -5174,7 +5163,7 @@ def t11_direct_routes():
     doc = (ROOT / "manual" / "video.md").read_text(encoding="utf-8")
     sec4 = doc[doc.index("## 4. The presets"):doc.index("## 5. ")]
     quoted = set()
-    for line in _re.findall(r"^SET VIDOPTS_\d{3}=(.*--direct.*)$", sec4, _re.M):
+    for line in _re.findall(r"^SET VIDOPTS_\d{3}=(.*--direct(?![\w-]).*)$", sec4, _re.M):
         shape = _re.search(r"--shape (\S+)", line).group(1)
         fps = _re.search(r"--fps (\S+)", line)
         quoted.add((shape, float(fps.group(1)) if fps else kit_fps))
@@ -5187,7 +5176,8 @@ def t11_direct_routes():
     for (w, h, f) in refused:
         expect(f"{w}x{h}" in sec4, f"manual/video.md section 4 never names refused {w}x{h}")
     # section 6's card-space table: the same shapes, bytes per frame (sound in the form the
-    # raw gate picks, as the manual states it + pixel sectors; palette sectors not counted) and MB/s
+    # route encodes, as the manual states it + pixel sectors; palette sectors not counted) and MB/s
+    forms = {(w, h, f): fm for _s, w, h, f, fm in routes.values()}
     rows = _re.findall(r"^\| \d \| (\d+)x(\d+) at ([\d.]+) fps \| ([\d,]+) bytes \| "
                        r"about ([\d.]+) MB per second \|$", doc, _re.M)
     expect({(int(w), int(h), float(f)) for w, h, f, _b, _mb in rows}
@@ -5195,7 +5185,7 @@ def t11_direct_routes():
            f"manual/video.md card-space rows {rows} do not match the direct routes")
     for w, h, f, nb, mb in rows:
         w, h, f = int(w), int(h), float(f)
-        snd = enc.audio_layout(f, 2 if raw_forms[(w, h, f)] == "stereo" else 1, raw=True)[3]
+        snd = enc.audio_layout(f, 2 if forms[(w, h, f)] == "stereo" else 1, raw=True)[3]
         frame = snd + enc.raw_layout(w, h, enc.raw_surface(w, h)[0])["sectors"] * 512
         expect(f"{frame:,}" == nb and f"{frame * f / 1e6:.2f}" == mb,
                f"{w}x{h}@{f:g}: {frame:,} B x {f:g} = {frame * f / 1e6:.3f} MB/s, doc says {nb} / {mb}")
@@ -5203,20 +5193,23 @@ def t11_direct_routes():
 
 
 def _raw_limit_figures(doc):
-    """The 25 fps tallest heights and the 'every shape at 16.67 and 12.5'
-    claims, wherever the manual pages state them; the --direct help's rates."""
+    """The 25 fps tallest heights (the all-full fastest steady rate, no --fps) and the
+    'every shape at 16.67 and 12.5' claims (an author's --fps), wherever the manual pages
+    state them; the --direct help's rates."""
     import re as _re
     import videnc as vv
 
     def tall(w, form, fps=25):
-        return enc.raw_max_height(w, "auto", fps, form)
+        return next((h for h in range(256, 0, -1)
+                     if enc.allfull_fastest(w, h, fps, form) == float(fps)), 0)
 
     def flat(text):
         return " ".join(text.split())
 
     for fps in (16.67, 12.5):
         for form in enc.RAW_K:
-            short = [w for w in range(4, 321, 4) if tall(w, form, fps) < 256]
+            short = [w for w in range(4, 321, 4)
+                     if not enc._allfull_holds(w, 256, fps, form, 1.0)]
             expect(not short, f"{fps:g} fps {form}: widths {short[:5]} do not reach 256 lines")
     rows = _re.findall(r"^\| (\d+) \| (\d+) lines \| (\d+) lines \|$", doc, _re.M)
     expect({(int(w), int(s), int(m)) for w, s, m in rows}

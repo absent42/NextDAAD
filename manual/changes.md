@@ -25,38 +25,40 @@ game behaves, how it builds, or what the kit gives you, it is here.
   mono and stereo files, persist across effects and reset at boot and on
   `SFX n 5`. 15625 Hz is the recommended rate for every sample. See
   [Audio](audio.md#volume-and-pan).
-- **Bigger uncompressed video.** `--direct` now writes a new uncompressed
-  layout that the player reads straight from the card at a much lower
-  cost, so the uncompressed presets grow: 256x192, 320x160, 280x224 and
-  320x192 at 25 fps, and 320x240 and 256x240 at 16.67 fps. An
-  uncompressed clip may be any width that is a multiple of 4 up to 320,
-  centred on the 320-wide screen with black at the sides, and carries
-  mono sound when stereo would not keep up at its shape
-  (`--direct-sound` chooses). Uncompressed clips from earlier kits still
-  play; a clip in the new layout needs this release's interpreter, and
-  an older one does not play it. See [Video](video.md#4-the-presets).
-- **VIDTUNE 0.12 starts uncompressed.** A clip with no saved settings
-  now opens on the uncompressed full-rate route instead of a compressed
-  one, since that is the route that never bands. Nothing is saved until
-  you change something. The status line shows the data rate and the
-  size of the finished clip, and warnings from the encoder show in
-  amber.
-- **VIDTUNE sound selector.** Uncompressed clips have a Sound setting:
-  auto, stereo or mono. Auto gives stereo wherever the shape keeps up
-  and switches to mono, with a message, where it does not. Choosing
-  stereo yourself always gives stereo, with a warning if the clip may
-  run late at rapid cuts. The status bar shows which one the encoded
-  clip actually carries.
-- **VIDTUNE preset changes.** "Full-screen action, 16:9 source" now
-  runs at 25 fps. The preset beside it is now called "Full-screen
-  action, narrower", which is what it is: a full-height picture
-  narrower than the screen. Settings you have already saved are not
-  affected.
-- **Encode at the picture's own height.** For widescreen footage, give
-  the encoder the real picture height (320x136 for 2.35:1) and let the
-  player centre it. Padding it out to a taller shape with black bars
-  makes the card deliver the bars too, and can cost the clip its frame
+- **Video plays tear-free, on two routes.** Every clip the kit encodes
+  now plays through three screens: each picture is drawn out of sight
+  and shown only when complete. While a clip plays it takes 80K more
+  memory for the third screen; if memory is short the game's picture
+  cache is emptied first (pictures load again when next shown), and a
+  clip that still cannot get the memory is skipped. Compressed clips
+  store only what changed and play the full screen at up to 25 frames a
+  second; a picture not ready in time is shown late or left out, never
+  half drawn, and the sound is never affected. Uncompressed clips
+  (`--direct`) play at a steady rate: the fastest the shape keeps up
+  with (320x256 at 18.92 frames a second with stereo sound, 320x192 and
+  smaller at 25), or your own `--fps` when the shape keeps it. Any
+  width that is a multiple of 4 up to 320 is allowed, centred on the
+  screen. Sound is stereo or mono on either route; mono buys frame
   rate. See [Video](video.md).
+- **The build chooses the route.** A clip with no route of its own is
+  encoded compressed, or uncompressed where that plays more frames a
+  second or compressed would show fewer than 10 in 100 frames on time,
+  with a note saying which and why. `--compressed` and `--direct` in a
+  clip's `VIDOPTS_NNN` always win; the new `VIDROUTE` setting changes
+  the default for a whole game. See
+  [Video](video.md#2-how-the-build-chooses-and-when-to-choose-yourself).
+- **Your clips re-encode by themselves.** The next build re-encodes
+  every clip with an `.mp4` beside it. Options of the old compressed
+  format (`--tile-slack`, `--stream-budget` and the like) are dropped
+  with a notice: take them out of your `.CFG`. Pre-encoded `.vid` files
+  from earlier kits still play as before.
+- **VIDTUNE 0.13.** A clip with no saved settings opens on Auto (kit
+  default), which encodes exactly as the build will and then shows the
+  route it took. The route menu has new compressed presets (Quiet
+  scene, Long cutscene) beside the uncompressed ones; "Action at full
+  rate, tall" (280x224) now has mono sound so it keeps 25 frames a
+  second. Sound and colour hold settings work on both routes, and the
+  size line shows what an uncompressed clip costs on the card.
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** `SFX n 12` or
   `SFX n 14` immediately followed by a play-once `SFX n 1`
