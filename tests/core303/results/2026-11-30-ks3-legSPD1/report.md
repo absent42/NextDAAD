@@ -165,7 +165,7 @@ B.16 no tear, clean, slightly uneven
 log in folder
 ```
 
-Asked afterwards about B.11 (129) and B.13 (100), verbatim: "no tear noticed on any clip".
+Asked afterwards about B.11 (129) and B.13 (100), verbatim: "no tear noticed on any clip". And then: "It's hard to tell on Sintel because the cuts are so fast they can hide tears". The Sintel clips on leg B are 129, 064, 100, 066 and 004, so "no tear" on those is weak evidence either way. The all-full clips on other footage are 057, 058, 059, 061, 063 and 065.
 
 Mapping from the sheet:
 - B.4: the 040 / 057 pair. 040 preferred; no tear on 057.
