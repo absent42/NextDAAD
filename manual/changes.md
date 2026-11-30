@@ -43,9 +43,9 @@ game behaves, how it builds, or what the kit gives you, it is here.
 - **The build chooses the route.** A clip with no route of its own is
   encoded compressed, or uncompressed where that plays more frames a
   second or compressed would show fewer than 10 in 100 frames on time,
-  with a note saying which and why. `--compressed` and `--direct` in a
-  clip's `VIDOPTS_NNN` always win; the new `VIDROUTE` setting changes
-  the default for a whole game. See
+  with a note saying which and why. `--compressed` or `--direct` chooses
+  the route yourself, in `VIDOPTS` for a whole game or in a clip's
+  `VIDOPTS_NNN`; a clip's own line wins over `VIDOPTS`. See
   [Video](video.md#2-how-the-build-chooses-and-when-to-choose-yourself).
 - **Your clips re-encode by themselves.** The next build re-encodes
   every clip with an `.mp4` beside it. Options of the old compressed

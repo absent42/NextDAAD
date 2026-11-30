@@ -257,9 +257,8 @@ out:</p>
   at the fastest steady rate if you do not.</li>
 </ul>
 <p>Put either in the clip's <code>VIDOPTS_NNN</code> line (section 3), or pick a
-preset in the tuner that sets it (section 4). To change the default
-for every clip of a game that sets no route of its own, set <code>VIDROUTE</code>
-(section 3).</p>
+preset in the tuner that sets it (section 4). To choose one route for
+every clip of a game, put it in <code>VIDOPTS</code> instead (section 3).</p>
 <p><strong>When to choose yourself:</strong></p>
 <ul>
 <li><strong>The clip is long.</strong> Uncompressed costs well over a megabyte for
@@ -303,17 +302,17 @@ next build re-encodes that clip:</p>
 </code></pre>
 <p>This is the normal place for anything in this document, because these
 are per-clip decisions - one cutscene may want one route and the next
-another. <code>VIDASPECT</code>, <code>VIDFPS</code>, <code>VIDOPTS</code> and <code>VIDROUTE</code> apply to
+another. <code>VIDASPECT</code>, <code>VIDFPS</code> and <code>VIDOPTS</code> apply to
 <em>every</em> clip in the game, so use those only for something you
 genuinely want everywhere.</p>
 <p><strong>A clip's own setting wins over a global one.</strong> Where <code>VIDOPTS_NNN</code>
 and a global setting disagree, the clip's line decides for that clip.
-That includes the route: if <code>VIDOPTS</code> or <code>VIDROUTE</code> chooses one route
+That includes the route: if <code>VIDOPTS</code> chooses one route
 for the game (<code>--compressed</code>, say) and a clip's <code>VIDOPTS_NNN</code> chooses
 the other (<code>--direct</code>, or an uncompressed preset from the tuner), that
 clip is encoded the way its own line says.</p>
-<p>Put <code>VIDOPTS_NNN</code> lines, and any <code>VIDASPECT</code>, <code>VIDFPS</code>, <code>VIDOPTS</code> or
-<code>VIDROUTE</code> line, in your game's own settings file, <code>&lt;GAME&gt;\&lt;GAME&gt;.CFG</code>.
+<p>Put <code>VIDOPTS_NNN</code> lines, and any <code>VIDASPECT</code>, <code>VIDFPS</code> or <code>VIDOPTS</code>
+line, in your game's own settings file, <code>&lt;GAME&gt;\&lt;GAME&gt;.CFG</code>.
 Each game then keeps its own: video 001 in one game never shares
 settings with video 001 in another. A line in <code>CONFIG.local.BAT</code> would
 also work, but that file is read last and applies to every game you
@@ -382,27 +381,24 @@ from your <code>.CFG</code>, or reset the clip in the tuner.</p>
 <td>Extra options for video <code>NNN</code> only (3-digit number), appended after <code>VIDOPTS</code>.</td>
 </tr>
 <tr>
-<td><code>VIDROUTE</code></td>
-<td>The route of every clip whose options choose none (no <code>--direct</code>, <code>--compressed</code> or <code>--sparse-hold</code>). Blank or <code>compressed</code>: compressed, uncompressed where the build's rule in section 2 says so. <code>uncompressed</code>: uncompressed at the fastest steady rate up to <code>VIDFPS</code>, compressed where no rate keeps up.</td>
-</tr>
-<tr>
 <td><code>VIDPROFILE</code></td>
 <td>An older way of naming the shape (<code>n0</code> to <code>n4</code>), read only when <code>VIDASPECT</code> is blank. Use <code>VIDASPECT</code> instead.</td>
 </tr>
 </tbody>
 </table>
-<p><code>VIDROUTE=uncompressed</code> is for comparing the two routes across a whole
-game; to keep every clip compressed with no fallback, put
-<code>--compressed</code> in <code>VIDOPTS</code> (a clip whose own <code>VIDOPTS_NNN</code> says
-<code>--direct</code> is still uncompressed).</p>
+<p>A clip whose options give neither <code>--compressed</code> nor <code>--direct</code> takes
+the build's rule in section 2. To keep every clip compressed with no
+fallback, put <code>--compressed</code> in <code>VIDOPTS</code>; to make every clip
+uncompressed, put <code>--direct</code> there. Either way, a clip whose own
+<code>VIDOPTS_NNN</code> chooses the other route is encoded that way.</p>
 <p>For most repeated options the encoder takes the last occurrence, so
 <code>VIDOPTS_NNN</code> wins over <code>VIDOPTS</code>. Shape is guaranteed rather than left
 to order: a <code>VIDOPTS_NNN</code> that sets its own <code>--shape</code>, <code>--width</code> or
 <code>--aspect</code> always wins, because the encode pass suppresses <code>VIDASPECT</code>
 for that video.</p>
 <p>The <code>.vid</code> beside the source is an encode cache, keyed on the <code>.mp4</code>'s
-timestamp, the effective <code>VIDASPECT</code>/<code>VIDFPS</code>/<code>VIDOPTS</code>/<code>VIDROUTE</code>/
-<code>VIDOPTS_NNN</code> settings for that video, and the version of the encoder
+timestamp, the effective <code>VIDASPECT</code>/<code>VIDFPS</code>/<code>VIDOPTS</code>/<code>VIDOPTS_NNN</code>
+settings for that video, and the version of the encoder
 (kept in a sidecar, <code>VIDEO\NNN.vid.args</code>). Change any of them and the
 clip re-encodes by itself - there is nothing to delete by hand.</p>
 <p><strong>Options from earlier kits.</strong> <code>--tile-slack</code>, <code>--stream-budget</code>,
@@ -762,7 +758,7 @@ compressed route, lower dither also keeps more frames on time.</p>
 <p><strong>Colours shimmer in still parts of a compressed picture.</strong> Try
 <code>--sparse-hold previous</code> (the tuner's colour hold, "previous frame").</p>
 <p><strong>Everything looks worse than it did, across every clip.</strong> Check
-<code>VIDOPTS</code>, <code>VIDASPECT</code> and <code>VIDROUTE</code> in your <code>&lt;GAME&gt;.CFG</code> and in
+<code>VIDOPTS</code> and <code>VIDASPECT</code> in your <code>&lt;GAME&gt;.CFG</code> and in
 <code>CONFIG.local.BAT</code> - those apply to every video in the game. Per-clip
 settings belong in <code>VIDOPTS_NNN</code>.</p>
 <h2 id="8-if-it-will-not-play">8. If it will not play</h2>
@@ -872,14 +868,6 @@ document uses:</p>
 <tr>
 <td><code>--direct</code></td>
 <td>The uncompressed route (Presets 2 and 3).</td>
-</tr>
-<tr>
-<td><code>--default-route R</code></td>
-<td>The route of a clip given neither <code>--direct</code> nor <code>--compressed</code>: <code>compressed</code> (default, with the fallback of section 2) or <code>uncompressed</code>. The build passes <code>VIDROUTE</code> this way.</td>
-</tr>
-<tr>
-<td><code>--no-route-fallback</code></td>
-<td>With the compressed default, keep the clip compressed where it would fall back, and print a warning instead.</td>
 </tr>
 <tr>
 <td><code>--direct-sound M</code></td>

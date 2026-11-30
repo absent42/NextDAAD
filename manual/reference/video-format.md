@@ -64,15 +64,9 @@ python lib\videnc.py INPUT OUTPUT.VID [options]
   --compressed       the compressed route, carried out even where the
                      uncompressed route plays more frames a second (a
                      warning then). Not with --direct
-  --direct           the uncompressed route
-  --default-route R  route of a clip given neither --direct,
-                     --compressed nor --sparse-hold: compressed
-                     (default; falls back to uncompressed, see "Route
-                     choice") or uncompressed (the fastest steady rate
-                     up to --fps, compressed when no rate keeps up)
-  --no-route-fallback
-                     with the compressed default, keep the clip
-                     compressed where it would fall back, with a warning
+  --direct           the uncompressed route. With neither --compressed
+                     nor --direct: compressed, falling back to
+                     uncompressed (see "Route choice")
   --direct-sound M   sound: auto (default), stereo or mono, on either
                      route. Uncompressed auto: stereo where it keeps the
                      rate, else mono with a note. Compressed auto:
@@ -141,11 +135,10 @@ python lib\videnc.py source.mp4 VIDEO\001.vid --shape 16:9 --start 00:00:02 --du
 
 In the kit, BUILD.BAT runs this automatically for any numeric-named
 `VIDEO\NNN.mp4` (see `lib\build.ps1` / `lib\video.ps1`; configured by
-`VIDASPECT`/`VIDFPS`/`VIDOPTS`/`VIDROUTE`/`VIDOPTS_NNN` in the game's
+`VIDASPECT`/`VIDFPS`/`VIDOPTS`/`VIDOPTS_NNN` in the game's
 `<GAME>\<GAME>.CFG`, or in `CONFIG.local.BAT` for a game in the flat
 layout of kits before v0.12.0; `CONFIG.BAT` lists the defaults); run it
-by hand for per-file control or clipping. `VIDROUTE` reaches the
-encoder as `--default-route`. A 256-wide shape of 192 lines or fewer
+by hand for per-file control or clipping. A 256-wide shape of 192 lines or fewer
 with no route option gets `--direct` from the build, with a notice.
 
 ## Shapes
@@ -258,8 +251,8 @@ stereo share. Under half on time, the encoder suggests a lower
 
 **Uncompressed.** Every picture is full: with the palette when the
 previous shown picture is of another scene, else without. The rate is
-the fastest legal rate up to 25 (or up to `--fps` with
-`--default-route uncompressed`) at which a steady walk of 250 pictures,
+the fastest legal rate up to 25 (or up to `--fps` when the build
+falls back from compressed) at which a steady walk of 250 pictures,
 each priced 1 percent above the fitted cost, has no late picture and
 none left out; legal rates are 15625 / s to 2 places for each whole
 sample count s, less those whose sound leaves fewer than 3 pad bytes.
@@ -289,23 +282,18 @@ card's longest block wait to every picture.
 ## Route choice
 
 A clip given `--direct` is uncompressed; one given `--compressed` or
-`--sparse-hold` is compressed. Any other clip takes `--default-route`
-(default `compressed`):
-
-- **compressed** encodes the compressed timeline (after its sound
-  choice) and compares it with the uncompressed fastest steady rate at
-  the same shape, up to the same `--fps`. When the compressed average
-  is lower than that rate (by more than 0.01 fps), or fewer than 10 in
-  100 frames are on time, it writes the clip uncompressed instead and
-  prints a note ending `; encoding uncompressed. --compressed keeps it
-  compressed.` When the uncompressed route cannot write the clip (too
-  long for the file limit at that rate, say), the note ends `; keeping
-  it compressed.` With `--no-route-fallback`, or with `--compressed`,
-  the same comparison prints a warning and the clip stays compressed.
-- **uncompressed** writes the clip uncompressed at the fastest steady
-  rate, and compressed (with a note ending `; encoding it compressed.`
-  or `; encoding compressed.`) when no rate keeps up or the uncompressed
-  route cannot write it.
+`--sparse-hold` is compressed. Any other clip takes the default route,
+compressed with a fallback: the encoder encodes the compressed timeline
+(after its sound choice) and compares it with the uncompressed fastest
+steady rate at the same shape, up to the same `--fps`. When the
+compressed average is lower than that rate (by more than 0.01 fps), or
+fewer than 10 in 100 frames are on time, it writes the clip
+uncompressed instead and prints a note ending `; encoding uncompressed.
+--compressed keeps it compressed.` When the uncompressed route cannot
+write the clip (too long for the file limit at that rate, say), the
+note ends `; keeping it compressed.` With `--compressed` (or
+`--sparse-hold`), the same comparison prints a warning and the clip
+stays compressed.
 
 `--report` records the outcome: `route` (`sparse` or `allfull`),
 `route_fallback`, `route_reason` (`rate` or `on_time`) and

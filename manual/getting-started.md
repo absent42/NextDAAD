@@ -362,7 +362,7 @@ The settings:
 | `NEXFILE` | The interpreter file to ship. Default `nextdaad.nex`. The build stages it under your game's name - see [What comes out](#what-comes-out). |
 | `NEXTDAWDIR` | Your NextDAW install, only for `MUSIC NDR` in a [loader intro](intro.md). |
 | `INTRONEX` | The loader intro launcher to ship. Default `intro.nex`. |
-| `VIDASPECT`, `VIDFPS`, `VIDOPTS`, `VIDROUTE`, `VIDOPTS_NNN` | Cutscene encoding - see [Video](video.md). |
+| `VIDASPECT`, `VIDFPS`, `VIDOPTS`, `VIDOPTS_NNN` | Cutscene encoding - see [Video](video.md). |
 
 **Local overrides.** The build reads three files in turn, and a later
 file wins:

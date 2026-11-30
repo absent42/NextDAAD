@@ -64,12 +64,12 @@ All notable changes to NextDAAD are recorded here.
   picture is left out. A rate other than 25, 16.67 or 12.5 prints a note
   on uneven picture times. Card space and limits: Video page.
 - **Route choice**: a clip without `--direct`, `--compressed` or
-  `--sparse-hold` follows `--default-route` (kit setting `VIDROUTE`,
-  default compressed), falling back to uncompressed where it plays more
-  frames a second or compressed has under 10 in 100 frames on time, with
-  a note; `--no-route-fallback` and `--compressed` warn instead. A
-  clip's own `VIDOPTS_NNN` route wins over `VIDOPTS` and `VIDROUTE`.
-  The build drops the delta-only options (`--tile-slack`,
+  `--sparse-hold` is encoded compressed, falling back to uncompressed
+  where that plays more frames a second or compressed has under 10 in
+  100 frames on time, with a note. `--compressed` keeps a clip
+  compressed (a warning where uncompressed would do better); `--direct`
+  makes it uncompressed. A clip's own `VIDOPTS_NNN` route wins over
+  `VIDOPTS`. The build drops the delta-only options (`--tile-slack`,
   `--stream-budget`, `--budget-target`, `--byte-cap`, `--kf-cadence`,
   `--no-merge`) with a notice and encodes 256x1-192 shapes uncompressed.
   Encoder generation `sp5`: every cached encode re-encodes.

@@ -180,9 +180,8 @@ out:
   at the fastest steady rate if you do not.
 
 Put either in the clip's `VIDOPTS_NNN` line (section 3), or pick a
-preset in the tuner that sets it (section 4). To change the default
-for every clip of a game that sets no route of its own, set `VIDROUTE`
-(section 3).
+preset in the tuner that sets it (section 4). To choose one route for
+every clip of a game, put it in `VIDOPTS` instead (section 3).
 
 **When to choose yourself:**
 
@@ -232,19 +231,19 @@ SET VIDOPTS_001=--direct --shape 320x240 --fps 16.67
 
 This is the normal place for anything in this document, because these
 are per-clip decisions - one cutscene may want one route and the next
-another. `VIDASPECT`, `VIDFPS`, `VIDOPTS` and `VIDROUTE` apply to
+another. `VIDASPECT`, `VIDFPS` and `VIDOPTS` apply to
 *every* clip in the game, so use those only for something you
 genuinely want everywhere.
 
 **A clip's own setting wins over a global one.** Where `VIDOPTS_NNN`
 and a global setting disagree, the clip's line decides for that clip.
-That includes the route: if `VIDOPTS` or `VIDROUTE` chooses one route
+That includes the route: if `VIDOPTS` chooses one route
 for the game (`--compressed`, say) and a clip's `VIDOPTS_NNN` chooses
 the other (`--direct`, or an uncompressed preset from the tuner), that
 clip is encoded the way its own line says.
 
-Put `VIDOPTS_NNN` lines, and any `VIDASPECT`, `VIDFPS`, `VIDOPTS` or
-`VIDROUTE` line, in your game's own settings file, `<GAME>\<GAME>.CFG`.
+Put `VIDOPTS_NNN` lines, and any `VIDASPECT`, `VIDFPS` or `VIDOPTS`
+line, in your game's own settings file, `<GAME>\<GAME>.CFG`.
 Each game then keeps its own: video 001 in one game never shares
 settings with video 001 in another. A line in `CONFIG.local.BAT` would
 also work, but that file is read last and applies to every game you
@@ -303,13 +302,13 @@ from your `.CFG`, or reset the clip in the tuner.
 | `VIDFPS` | Frames per second for every encode. Blank = 25 compressed; an uncompressed clip takes the fastest steady rate up to 25. |
 | `VIDOPTS` | Extra encoder options for every encode (`--dither 0.3`, say). |
 | `VIDOPTS_NNN` | Extra options for video `NNN` only (3-digit number), appended after `VIDOPTS`. |
-| `VIDROUTE` | The route of every clip whose options choose none (no `--direct`, `--compressed` or `--sparse-hold`). Blank or `compressed`: compressed, uncompressed where the build's rule in section 2 says so. `uncompressed`: uncompressed at the fastest steady rate up to `VIDFPS`, compressed where no rate keeps up. |
 | `VIDPROFILE` | An older way of naming the shape (`n0` to `n4`), read only when `VIDASPECT` is blank. Use `VIDASPECT` instead. |
 
-`VIDROUTE=uncompressed` is for comparing the two routes across a whole
-game; to keep every clip compressed with no fallback, put
-`--compressed` in `VIDOPTS` (a clip whose own `VIDOPTS_NNN` says
-`--direct` is still uncompressed).
+A clip whose options give neither `--compressed` nor `--direct` takes
+the build's rule in section 2. To keep every clip compressed with no
+fallback, put `--compressed` in `VIDOPTS`; to make every clip
+uncompressed, put `--direct` there. Either way, a clip whose own
+`VIDOPTS_NNN` chooses the other route is encoded that way.
 
 For most repeated options the encoder takes the last occurrence, so
 `VIDOPTS_NNN` wins over `VIDOPTS`. Shape is guaranteed rather than left
@@ -318,8 +317,8 @@ to order: a `VIDOPTS_NNN` that sets its own `--shape`, `--width` or
 for that video.
 
 The `.vid` beside the source is an encode cache, keyed on the `.mp4`'s
-timestamp, the effective `VIDASPECT`/`VIDFPS`/`VIDOPTS`/`VIDROUTE`/
-`VIDOPTS_NNN` settings for that video, and the version of the encoder
+timestamp, the effective `VIDASPECT`/`VIDFPS`/`VIDOPTS`/`VIDOPTS_NNN`
+settings for that video, and the version of the encoder
 (kept in a sidecar, `VIDEO\NNN.vid.args`). Change any of them and the
 clip re-encodes by itself - there is nothing to delete by hand.
 
@@ -697,7 +696,7 @@ compressed route, lower dither also keeps more frames on time.
 `--sparse-hold previous` (the tuner's colour hold, "previous frame").
 
 **Everything looks worse than it did, across every clip.** Check
-`VIDOPTS`, `VIDASPECT` and `VIDROUTE` in your `<GAME>.CFG` and in
+`VIDOPTS` and `VIDASPECT` in your `<GAME>.CFG` and in
 `CONFIG.local.BAT` - those apply to every video in the game. Per-clip
 settings belong in `VIDOPTS_NNN`.
 
@@ -786,8 +785,6 @@ document uses:
 | `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. |
 | `--compressed` | The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second. |
 | `--direct` | The uncompressed route (Presets 2 and 3). |
-| `--default-route R` | The route of a clip given neither `--direct` nor `--compressed`: `compressed` (default, with the fallback of section 2) or `uncompressed`. The build passes `VIDROUTE` this way. |
-| `--no-route-fallback` | With the compressed default, keep the clip compressed where it would fall back, and print a warning instead. |
 | `--direct-sound M` | `auto` (default), `stereo` or `mono`, on either route. See [Mono sound](#mono-sound). |
 | `--sparse-hold M` | Compressed only: what colours are kept steady against, `hidden` (default, fewer changed pixels) or `previous` (try it if still areas shimmer). Giving it also chooses the compressed route. |
 | `--retime M` | How a source at another rate is resampled: `blend` (default), `drop` or `mci`. |
