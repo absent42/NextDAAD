@@ -4233,6 +4233,7 @@ class BuildReport:
     route: str = ""                     # "sparse", "allfull" or "raw"
     route_fallback: bool = False
     uncompressed_fps: float = None
+    route_reason: str = None            # fallback written on "rate" or "on_time"; else None
 
 
 def _sparse_report_keys(report):
@@ -4241,7 +4242,7 @@ def _sparse_report_keys(report):
         "sparse_avg_fps", "sparse_on_time", "sparse_left_out", "sparse_forced_full",
         "sparse_worst_late", "sparse_sound", "sparse_hold", "sparse_direct", "sparse_copper",
         "sparse_next_window", "sparse_screen_waits", "sparse_palette_waits", "sparse_late",
-        "route", "route_fallback", "uncompressed_fps")}
+        "route", "route_fallback", "uncompressed_fps", "route_reason")}
 
 
 # ---------------------------------------------------------------------
@@ -6106,6 +6107,8 @@ def sparse_shape(shape):
 # The best fit is written to 2 places (under 0.005 off the rate its whole sample
 # count plays, e.g. 810 -> 19.2901 as 19.29; 16.67 -> 937, 16.6756): under 0.01 fps is rounding.
 ROUTE_RATE_TOL = 0.01
+# Provisional: set after the sitting that plays clips either side of it.
+ROUTE_ON_TIME_MIN = 0.10
 
 # Endings of the automatic route notes; vidtune matches them (encoderun.encoder_warnings).
 ROUTE_NOTE_RAW = "; encoding uncompressed. --compressed keeps it compressed."
@@ -6113,8 +6116,6 @@ ROUTE_NOTE_KEPT = "; keeping it compressed."
 ROUTE_NOTE_SPARSE = "; encoding it compressed."
 ROUTE_NOTE_NONE = "; encoding compressed."
 ROUTE_NOTES = (ROUTE_NOTE_RAW, ROUTE_NOTE_KEPT, ROUTE_NOTE_SPARSE, ROUTE_NOTE_NONE)
-# Mid-line phrase of the automatic route's mono retry note (route_mono_note).
-ROUTE_NOTE_MONO = "; encoding mono sound at "
 # Ending of the all-full note on frames left out at back-to-back scene cuts.
 ROUTE_NOTE_CUTS = " frames where scene cuts come on consecutive frames."
 
@@ -6125,15 +6126,18 @@ def route_none_note(shape_txt, fps_val):
             f"up to {fps_val:g} frames a second{ROUTE_NOTE_NONE}")
 
 
-def route_mono_note(width, height, rate, mono_rate):
-    """The note when the automatic best fit retries in mono after stereo's cuts."""
-    return (f"note: stereo sound cannot keep up with this clip's scene cuts at "
-            f"{width}x{height} and {rate:g} frames a second{ROUTE_NOTE_MONO}{mono_rate:g}.")
-
-
 def _route_below(avg, best):
-    """True when a sparse plan's average rate is lower than the best-fit raw rate."""
+    """True when a sparse plan's average rate is lower than the best-fit uncompressed rate."""
     return avg < best - ROUTE_RATE_TOL
+
+
+def _route_on_time_txt(share):
+    """A plan's on-time share in 100, whole; one decimal (rounded down) where the
+    whole figure would read as ROUTE_ON_TIME_MIN's own."""
+    whole = round(100 * share)
+    if whole >= round(100 * ROUTE_ON_TIME_MIN) and share < ROUTE_ON_TIME_MIN:
+        return f"{math.floor(1000 * share + 1e-9) / 10:.1f}"
+    return f"{whole}"
 
 
 def _route_fps_txt(avg, best):
@@ -6145,48 +6149,27 @@ def _route_fps_txt(avg, best):
     return f"{avg:.{d}f}", f"{best:.{d}f}"
 
 
-def _try_raw_route(src_path, out_path, width, height, rate, **kw):
-    """(report, held lines, None) when the raw route writes the clip, (None,
-    reason, kind) when it refuses: any SystemExit, all raised before the write
-    (rate, cuts, size, extraction), so the file is untouched; kind "size",
-    "cuts" or "other". Its lines are held for the caller to print after its note."""
+def _try_allfull_route(src_path, out_path, width, height, best, route_info, **kw):
+    """The all-full route at an automatic best fit (rate, form): (report, held
+    lines) when it writes the clip, (None, reason) when it refuses. Every
+    refusal is a SystemExit raised before the write (size, extraction), so the
+    file is untouched. Its lines are held for the caller to print after its note."""
     import contextlib
     import io
+    rate, form = best
     buf = io.StringIO()
     at = f"{width}x{height} and {rate:g} frames a second"
     try:
         with contextlib.redirect_stdout(buf):
-            report = _encode_raw_route(src_path, out_path, width, height, rate, **kw)
+            report = _encode_allfull_route(src_path, out_path, width, height, rate,
+                                           **dict(kw, direct_sound=form), route_info=route_info,
+                                           explicit=False)
     except ClipTooLong:
-        return None, f"this clip is too long for the uncompressed route at {at}", "size"
-    except RawCutRefusal:
-        return None, f"the uncompressed route cannot play this clip's scene cuts at {at}", "cuts"
+        return None, f"this clip is too long for the uncompressed route at {at}"
     except SystemExit as e:
         why = str(e).removeprefix("error: ").split(". ")[0].rstrip(".")
-        return None, f"the uncompressed route refuses this clip at {at} ({why})", "other"
-    return report, buf.getvalue(), None
-
-
-def _try_best_raw(src_path, out_path, width, height, fps_clip, best, sound, raw_kw, route_info):
-    """_try_raw_route at an automatic best fit (rate, form), quiet at the
-    gate's edge. auto sound fixes the form, so stereo cuts it cannot play are
-    refused rather than dropped to mono at stereo's rate; it then tries mono at
-    mono's own best fit. An explicit sound is the raw route's as asked."""
-    rate, form = best
-    raw_kw = dict(raw_kw, edge_warn=False)
-    kw = dict(raw_kw, auto_form=form if sound == "auto" else None)
-    rep, text, kind = _try_raw_route(src_path, out_path, width, height, rate, **kw,
-                                     route_info=route_info)
-    if rep or kind != "cuts" or sound != "auto" or form != "stereo":
-        return rep, text
-    mono = uncompressed_best_fit(width, height, fps_clip, "mono")
-    if mono is None:
-        return rep, text
-    rep, held, _ = _try_raw_route(src_path, out_path, width, height, mono[0],
-                                  **dict(raw_kw, auto_form="mono"), route_info=route_info)
-    if rep:
-        held = f"  {route_mono_note(width, height, rate, mono[0])}\n" + held
-    return rep, held
+        return None, f"the uncompressed route refuses this clip at {at} ({why})"
+    return report, buf.getvalue()
 
 
 def _encode_raw_route(src_path, out_path, width, height, fps_val, *, start, duration, ffmpeg,
@@ -6306,10 +6289,11 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                          dither, dither_mode, retime, prefilter, sound, hold,
                          direct_transport_factor, route=None, fallback=False):
     """encode() without direct: extract, walk, pick the sound, write sparse.
-    route None: sparse, no comparison. "compressed": sparse compared with
-    uncompressed_best_fit; below it, fallback encodes that raw instead (kept
-    sparse when raw refuses it, _try_raw_route), else a warning.
-    "uncompressed": the best fit raw; sparse when there is none or raw refuses."""
+    route None: sparse, no comparison. "compressed": the plan (after auto
+    sound) against uncompressed_best_fit: below its rate, or under
+    ROUTE_ON_TIME_MIN on time, fallback writes all-full at the best fit instead
+    (kept sparse when that refuses, _try_allfull_route), else a warning.
+    "uncompressed": all-full at the best fit; sparse when there is none or it refuses."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     if route not in (None, "compressed", "uncompressed"):
@@ -6318,18 +6302,17 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     fps_val = 25.0 if fps is None else float(fps)
     amp, dmode = _dither_amp(dither), _dither_mode(dither_mode)
     shape_txt = f"{width}x{height}"
-    info = dict(route="sparse", route_fallback=False, uncompressed_fps=None)
+    info = dict(route="sparse", route_fallback=False, uncompressed_fps=None, route_reason=None)
     best = uncompressed_best_fit(width, height, fps_val, sound) if route else None
-    raw_kw = dict(start=start, duration=duration, ffmpeg=ffmpeg, dither_amp=amp,
-                  dither_mode=dmode, retime=retime, prefilter=prefilter, direct_sound=sound,
-                  report_path=report_path)
+    full_kw = dict(start=start, duration=duration, ffmpeg=ffmpeg, dither_amp=amp,
+                   dither_mode=dmode, retime=retime, prefilter=prefilter, report_path=report_path)
     if route == "uncompressed":
         if best is None:
             print(f"  {route_none_note(shape_txt, fps_val)}")
             info["route_fallback"] = True
         else:
-            report, held = _try_best_raw(src_path, out_path, width, height, fps_val, best, sound,
-                                         raw_kw, dict(route="raw", uncompressed_fps=best[0]))
+            report, held = _try_allfull_route(src_path, out_path, width, height, best,
+                                              dict(uncompressed_fps=best[0]), **full_kw)
             if report:
                 print(f"  uncompressed: {report.fps:g} frames a second, the fastest rate up to "
                       f"{fps_val:g} at which {shape_txt} keeps up")
@@ -6358,22 +6341,30 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                              dither_mode=dmode, fps=fps_val)
     if route == "compressed" and best:
         info["uncompressed_fps"] = best[0]
+        body = None
         if _route_below(tl.avg_fps, best[0]):
+            reason = "rate"
             avg_txt, best_txt = _route_fps_txt(tl.avg_fps, best[0])
             body = (f"compressed plays this clip at {avg_txt} frames a second on average, below "
                     f"the {best_txt} the uncompressed route gives it at {shape_txt}")
-            if not fallback:
-                print(f"  warning: {body}.")
-            else:
-                # decided before announced: the raw attempt's lines are held
-                report, held = _try_best_raw(src_path, out_path, width, height, fps_val, best,
-                                             sound, raw_kw, dict(route="raw", route_fallback=True,
-                                                                 uncompressed_fps=best[0]))
-                if report:
-                    print(f"  note: {body}{ROUTE_NOTE_RAW}")
-                    sys.stdout.write(held)
-                    return report
-                print(f"  note: {body}, but {held}{ROUTE_NOTE_KEPT}")
+        elif tl.on_time < ROUTE_ON_TIME_MIN:
+            reason = "on_time"
+            body = (f"compressed shows {_route_on_time_txt(tl.on_time)} in 100 frames of this clip "
+                    f"on time, under the {round(100 * ROUTE_ON_TIME_MIN)} the kit's default route "
+                    f"accepts; the uncompressed route gives it {best[0]:g} frames a second at "
+                    f"{shape_txt}")
+        if body and not fallback:
+            print(f"  warning: {body}.")
+        elif body:
+            # decided before announced: the all-full attempt's lines are held
+            report, held = _try_allfull_route(src_path, out_path, width, height, best,
+                                              dict(route_fallback=True, uncompressed_fps=best[0],
+                                                   route_reason=reason), **full_kw)
+            if report:
+                print(f"  note: {body}{ROUTE_NOTE_RAW}")
+                sys.stdout.write(held)
+                return report
+            print(f"  note: {body}, but {held}{ROUTE_NOTE_KEPT}")
     print(f"  sparse: {width}x{height}, {form} sound, colours held steady against the "
           f"{'screen being painted' if hold == 'hidden' else 'previous picture'}")
     return _encode_sparse(ex, width, height, fps_val, out_path, sound=form, hold=hold,
@@ -6667,12 +6658,12 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
 
     route / fallback (videnc's route resolution; sparse layout, not direct):
     None writes sparse as asked, no comparison. "compressed" compares the
-    sparse plan's average rate with uncompressed_best_fit: below it, fallback
-    True encodes that raw rate instead with a note (sparse kept, second note,
-    when raw refuses the cuts), fallback False encodes sparse with a warning.
-    "uncompressed" encodes the best fit raw, sparse with a note when there is
-    none or raw refuses the cuts. Report fields route, route_fallback,
-    uncompressed_fps.
+    sparse plan with uncompressed_best_fit: average rate below it, or on-time
+    share under ROUTE_ON_TIME_MIN, and fallback True writes all-full at that
+    rate instead with a note (sparse kept, second note, when all-full refuses
+    the clip); fallback False writes sparse with a warning. "uncompressed"
+    writes all-full at the best fit, sparse with a note when there is none or
+    it refuses. Report fields route, route_fallback, uncompressed_fps, route_reason.
 
     dither (--dither): dither strength, a float 0.0-1.0. In the default
     MIXTURE mode (Yliluoma positional mixture dithering) it is the

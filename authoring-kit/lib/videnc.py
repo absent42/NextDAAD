@@ -467,14 +467,16 @@ def build_parser():
                           f"--compressed nor --sparse-hold (default: "
                           f"{DEFAULT_ROUTE}). compressed falls back to the "
                           f"uncompressed route when that plays more frames "
-                          f"a second; uncompressed encodes at the fastest of "
-                          f"25, 16.67, 12.5 fps up to --fps that holds rate, "
+                          f"a second or when compressed shows under 10 in "
+                          f"100 frames on time; uncompressed encodes at the "
+                          f"fastest rate up to --fps the shape keeps on time, "
                           f"compressed when none does")
     ap.add_argument("--no-route-fallback", dest="no_route_fallback",
                      action="store_true",
                      help="with the compressed default, keep the clip "
                           "compressed and print a warning instead of "
-                          "falling back to uncompressed")
+                          "falling back to uncompressed (on either "
+                          "condition of --default-route compressed)")
     ap.add_argument("--direct-surface", dest="direct_surface",
                      choices=("auto", "256", "320"), default=None,
                      help="Layer 2 surface of a --direct picture (default: "
@@ -578,7 +580,8 @@ def _route_why(args, route, explicit, fallback):
     why = ("no route given, " + (f"--default-route {args.default_route}" if args.default_route
                                  else "the kit default"))
     if fallback:
-        return why + "; uncompressed instead when that plays more frames a second"
+        return (why + "; uncompressed instead when that plays more frames a second or "
+                "compressed shows too few on time")
     if route == "compressed":
         return why + "; --no-route-fallback keeps it compressed"
     return why + "; at the fastest rate it holds, compressed when it holds none"
