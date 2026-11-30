@@ -10166,13 +10166,72 @@ def t18_sparse_replay():
     frames = _blocky(14, 4)
     for form, ch in (("stereo", 2), ("mono", 1)):
         tl = _walk(frames, [0] * 14, form)
-        r = rp.replay(dict(raw_width=320, height=256, fps_x10=250, channels=ch),
-                      rp.timeline_sections(tl))
+        r = rp.replay(dict(raw_width=320, height=256, fps_x10=250, channels=ch,
+                           audio_bytes_per_frame=625 * ch), rp.timeline_sections(tl))
         pics = [s for s in tl.sections if s.kind != 3]
         expect(r["left_out"] == tl.left_out and r["slips"] == 0 and abs(r["worst"] - tl.worst_late) < 1e-9
                and r["late"] == sum(not s.on_time for s in pics) and abs(r["on_time"] - tl.on_time) < 1e-9,
                f"{form}: replay {r['left_out']} out, {r['late']} late, worst {r['worst']:.3f}; "
                f"timeline {tl.left_out}, worst {tl.worst_late:.3f}")
+
+
+@case(18, "sparse replay - period from the sound bytes")
+def t18_sparse_replay_period():
+    # the header's fps x 10 byte says 18.9 for 18.92 (827 samples, not 826)
+    sys.path.insert(0, str(ROOT / "tests"))
+    import sparse_replay as rp
+    hdr = dict(raw_width=320, height=256, fps_x10=189, channels=2, audio_bytes_per_frame=826 * 2)
+    expect(rp.rate_of(hdr) == 18.92, f"rate {rp.rate_of(hdr)}")
+    expect(rp.rate_of(dict(hdr, fps_x10=250, audio_bytes_per_frame=1250)) == 25.0, "25 fps")
+    expect(rp.rate_of(dict(hdr, fps_x10=203, channels=1, audio_bytes_per_frame=771)) == 20.27, "mono")
+    n = 30
+    frames = _blocky(n, 2, same=True)
+    tl = _walk(frames, [0] * n, fps=18.92, all_full=True)
+    r = rp.replay(hdr, rp.timeline_sections(tl))
+    pics = [s for s in tl.sections if s.kind != 3]
+    expect(r["late"] == tl.late and abs(r["worst"] - tl.worst_late) < 1e-9
+           and (r["direct"], r["copper"], r["next_window"]) == (tl.direct, tl.copper, tl.next_window),
+           f"replay late {r['late']} worst {r['worst']}; timeline {tl.late} {tl.worst_late}, {len(pics)} shown")
+
+
+@case(18, "sparse replay - DEBUG costs")
+def t18_sparse_replay_debug():
+    import raw_fit
+    expect({k: enc.SPARSE_DBG_T[k] for k in ("sector", "rl_poll")}
+           == {k: bench.RAW_DBG_T[k] for k in ("sector", "rl_poll")}
+           and enc.SPARSE_DBG_T["rl_div"] == raw_fit.inc_equ("VID_RL_DIV"),
+           f"SPARSE_DBG_T {enc.SPARSE_DBG_T}, RAW_DBG_T {bench.RAW_DBG_T}")
+    rel = enc.sparse_costs(320, 256, 18.92, "stereo")
+    dbg = enc.sparse_costs(320, 256, 18.92, "stereo", debug=True)
+    a = enc.SPARSE_K["armed"]["stereo"]
+    d = a * (86 + 231 / 16)
+    # 160 pixel sectors and 4 sound sectors, the palette sector on kind 1
+    expect(abs(dbg["full"][False] - rel["full"][False] - 164 * d) < 1e-6
+           and abs(dbg["full"][True] - rel["full"][True] - 165 * d) < 1e-6
+           and {k: v for k, v in dbg.items() if k != "full"} == {k: v for k, v in rel.items() if k != "full"},
+           f"debug full {dbg['full']}, release {rel['full']}")
+
+
+# legSPD1 (KS3, DEBUG build, sp4 clips): late a clip, and the DEBUG replay of the staged files
+_SPD1_BOARD = {"057": 1, "058": 26, "059": 1, "061": 50, "062": 1, "063": 0, "064": 3, "065": 155, "066": 0}
+_SPD1_DEBUG = {"057": 1, "058": 29, "059": 1, "061": 55, "062": 1, "063": 0, "064": 0, "065": 158, "066": 0}
+
+
+@case(18, "sparse replay - DEBUG prediction of legSPD1")
+def t18_sparse_replay_spd1():
+    sys.path.insert(0, str(ROOT / "tests"))
+    import sparse_replay as rp
+    leg = ROOT / "sd" / "LEGSPD1A"
+    if not all((leg / f"{c}.VID").exists() for c in _SPD1_BOARD):
+        raise SkipCase(f"{leg} not staged")
+    got = {}
+    for c in _SPD1_BOARD:
+        hdr, secs = rp.read_sections(leg / f"{c}.VID")
+        got[c] = rp.replay(hdr, secs, debug=True)["late"]
+        print(f"    {c}: DEBUG prediction late {got[c]}, board {_SPD1_BOARD[c]}")
+    expect(got == _SPD1_DEBUG, f"DEBUG prediction {got}")
+    off = [c for c in got if abs(got[c] - _SPD1_BOARD[c]) > max(0.1 * _SPD1_BOARD[c], 3)]
+    expect(not off, f"outside the larger of 10 percent or 3 of the board: {off}")
 
 
 @case(18, "sparse3 timeline - cut")
@@ -10763,6 +10822,79 @@ def t18_allfull_decodes():
             expect(dec.validate(p) == [], f"{w}x{h}: validate {dec.validate(p)}")
 
 
+def _section_sound(buf, real):
+    """The first real sound bytes of each section of a sparse clip."""
+    hdr = enc.unpack_header(buf)
+    apad = enc.audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    pos, out = 512, []
+    for _ in range(hdr["frame_count"] + 1):
+        out.append(buf[pos:pos + real])
+        pos += apad + 512 * buf[pos + apad - 2]
+    return out
+
+
+@case(18, "allfull - one-frame scene left out")
+def t18_allfull_one_frame_scene():
+    # scenes of 3, 1, 3 frames: the one-frame scene's picture is left out, its sound kept
+    with tempfile.TemporaryDirectory() as td, _allfull_clip(320, 192, n=7, cuts=(3, 4)) as (
+            ex, tl, buf, _raw, rep, _t):
+        kinds = [k for k, _p, _x in _sections(buf)]
+        expect(kinds == [3, 1, 0, 0, 3, 1, 0, 0] == [s.kind for s in tl.sections],
+               f"kinds {kinds}, timeline {[s.kind for s in tl.sections]}")
+        expect(tl.left_out == 1 and tl.left_out_frames == [3] and rep.sparse_left_out == 1
+               and tl.palette_waits == 0, f"left out {tl.left_out_frames}, report {rep.sparse_left_out}")
+        real = ex["abytes_real"]
+        snd = _section_sound(buf, real)
+        expect(all(snd[i + 1] == ex["audio_bytes"][i * real:(i + 1) * real] for i in range(7)),
+               "a section's sound differs from its source frame's")
+        got = list(dec._iter_sparse_frames(buf, enc.unpack_header(buf)))
+        expect(len(got) == 8 and not got[4][2], f"{len(got)} sections, section 4 switches {got[4][2]}")
+        p = Path(td) / "a.vid"
+        p.write_bytes(buf)
+        expect(dec.validate(p) == [], f"validate {dec.validate(p)}")
+
+
+@case(18, "allfull - run of one-frame scenes")
+def t18_allfull_one_frame_run():
+    with _allfull_clip(320, 192, n=9, cuts=(3, 4, 5, 6)) as (_ex, tl, buf, _raw, _rep, _t):
+        kinds = [k for k, _p, _x in _sections(buf)]
+        expect(kinds == [3, 1, 0, 0, 3, 3, 3, 1, 0, 0] and tl.left_out_frames == [3, 4, 5],
+               f"kinds {kinds}, left out {tl.left_out_frames}")
+
+
+@case(18, "allfull - one-frame first scene")
+def t18_allfull_one_frame_first():
+    # the opening scene is one frame: left out, the first shown picture is kind 1 with its palette
+    with _allfull_clip(320, 192, n=7, cuts=(1, 4)) as (ex, tl, buf, raw, _rep, _t):
+        secs = _sections(buf)
+        kinds = [k for k, _p, _x in secs]
+        frames = _raw_frames(raw, 320, 192, ex["nframes"])
+        expect(kinds == [3, 3, 1, 0, 0, 1, 0, 0] and tl.left_out_frames == [0]
+               and secs[2][1] == frames[1][0] and secs[2][2][:320 * 192] == frames[1][1],
+               f"kinds {kinds}, left out {tl.left_out_frames}")
+
+
+@case(18, "allfull - no back-to-back kind 1")
+def t18_allfull_no_back_to_back():
+    # random cut patterns (fixed seed), every frame a cut candidate; 320x256 at 18.92 also leaves
+    # frames out for lateness. No two shown pictures in a row are kind 1, none waits on a palette.
+    rng = np.random.default_rng(11)
+    n = 10
+    frames = _blocky(n, 3)
+    for t in range(6):
+        cuts = sorted(int(c) for c in np.flatnonzero(rng.random(n) < (0.3 + 0.1 * t)) if c)
+        scene_of = np.searchsorted(cuts, np.arange(n), side="right")
+        for fps, kw in ((18.92, {}), (18.92, {"transport_factor": 1.1}), (25.0, {})):
+            f = frames[:, :192] if fps == 25.0 else frames
+            tl = _walk(f, list(scene_of), fps=fps, all_full=True, **kw)
+            shown = [s for s in tl.sections[1:] if s.kind != 3]
+            pairs = [a.src for a, b in zip(shown, shown[1:]) if a.kind == b.kind == 1]
+            expect(not pairs and tl.palette_waits == 0 and shown and shown[0].kind == 1
+                   and tl.left_out == n - len(shown),
+                   f"cuts {cuts} {fps} {kw}: kind 1 pairs at {pairs}, palette waits "
+                   f"{tl.palette_waits}, kinds {[s.kind for s in tl.sections]}")
+
+
 @case(18, "allfull - steady timeline agrees with the price")
 def t18_allfull_steady_agrees():
     n = 40
@@ -10819,19 +10951,16 @@ def t18_allfull_no_fps():
 
 @case(18, "allfull - consecutive cuts")
 def t18_allfull_cuts():
-    # one-frame scenes from frame 4: at 18.92 the palette waits leave out the eighth
+    # one-frame scenes from frame 4: each is left out but the last (the clip's end follows it)
+    want = [3, 1, 0, 0, 0] + [3] * 9 + [1]
+    note = f"note: uncompressed leaves out 9{enc.ROUTE_NOTE_CUTS}"
     with _route_run(n=14, cuts=list(range(4, 14))) as run:
-        rc, text, out, r, _calls = run("a", ["--direct"])
-        kinds = [k for k, _p, _x in _sections(out.read_bytes())]
-        left = kinds.count(3) - 1
-        notes = [l for l in _allfull_lines(text) if l.endswith(enc.ROUTE_NOTE_CUTS)]
-        expect(rc == 0 and left > 0 and left == r["sparse_left_out"]
-               and notes == [f"note: uncompressed leaves out {left}{enc.ROUTE_NOTE_CUTS}"]
-               and 2 not in kinds, f"kinds {kinds}, notes {notes}:\n{text}")
-        rc, text, out, r, _calls = run("b", ["--direct", "--shape", "320x192"])
-        expect(rc == 0 and r["sparse_left_out"] == 0
-               and not [l for l in _allfull_lines(text) if l.endswith(enc.ROUTE_NOTE_CUTS)],
-               f"320x192 at 25 plays every cut:\n{text}")
+        for name, extra in (("a", ["--direct"]), ("b", ["--direct", "--shape", "320x192"])):
+            rc, text, out, r, _calls = run(name, extra)
+            kinds = [k for k, _p, _x in _sections(out.read_bytes())]
+            notes = [l for l in _allfull_lines(text) if l.endswith(enc.ROUTE_NOTE_CUTS)]
+            expect(rc == 0 and kinds == want and r["sparse_left_out"] == 9 and notes == [note]
+                   and r["sparse_palette_waits"] == 0, f"{extra}: kinds {kinds}, notes {notes}:\n{text}")
 
 
 @case(18, "allfull - cadence note")

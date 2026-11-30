@@ -471,7 +471,8 @@
 #              tests\out\vidsparse\ by source, options and $vidLegSettlementTag.
 #              tests\sparse_fixture_check.py asserts each clip's bytes, the side
 #              of ROUTE_ON_TIME_MIN and of the rate rule of 040, 044, 045, 054,
-#              and writes its line of PREDICT.TXT (the encoder's report), staged
+#              and writes its line of PREDICT.TXT (the encoder's report, and dbg_
+#              figures: the file replayed on the DEBUG build's costs), staged
 #              beside the clips; tests\flush_fixture_check.py asserts the FLUSH /
 #              KEEP entries in the compiled template and the art. Also builds
 #              040, 044, 045, 054 with no route (host checks, not staged): 045
@@ -5366,7 +5367,8 @@ if ($Font) {
 # BUMP sp1 -> sp2: sparse timeline recalibrated to KS3 playback; raw and delta clips byte-identical.
 # BUMP sp2 -> sp3: three-screen sparse clips (flags $73) with page steps; route default with the uncompressed fallback.
 # BUMP sp3 -> sp4: refit of the KS3 bench 2026-11-30; uncompressed clips written as all-full sparse; fallback on rate or on-time share.
-$vidLegSettlementTag = 'sp4'
+# BUMP sp4 -> sp5: all-full clips leave out the picture of a one-frame scene; PREDICT.TXT carries DEBUG figures.
+$vidLegSettlementTag = 'sp5'
 
 # INVARIANT: $vidLegSettlementTag MUST equal $encoderGeneration in
 # authoring-kit/lib/video.ps1. They are one stamp with two homes - the
@@ -6136,7 +6138,8 @@ if ($VidSparse) {
     # PREDICT line (sparse_fixture_check.py FIELDS) -> @{ field = cell }
     $spFields = @('clip', 'name', 'route', 'sound', 'fps', 'frames', 'sections', 'pictures', 'avg_fps', 'on_time', 'left_out',
                   'forced_full', 'late', 'worst_late', 'direct', 'copper', 'next_window', 'screen_waits', 'palette_waits',
-                  'uncompressed_fps', 'default', 'bytes')
+                  'uncompressed_fps', 'default', 'bytes', 'dbg_late', 'dbg_direct', 'dbg_copper', 'dbg_next_window',
+                  'dbg_screen_waits', 'dbg_palette_waits')
     function Read-SpPredict([string]$Clip, [string[]]$Chk) {
         $pl = @($Chk | Where-Object { $_ -like "PREDICT`t*" })
         if ($pl.Count -ne 1) { throw "-VidSparse ${Clip}: no PREDICT line from sparse_fixture_check.py: $($Chk -join ' | ')" }
@@ -6213,8 +6216,12 @@ if ($VidSparse) {
                            opts = $opts -join ' '; notes = $notes }
         "VIDSP $clip $($e.name): all-full $($e.dims) at $($pr.p.fps) fps $($pr.p.sound), late $($pr.p.late), left out $($pr.p.left_out); $($chk[0])"
     }
+    # 065 and 061 hold one-frame scenes: their pictures are left out (065 prints the cuts note).
     $cutNote = @($spAll['065'].notes | Where-Object { $_ -like '*frames where scene cuts come on consecutive frames.' })
-    $spCutNote = if ($cutNote) { $cutNote[0] } else { 'no cuts note (nothing left out)' }
+    if (-not $cutNote -or [int]$spAll['065'].p.left_out -lt 1 -or [int]$spAll['061'].p.left_out -lt 1) {
+        throw "-VidSparse 065, 061: expected one-frame scenes left out; 065 left out $($spAll['065'].p.left_out), note '$cutNote'; 061 left out $($spAll['061'].p.left_out)"
+    }
+    $spCutNote = $cutNote[0]
     "VIDSP 065 cuts note: $spCutNote"
     # Host checks, not staged: built with no route under the shipped default, 045 and 054 fall
     # back (058, 059 byte for byte), 040 and 044 stay compressed (themselves byte for byte).
@@ -6274,7 +6281,7 @@ if ($VidSparse) {
     if ($LASTEXITCODE -ne 0) { throw "-VidSparse flush pair: $($chk -join ' | ')" }
     "VIDSP $($chk[-1])"
     # Controls, not re-encoded: raw 129 and raw 256x192 100 (-VidRaw) and delta 004 (-Vid), this
-    # era's cache else raw3's (raw3 -> sp4 left raw and delta bytes unchanged).
+    # era's cache else raw3's (raw3 -> sp5 left raw and delta bytes unchanged).
     $spCtl = [ordered]@{}
     foreach ($c in @(@('129', 'tests\out\vidraw2\129_sinsnd_320x192_25_stereo_off_0-10_{0}.vid', 0x13, 1, 192, 'raw 320x192@25 stereo, sintel sound (-VidRaw 129)', "$spDf\sintel sound.mp4"),
                      @('100', 'tests\out\vidraw2\100_sintel_256x192_25_auto_off_0-10_{0}.vid', 0x13, 0, 192, 'raw 256x192@25 stereo on the 256 screen, Sintel (-VidRaw 100)', "$spDf\Sintel_1080_10s_30MB.mp4"),
@@ -6295,6 +6302,7 @@ if ($VidSparse) {
     foreach ($k in @($spRes.Keys) + @($spAll.Keys) | Sort-Object) { $spLines[$k] = $(if ($spRes.Contains($k)) { $spRes[$k] } else { $spAll[$k] }) }
     $L = New-Object System.Collections.Generic.List[string]
     $L.Add("# -VidSparse predictions, sd\VIDSP (encoder era $vidLegSettlementTag); direct, copper and next_window are compared on the DEBUG leg only")
+    $L.Add('# late, direct, copper, next_window, screen_waits, palette_waits = the shipped (Release) build; dbg_* = the same for the DEBUG build - the DEBUG leg is compared against dbg_*')
     $L.Add('# route = sparse or allfull; fps = the header rate; frames = sections after the opening one; late = pictures painted past their due point (SPA middle field)')
     $L.Add('# on_time = share of pictures painted by their due time (sparse: unforced only); worst_late in periods')
     $L.Add('# direct / copper / next_window = disjoint switch counts (the DEBUG SW row prints the same three); screen_waits / palette_waits = pictures that waited')

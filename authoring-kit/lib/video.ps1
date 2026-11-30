@@ -168,7 +168,8 @@ if (-not $sources) { exit 0 }
 # sp2: BUMP - sparse timeline recalibrated to KS3 playback (kind 2 work priced 3% higher): more frames left out on heavy clips.
 # sp3: BUMP - three-screen sparse clips (flags $73) with page steps; a clip without a route follows the route default, falling back to uncompressed.
 # sp4: BUMP - refit of the KS3 bench 2026-11-30; uncompressed clips written as all-full sparse; fallback on rate or on-time share.
-$encoderGeneration = 'sp4'
+# sp5: BUMP - uncompressed clips leave out the picture of a one-frame scene (its sound kept).
+$encoderGeneration = 'sp5'
 
 # vidtune's settingsmodel.normalize_args mirrors this: same vector, same hash.
 $deltaOnly = @{ '--byte-cap' = 1; '--stream-budget' = 1; '--budget-target' = 1

@@ -19,10 +19,12 @@ its average rate below / not below its uncompressed best fit (nxv2enc._route_bel
 "MARGIN<TAB>..." with both distances.
 --all-full: flags $73, report mode and route allfull, the shape on the 320 surface, validate
 clean, kinds 3 then 1 and 0 only (3 for a frame left out), kind 1 exactly at each scene's first
-shown picture (scenes from the report's scene_cuts), header rate and sound bytes equal to --fps
-when given, else to nxv2enc.uncompressed_best_fit(w, h, 25, sound).
-Both print "PREDICT<TAB>..." (fields from the report JSON; default = what the shipped default
-route does with the clip: computed for sparse, --default for all-full).
+shown picture (scenes from the report's scene_cuts), never two kind 1 pictures in a row, header
+rate and sound bytes equal to --fps when given, else to nxv2enc.uncompressed_best_fit(w, h, 25,
+sound).
+Both print "PREDICT<TAB>..." (fields from the report JSON - the shipped build's prediction; the
+dbg_ fields from the file replayed on the DEBUG build's costs, sparse_replay --debug; default =
+what the shipped default route does with the clip: computed for sparse, --default for all-full).
 --old: flags $33 (the format the player refuses), nothing else.
 Exits 1 with "FAIL:" lines.
 """
@@ -37,10 +39,15 @@ sys.path.insert(0, str(LIB))
 import nxv2dec  # noqa: E402
 import nxv2enc  # noqa: E402
 import nxv2sparse as sps  # noqa: E402
+import sparse_replay  # noqa: E402
 
 FIELDS = ("clip", "name", "route", "sound", "fps", "frames", "sections", "pictures", "avg_fps",
           "on_time", "left_out", "forced_full", "late", "worst_late", "direct", "copper",
-          "next_window", "screen_waits", "palette_waits", "uncompressed_fps", "default", "bytes")
+          "next_window", "screen_waits", "palette_waits", "uncompressed_fps", "default", "bytes",
+          "dbg_late", "dbg_direct", "dbg_copper", "dbg_next_window", "dbg_screen_waits",
+          "dbg_palette_waits")
+# the DEBUG build's figures: the file replayed with full pictures priced for it
+DBG_FIELDS = ("late", "direct", "copper", "next_window", "screen_waits", "palette_waits")
 
 
 def sections(buf, hdr):
@@ -101,7 +108,7 @@ def check_all_full_kinds(ks, cuts):
     out = []
     if ks and ks[0] != sps.KIND_NONE:
         out.append(f"opening section kind {ks[0]}, expected 3")
-    prev = None
+    prev = prev_k = None
     for f, k in enumerate(ks[1:]):
         if k == sps.KIND_NONE:
             continue
@@ -112,7 +119,9 @@ def check_all_full_kinds(ks, cuts):
         want = sps.KIND_FULL_PAL if scene != prev else sps.KIND_FULL
         if k != want:
             out.append(f"frame {f} (scene {scene}): kind {k}, expected {want}")
-        prev = scene
+        if k == prev_k == sps.KIND_FULL_PAL:
+            out.append(f"frame {f}: a kind 1 right after a kind 1 (a one-frame scene is left out)")
+        prev, prev_k = scene, k
     return out
 
 
@@ -154,6 +163,13 @@ def walk(a, buf, rep, fails):
     return hdr, (w, h), sound, secs
 
 
+def debug_prediction(path):
+    """DBG_FIELDS of the clip replayed on the DEBUG build's costs (sparse_replay)."""
+    hdr, secs = sparse_replay.read_sections(path)
+    r = sparse_replay.replay(hdr, secs, debug=True)
+    return tuple(r[f] for f in DBG_FIELDS)
+
+
 def predict_row(a, rep, route, sound, shown, default):
     unc = rep.get("uncompressed_fps")
     wl = rep.get("sparse_worst_late")
@@ -162,7 +178,7 @@ def predict_row(a, rep, route, sound, shown, default):
            rep["sparse_left_out"], rep["sparse_forced_full"], rep["sparse_late"],
            "-" if wl is None else f"{wl:.3f}", rep["sparse_direct"], rep["sparse_copper"],
            rep["sparse_next_window"], rep["sparse_screen_waits"], rep["sparse_palette_waits"],
-           "-" if unc is None else f"{unc:g}", default, rep["total_bytes"])
+           "-" if unc is None else f"{unc:g}", default, rep["total_bytes"]) + debug_prediction(a.vid)
     assert len(row) == len(FIELDS)
     return "PREDICT\t" + "\t".join(str(v) for v in row)
 

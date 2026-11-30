@@ -5582,20 +5582,34 @@ def sparse_picture_t(plan, form, k=None):
                         + RAW_K[form]["tf"] + _sparse_glue_t())
 
 
-def sparse_costs(width, height, fps, form, k=None, **kw):
+# Plain DEBUG build T at each sector open: the play-clock divider (video.asm vr_sector_n,
+# vid_ds_blkopen) and vid_rl_poll once per VID_RL_DIV arms. Mirrors RAW_DBG_T in
+# tests/nxv2_bench_rows.py; prediction tooling only, never the encoder's own plan.
+SPARSE_DBG_T = dict(sector=86, rl_poll=231, rl_div=16)
+
+
+def sparse_costs(width, height, fps, form, k=None, debug=False, **kw):
     """Per-form timeline constants (T): period, sound share of elapsed time,
     full section (palette or not) and kind 3 section, each without sound.
+    debug: full sections priced for the plain DEBUG build (SPARSE_DBG_T at each
+    pixel, palette and sound sector; kind 2 costs were measured on it).
     kw: transport_factor, stall_budget (raw_frame_t)."""
     if form not in RAW_K:
         raise ValueError(f"sound form must be stereo or mono, got {form!r}")
     k = k or SPARSE_K
-    period = audio_layout(fps, 2 if form == "stereo" else 1, raw=True)[1] * RAW_SAMPLE_T[form]
+    ch = 2 if form == "stereo" else 1
+    period = audio_layout(fps, ch, raw=True)[1] * RAW_SAMPLE_T[form]
     full = {pal: raw_frame_t(width, height, 320, fps, form, palette=pal, **kw)
             for pal in (True, False)}
     snd = full[False]["snd_t"]
     a = k["armed"][form]
+    dbg = {pal: 0.0 for pal in full}
+    if debug:
+        d = SPARSE_DBG_T["sector"] + SPARSE_DBG_T["rl_poll"] / SPARSE_DBG_T["rl_div"]
+        secs = raw_layout(width, height, 320)["sectors"] + audio_layout(fps, ch, raw=True)[3] // 512
+        dbg = {pal: a * d * (secs + pal) for pal in full}
     return dict(period=period, share=snd / period, snd_t=snd,
-                full={pal: full[pal]["total_t"] - snd + a * k["sec_full"] for pal in full},
+                full={pal: full[pal]["total_t"] - snd + a * k["sec_full"] + dbg[pal] for pal in full},
                 none=a * k["sec_none"] + RAW_K[form]["tf"] + full[False]["glue_t"])
 
 
@@ -5886,7 +5900,9 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
 
     all_full: every picture full, kind 1 when the previous shown picture's
     scene differs, else kind 0, quantised with no hold reference; on_time
-    then counts every picture.
+    then counts every picture. A kind 1 the next shown picture would follow
+    with another kind 1 (a one-frame scene) is left out (kind 3), so no
+    picture waits for a palette switch.
 
     Section 0 is sound only (kind 3, silent). Frame k belongs to section
     k + 1, released at kP, due at D = (k + 1)P. Picture j is painted over
@@ -5925,13 +5941,26 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
     info = [None] * nscr                        # (scene, idx) of each screen's picture
     j = 0                                       # pictures shown so far
     sections = [SparseSection(sp.KIND_NONE)]
-    for k in range(n):
+    k = 0
+    lone = None         # all-full: state before the last shown picture while it is a kind 1
+    while k < n:
         R, D = k * P, (k + 1) * P
         sc = int(scene_of[k])
         pal = palettes[sc]
         slot = j % nscr
         under = info[slot]
         last = info[(j - 1) % nscr] if j else None
+        if all_full and lone is not None and (last is None or last[0] != sc):
+            # a kind 1 would follow a kind 1 (a one-frame scene): that one is left out
+            k0, t_cpu, prev, ns, j, s0, scr0, info0 = lone
+            lone = None
+            clock.t_cpu, clock.prev = t_cpu, prev
+            del sections[ns:]
+            screens[s0], info[s0] = scr0, info0
+            st, en = clock.none(k0 * P)
+            sections.append(SparseSection(sp.KIND_NONE, src=k0, start=st, end=en, ret=en))
+            k = k0 + 1
+            continue
         ref = under if hold == "hidden" else last
         prev = ref[1] if ref is not None and ref[0] == sc and not all_full else None
         idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
@@ -5958,7 +5987,11 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
         if out:
             st, en = clock.none(R)
             sections.append(SparseSection(sp.KIND_NONE, src=k, start=st, end=en, ret=en))
+            k += 1
             continue
+        if all_full:
+            lone = ((k, clock.t_cpu, clock.prev, len(sections), j, slot, screens[slot], info[slot])
+                    if kind == sp.KIND_FULL_PAL else None)
         clock.commit(r)
         if picture is None:
             picture = idx.T.tobytes()
@@ -5973,6 +6006,7 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
         screens[slot] = tgt
         info[slot] = (sc, idx)
         j += 1
+        k += 1
     tl = SparseTimeline(sections, form, hold, float(fps), P, n, all_full=all_full)
     pics = [s for s in sections if s.kind != sp.KIND_NONE]
     timed = pics if all_full else [s for s in pics if not s.forced]
