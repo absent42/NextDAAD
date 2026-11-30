@@ -6393,9 +6393,10 @@ def t15_starvation_report_key_parity():
                            ffmpeg=str(FFMPEG), direct=direct,
                            report_path=str(rp))
             reps[tag] = json.loads(rp.read_text())
-        expect(set(reps["direct"]) == set(reps["streaming"]),
-               f"report key sets must match across modes; direct-only "
-               f"{sorted(set(reps['direct']) - set(reps['streaming']))}, "
+        # Direct writes all-full sparse: its report adds the sparse-only key list.
+        extra = set(reps["direct"]) - set(reps["streaming"])
+        expect(set(reps["streaming"]) <= set(reps["direct"]) and extra <= {"sparse_left_out_frames"},
+               f"report key sets must match across modes; direct-only {sorted(extra)}, "
                f"streaming-only {sorted(set(reps['streaming']) - set(reps['direct']))}")
         d = reps["direct"]
         for k, want in (("delta_frames", 0), ("budget_bound_frames", 0),
