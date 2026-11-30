@@ -2,7 +2,7 @@
 """Parse NXPLAY.TXT (the DEBUG log step's mode 16, after every GO or LOOP of the test game)
 into one markdown row per capture.
 
-Usage: python tests/core303/playlog.py NXPLAY.TXT [--out playback.md]
+Usage: python tests/core303/playlog.py NXPLAY.TXT [--out playback.md] [--csv playback.csv]
 
 A capture is the header "#PLAY ccc pp ffff s v" (ccc = flag 140 in decimal, the clip PICK armed;
 pp = vidPoolAtOpen, the free pool banks before that open, FF = no open ran; ffff =
@@ -14,7 +14,9 @@ kind 3 sections, SLIP the pacing deficit drops; on sparse sessions SW: direct / 
 copper at the next window switches (disjoint), WAIT screen / palette waits, TO copper timeouts, LN lines a field,
 PH the raster line at the first section). A header without s and v (an older image)
 gives "-" for both. The table's Step is the capture number; raw_fit.read_playback reads its Step, Clip, SND,
-VAR, PLAY, FRM, LATE and URUN columns. Absent fields print "-".
+VAR, PLAY, FRM, LATE and URUN columns. Absent fields print "-". The markdown labels the switch row's
+cells and prints them in decimal: "SW d/c/n" (direct / copper at bot_c / copper at the next window)
+and "WAIT scr/pal" (screen / palette waits); parse_playlog and --csv keep every cell as logged (hex).
 
 A capture cut short (a line without its end, a field of the wrong width, a header cut, or the
 next capture's header written onto a partial line by a short F_WRITE) is kept as a row whose
@@ -22,6 +24,8 @@ Row 23 starts TRUNCATED and whose report fields are all "-". Exit 0, or 2 when t
 no capture or does not start with one.
 """
 import argparse
+import csv
+import io
 import re
 import sys
 from pathlib import Path
@@ -37,6 +41,8 @@ WIDTHS = {"FRM": (4, 4), "ERR": (2,), "OP": (2,), "POS": (6,), "PASS": (2,),
           "SPA": (4, 4, 4), "SLIP": (2,), "SW": (4, 4, 4), "WAIT": (2, 2), "TO": (2,),
           "LN": (3,), "PH": (3,)}
 assert list(WIDTHS) == FIELDS
+# markdown headings of the switch row's cells, printed in decimal
+LABELS = {"SW": "SW d/c/n", "WAIT": "WAIT scr/pal"}
 POOL_NONE = "FF"
 
 HEADER = "#PLAY "
@@ -133,24 +139,45 @@ def parse_playlog(path):
     return caps
 
 
+def labelled(key, cell):
+    """A cell as the markdown prints it: SW and WAIT parts in decimal, the rest as logged."""
+    if key not in LABELS or cell == "-":
+        return cell
+    return "/".join(str(int(p, 16)) for p in cell.split("/"))
+
+
 def markdown(caps, source):
     out = ["# Play log %s - %d captures" % (source, len(caps)), "",
-           "| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
+           "| " + " | ".join(LABELS.get(k, k) for k in COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
     for cap in caps:
-        out.append("| " + " | ".join(cap[k].replace("|", "&#124;") for k in COLUMNS) + " |")
+        out.append("| " + " | ".join(labelled(k, cap[k]).replace("|", "&#124;") for k in COLUMNS)
+                   + " |")
     return "\n".join(out) + "\n"
+
+
+def csv_text(caps):
+    """COLUMNS as the header, every cell as logged."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(COLUMNS)
+    for cap in caps:
+        w.writerow([cap[k] for k in COLUMNS])
+    return buf.getvalue()
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="NXPLAY.TXT to a markdown table")
     ap.add_argument("log")
     ap.add_argument("--out")
+    ap.add_argument("--csv", help="also write the cells as logged (hex) to this CSV file")
     a = ap.parse_args(argv)
     try:
         caps = parse_playlog(a.log)
     except (OSError, PlayLogError) as exc:
         print("playlog: %s" % exc, file=sys.stderr)
         return 2
+    if a.csv:
+        Path(a.csv).write_text(csv_text(caps), encoding="utf-8", newline="")
     text = markdown(caps, Path(a.log).name)
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8", newline="\n")

@@ -774,6 +774,31 @@ def test_playlog_switch_row(tmp_path):
         assert caps[0]["PLAY"] == "01EE" and _cut(caps[1]), (bad, caps[1])
 
 
+def test_playlog_switch_labels(tmp_path):
+    """play log - switch labels: the markdown heads SW "d/c/n" and WAIT "scr/pal" and prints
+    their parts in decimal ("-" stays "-"); --csv keeps every cell as logged (hex)."""
+    import csv
+    playlog = _playlog()
+    row = "SW     =0010/0005/0001 WAIT=02/FF TO=00 LN=137 PH=0F8"
+    p = tmp_path / "NXPLAY.TXT"
+    p.write_bytes(("#PLAY 060 50 1A2B S T\r\n" + "".join(s + "\r\n" for s in PLAY_REPORT)
+                   + "SPA    =0123/0004/0010 SLIP=02\r\n" + row + "\r\n" + GOOD).encode("ascii"))
+    md, cv = tmp_path / "p.md", tmp_path / "p.csv"
+    assert playlog.main([str(p), "--out", str(md), "--csv", str(cv)]) == 0
+    lines = md.read_text(encoding="utf-8").splitlines()
+    head = [c.strip() for c in lines[2].strip("|").split("|")]
+    assert head[-5:] == ["SW d/c/n", "WAIT scr/pal", "TO", "LN", "PH"]
+    assert lines[4].endswith("| 0123/0004/0010 | 02 | 16/5/1 | 2/255 | 00 | 137 | 0F8 |")
+    assert lines[5].endswith("| - | - | - | - | - | - | - |")
+    rows = list(csv.reader(cv.read_text(encoding="utf-8").splitlines()))
+    assert rows[0] == playlog.COLUMNS
+    assert [rows[1][playlog.COLUMNS.index(k)] for k in ("SW", "WAIT", "PH")] == [
+        "0010/0005/0001", "02/FF", "0F8"]
+    assert rows[2][playlog.COLUMNS.index("SW")] == "-"
+    assert playlog.labelled("SW", "00FF/0100/0000") == "255/256/0"
+    assert playlog.labelled("SPA", "0010/0001/0000") == "0010/0001/0000"
+
+
 def test_playlog_pool_ff(tmp_path):
     """Pool FF (mode 17's no-figure mark, left when no open ran) prints as "-"."""
     caps = _caps(tmp_path, "#PLAY 099 FF 0C0C\r\nVID FILE?\r\n" + GOOD)

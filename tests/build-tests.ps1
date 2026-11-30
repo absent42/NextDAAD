@@ -463,16 +463,19 @@
 #              CSpect-lock: see header.
 #   -VidSparse stage the sparse video playback card into sd\VIDSP\: sparse
 #              clips 040-052, 054, 055 through videnc.py --compressed (table at
-#              the switch's block), old-format 056, route twins 057-059
-#              (--default-route uncompressed), controls raw 129 and delta 004
-#              copied from the -VidRaw / -Vid caches, and the cache flush art
-#              011-028, 030 for FLUSH / KEEP. Encodes and their --report JSON
-#              cached in tests\out\vidsparse\ by source, options and
-#              $vidLegSettlementTag. tests\sparse_fixture_check.py asserts each
-#              clip's bytes and writes its line of PREDICT.TXT (the encoder's
-#              report), staged beside the clips; tests\flush_fixture_check.py
-#              asserts the FLUSH / KEEP entries in the compiled template and
-#              the art. Also builds 045 with no route (host check, not staged).
+#              the switch's block), old-format 056, all-full twins 057-059, 061,
+#              062 (--default-route uncompressed), all-full 063-066 (--direct),
+#              controls raw 129, raw 256x192 100 and delta 004 copied from the
+#              -VidRaw / -Vid caches, and the cache flush art 011-028, 030 for
+#              FLUSH / KEEP. Encodes and their --report JSON cached in
+#              tests\out\vidsparse\ by source, options and $vidLegSettlementTag.
+#              tests\sparse_fixture_check.py asserts each clip's bytes, the side
+#              of ROUTE_ON_TIME_MIN and of the rate rule of 040, 044, 045, 054,
+#              and writes its line of PREDICT.TXT (the encoder's report), staged
+#              beside the clips; tests\flush_fixture_check.py asserts the FLUSH /
+#              KEEP entries in the compiled template and the art. Also builds
+#              040, 044, 045, 054 with no route (host checks, not staged): 045
+#              and 054 equal 058 and 059, 040 and 044 equal themselves.
 #              CSpect-lock: see header.
 #   -NxBench  stage the decode-kernel bench payloads into sd\NXBENCH\
 #              NXB0.BIN..NXB9.BIN (nxv2enc.py --bench-fixtures). NXB8
@@ -870,9 +873,9 @@ $legNarrow = @{
                        'tools/urban-upstart/URBAN-UPSTART-DEMO/VIDEO/152.mp4',
                        'tools/demo-files/test-clips/fringe car chase.mp4', 'tools/demo-files/test-clips/church.mp4',
                        'tools/demo-files/test-clips/fringe plane strobe.mp4', 'tools/demo-files/test-clips/police car.mp4',
-                       'tools/demo-files/bunny sound.mp4', 'tools/demo-files/sintel sound.mp4',
+                       'tools/demo-files/bunny sound.mp4', 'tools/demo-files/sintel sound.mp4', 'tools/demo-files/Sintel_1080_10s_30MB.mp4',
                        'tools/demo-files/1920x1080-25p.mp4', 'tools/demo-files/Big_Buck_Bunny_1080_10s_30MB.mp4' `
-                       -Globs 'tests/out/vidsparse/*.vid', 'tests/out/vidsparse/flushart/DATA/*.NX2', 'tests/out/vidraw2/129_*.vid',
+                       -Globs 'tests/out/vidsparse/*.vid', 'tests/out/vidsparse/flushart/DATA/*.NX2', 'tests/out/vidraw2/129_*.vid', 'tests/out/vidraw2/100_*.vid',
                        'tests/out/004_scope_*_leg_cache.vid' -Tools ffmpeg, gfx2next
 }
 foreach ($k in '', 'All', 'Ticker', 'Trans', 'Fade', 'Hints', 'Clock', 'Tool', 'NoBin', 'Bad') { $legNarrow[('-Xbn ' + $(if ($k) { "-Xbn$k" })).Trim()] = $legXbn }
@@ -6070,23 +6073,25 @@ if ($VidSparse) {
     $spRc = 'D:\Rollercoaster\authoring-kit\ADVENTURES-IN-VIDEOLAND\VIDEO\027.mp4'
     $spDf = Join-Path $root 'tools\demo-files'
     # Clip table (PICK nn): 040-052, 054, 055 sparse (--compressed, so the route default never
-    # turns one uncompressed), 25 fps, first 10 s (or the whole source when shorter); 004 delta
-    # and 129 raw are the controls. expect = the property the clip is chosen for.
+    # turns one uncompressed), 25 fps, first 10 s (or the whole source when shorter); 004 delta,
+    # 129 raw and 100 raw 256x192 are the controls. expect = the property the clip is chosen for;
+    # threshold / rateside = the clip's side of ROUTE_ON_TIME_MIN and of its best fit (asserted).
     #   040 UU 151 stereo          041 UU 151 mono            042 UU 152 stereo
     #   043 UU 152 mono            044 RC 027 full (stress)   045 fringe car chase (weakest)
     #   046 church (quiet)         047 plane strobe 9.6 s     048 RC 027 320x136 letterbox
     #   049 police car 5 s (loop)  050 UU 151 dither 0        051 UU 151 hold previous
     #   052 UU 151 auto sound      054 bunny sound (zoom)     055 sintel sound (scenes)
-    # 056 old-format refusal; 057-059 route twins of 040, 045, 054 (uncompressed default route).
+    # 056 old-format refusal; 057-059, 061, 062 all-full twins of 040, 045, 054, 044, 041
+    # (uncompressed default route); 063-066 all-full through --direct.
     # boat.mp4 has no sound stream, so the looping clip is police car.mp4 (continuous sound).
     # The three "sound" demo files carry one shared stereo track (not the films' own sound).
     $spClips = [ordered]@{
-        '040' = @{ name = 'UU 151 stereo';          tag = 'uu151';  src = "$spUU\151.mp4"; sound = 'stereo' }
+        '040' = @{ name = 'UU 151 stereo';          tag = 'uu151';  src = "$spUU\151.mp4"; sound = 'stereo'; threshold = 'above'; rateside = 'above' }
         '041' = @{ name = 'UU 151 mono';            tag = 'uu151';  src = "$spUU\151.mp4"; sound = 'mono' }
         '042' = @{ name = 'UU 152 stereo';          tag = 'uu152';  src = "$spUU\152.mp4"; sound = 'stereo' }
         '043' = @{ name = 'UU 152 mono';            tag = 'uu152';  src = "$spUU\152.mp4"; sound = 'mono' }
-        '044' = @{ name = 'stress RC 027 full';     tag = 'rc027';  src = $spRc; sound = 'stereo'; expect = 'leftout' }
-        '045' = @{ name = 'weakest car chase';      tag = 'chase';  src = "$spTc\fringe car chase.mp4"; sound = 'stereo'; expect = 'leftout' }
+        '044' = @{ name = 'stress RC 027 full';     tag = 'rc027';  src = $spRc; sound = 'stereo'; expect = 'leftout'; threshold = 'above'; rateside = 'above' }
+        '045' = @{ name = 'weakest car chase';      tag = 'chase';  src = "$spTc\fringe car chase.mp4"; sound = 'stereo'; expect = 'leftout'; threshold = 'below'; rateside = 'below' }
         '046' = @{ name = 'quiet church';           tag = 'church'; src = "$spTc\church.mp4"; sound = 'stereo'; expect = 'noleftout' }
         # 9.6 s: at 10 s the one-frame scene at frame 248 is left out, so no kind 1 opens it.
         '047' = @{ name = 'many cuts plane strobe'; tag = 'strobe'; src = "$spTc\fringe plane strobe.mp4"; sound = 'stereo'; expect = 'scenes'; dur = '9.6' }
@@ -6095,7 +6100,7 @@ if ($VidSparse) {
         '050' = @{ name = 'UU 151 dither 0';        tag = 'uu151';  src = "$spUU\151.mp4"; sound = 'stereo'; extra = @('--dither', '0') }
         '051' = @{ name = 'UU 151 hold previous';   tag = 'uu151';  src = "$spUU\151.mp4"; sound = 'stereo'; extra = @('--sparse-hold', 'previous') }
         '052' = @{ name = 'UU 151 auto sound';      tag = 'uu151';  src = "$spUU\151.mp4"; sound = 'auto' }
-        '054' = @{ name = 'slow zoom bunny sound';  tag = 'bunny';  src = "$spDf\bunny sound.mp4"; sound = 'stereo'; expect = 'zoom' }
+        '054' = @{ name = 'slow zoom bunny sound';  tag = 'bunny';  src = "$spDf\bunny sound.mp4"; sound = 'stereo'; expect = 'zoom'; threshold = 'below'; rateside = 'above' }
         '055' = @{ name = 'scenes sintel sound';    tag = 'sintel'; src = "$spDf\sintel sound.mp4"; sound = 'stereo'; expect = 'scenes' }
     }
     # One cached videnc.py encode: tests\out\vidsparse\<name>_<key>_<era>.vid (+ .json, .log),
@@ -6116,6 +6121,31 @@ if ($VidSparse) {
         }
         return $cache
     }
+    # Whether a source carries a sound stream (ffprobe), printed per clip for the run sheet.
+    $spProbe = "$root\tools\ffmpeg\bin\ffprobe.exe"
+    $spHasSound = @{}
+    function Get-SpSound([string]$Src) {
+        if (-not $spHasSound.ContainsKey($Src)) {
+            # stdout only: ffprobe warns on stderr (Sintel_1080: a missing chapter track)
+            $a = @(& $spProbe -v error -select_streams a -show_entries stream=index -of csv=p=0 $Src 2>$null)
+            if ($LASTEXITCODE -ne 0) { throw "-VidSparse: ffprobe failed on $Src" }
+            $spHasSound[$Src] = if (@($a | Where-Object { "$_".Trim() -match '^\d+$' }).Count) { 'sound stream' } else { 'no sound stream' }
+        }
+        return $spHasSound[$Src]
+    }
+    # PREDICT line (sparse_fixture_check.py FIELDS) -> @{ field = cell }
+    $spFields = @('clip', 'name', 'route', 'sound', 'fps', 'frames', 'sections', 'pictures', 'avg_fps', 'on_time', 'left_out',
+                  'forced_full', 'late', 'worst_late', 'direct', 'copper', 'next_window', 'screen_waits', 'palette_waits',
+                  'uncompressed_fps', 'default', 'bytes')
+    function Read-SpPredict([string]$Clip, [string[]]$Chk) {
+        $pl = @($Chk | Where-Object { $_ -like "PREDICT`t*" })
+        if ($pl.Count -ne 1) { throw "-VidSparse ${Clip}: no PREDICT line from sparse_fixture_check.py: $($Chk -join ' | ')" }
+        $c = $pl[0].Split("`t")
+        if ($c.Count -ne $spFields.Count + 1) { throw "-VidSparse ${Clip}: PREDICT line has $($c.Count - 1) fields, expected $($spFields.Count)" }
+        $p = @{}
+        for ($i = 0; $i -lt $spFields.Count; $i++) { $p[$spFields[$i]] = $c[$i + 1] }
+        return @{ line = $pl[0].Substring(8); p = $p }
+    }
     $spRes = [ordered]@{}
     foreach ($clip in $spClips.Keys) {
         $e = $spClips[$clip]
@@ -6128,54 +6158,88 @@ if ($VidSparse) {
         $cache = Get-SpEncode $clip "${clip}_$($e.tag)_${dims}_$($e.sound)_0-${dur}" $e.src (@('--compressed') + $opts)
         $ca = @($cache, "$cache.json", '--num', $clip, '--name', $e.name, '--sound', $e.sound, '--shape', $dims)
         if ($e.expect) { $ca += @('--expect', $e.expect) }
+        if ($e.threshold) { $ca += @('--threshold', $e.threshold, '--rate-side', $e.rateside) }
         $chk = @(& python "$PSScriptRoot\sparse_fixture_check.py" @ca 2>&1 | ForEach-Object { "$_" })
         if ($LASTEXITCODE -ne 0) { throw "-VidSparse ${clip} ($($e.name)): $($chk -join ' | ')" }
-        $pl = @($chk | Where-Object { $_ -like "PREDICT`t*" })
-        if ($pl.Count -ne 1) { throw "-VidSparse ${clip}: no PREDICT line from sparse_fixture_check.py: $($chk -join ' | ')" }
-        $p = $pl[0].Split("`t")
+        $pr = Read-SpPredict $clip $chk
+        $mg = @($chk | Where-Object { $_ -like "MARGIN`t*" } | ForEach-Object { $_.Substring(7) -replace "`t", '; ' })
         $spRes[$clip] = @{ e = $e; file = $cache; opts = "--compressed $($opts -join ' ')"; optv = $opts; dims = $dims
-                           line = $pl[0].Substring(8); p = $p; rep = (Get-Content -LiteralPath "$cache.json" -Raw | ConvertFrom-Json)
+                           line = $pr.line; p = $pr.p; rep = (Get-Content -LiteralPath "$cache.json" -Raw | ConvertFrom-Json)
+                           margin = $(if ($mg) { $mg[0] } else { '' }); srcsnd = (Get-SpSound $e.src)
                            msgs = @(Get-Content -LiteralPath "$cache.log" | Where-Object { $_ -match '^\s+(sparse:|plays at|sound is|more frames)' } | ForEach-Object { $_.Trim() }) }
-        "VIDSP $clip $($e.name): flags 73, $($p[3]) sound, $($chk[0])"
+        "VIDSP $clip $($e.name): flags 73, $($pr.p.sound) sound, $(@($chk | Where-Object { $_ -like 'kinds *' })[0])$(if ($mg) { "; threshold $($e.threshold), rate $($e.rateside): $($mg[0])" })"
     }
     # 051 is 040 with --sparse-hold previous: the two files must differ.
     $h040 = (Get-FileHash -LiteralPath $spRes['040'].file -Algorithm SHA256).Hash
     $h051 = (Get-FileHash -LiteralPath $spRes['051'].file -Algorithm SHA256).Hash
     if ($h040 -eq $h051) { throw "-VidSparse 051: byte-identical to 040 - --sparse-hold previous changed nothing" }
     "VIDSP 051 differs from 040 (hold previous vs hidden)"
-    # Route twins: the sparse twin's source and options under --default-route uncompressed, which
-    # encodes the best fit (nxv2enc.uncompressed_best_fit); asserted raw at that rate and sound.
-    $spTwin = [ordered]@{}
-    foreach ($t in @(@('057', '040'), @('058', '045'), @('059', '054'))) {
+    # All-full twins: the sparse twin's source and options under --default-route uncompressed,
+    # written all-full at the best fit (nxv2enc.uncompressed_best_fit); default = the twin's own.
+    $spAll = [ordered]@{}
+    foreach ($t in @(@('057', '040'), @('058', '045'), @('059', '054'), @('061', '044'), @('062', '041'))) {
         $s = $spRes[$t[1]]
         $f = Get-SpEncode $t[0] "$($t[0])_twin$($t[1])_$($s.e.tag)_$($s.dims)_$($s.e.sound)" $s.e.src ($s.optv + @('--default-route', 'uncompressed'))
-        $chk = @(& python "$PSScriptRoot\sparse_fixture_check.py" $f "$f.json" --raw-twin --sound $s.e.sound --shape $s.dims --fps 25 2>&1 | ForEach-Object { "$_" })
+        $chk = @(& python "$PSScriptRoot\sparse_fixture_check.py" $f "$f.json" --all-full --num $t[0] --name "twin of $($t[1])" `
+                     --sound $s.e.sound --shape $s.dims --default $s.p.default 2>&1 | ForEach-Object { "$_" })
         if ($LASTEXITCODE -ne 0) { throw "-VidSparse $($t[0]) (twin of $($t[1])): $($chk -join ' | ')" }
-        $tw = @($chk | Where-Object { $_ -like "TWIN`t*" })[0].Split("`t")
-        $spTwin[$t[0]] = @{ of = $t[1]; file = $f; fps = $tw[1]; form = $tw[2]; bytes = (Get-Item -LiteralPath $f).Length }
-        "VIDSP $($t[0]) twin of $($t[1]): flags 13, 320x256 raw at $($tw[1]) fps $($tw[2]) (best fit); sparse $($t[1]) averages $($s.rep.sparse_avg_fps.ToString('0.00'))"
+        $pr = Read-SpPredict $t[0] $chk
+        $spAll[$t[0]] = @{ of = $t[1]; file = $f; line = $pr.line; p = $pr.p; src = $s.e.src; srcsnd = $s.srcsnd
+                           opts = "$($s.optv -join ' ') --default-route uncompressed"; notes = @() }
+        "VIDSP $($t[0]) twin of $($t[1]): all-full $($s.dims) at $($pr.p.fps) fps $($pr.p.sound) (best fit), late $($pr.p.late); sparse $($t[1]) averages $($s.p.avg_fps), on time $($s.p.on_time)"
     }
-    # Which sparse clips the shipped default (compressed, falling back) would turn uncompressed.
-    $spTol = [double](& python -c "import sys; sys.path.insert(0, r'$root\authoring-kit\lib'); import nxv2enc; print(nxv2enc.ROUTE_RATE_TOL)")
-    $spFalls = @($spRes.Keys | Where-Object { $null -ne $spRes[$_].rep.uncompressed_fps -and
-        $spRes[$_].rep.sparse_avg_fps -lt $spRes[$_].rep.uncompressed_fps - $spTol })
-    "VIDSP below their best fit (fall back with no route under the shipped default): $(if ($spFalls) { $spFalls -join ' ' } else { 'none' })"
-    # 045 with no route under the shipped default: falls back and equals 058 when its plan is
-    # below the best fit, else stays sparse and equals 045. Host check only, not staged.
-    $s = $spRes['045']
-    $f = Get-SpEncode '045 default' "045d_chase_$($s.dims)_$($s.e.sound)_default" $s.e.src $s.optv
-    $dr = Get-Content -LiteralPath "$f.json" -Raw | ConvertFrom-Json
-    $hd = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
-    if ('045' -in $spFalls) {
-        if ($dr.route -ne 'raw' -or -not $dr.route_fallback) { throw "-VidSparse 045 default: route $($dr.route) fallback $($dr.route_fallback), expected raw by fallback" }
-        if ($hd -ne (Get-FileHash -LiteralPath $spTwin['058'].file -Algorithm SHA256).Hash) { throw "-VidSparse 045 default: fell back but differs from 058" }
-        "VIDSP 045 default build: fell back to uncompressed, byte-identical to 058"
+    # All-full through --direct: an author's rate (063, 064) or the automatic rate (065, 066).
+    $spDirect = [ordered]@{
+        '063' = @{ name = 'author rate bunny sound'; tag = 'bunny';  src = "$spDf\bunny sound.mp4"; shape = '320x240'; dims = '320x240'; fps = '16.67'; check = 'stereo' }
+        '064' = @{ name = 'letterbox sintel sound';  tag = 'sinsnd'; src = "$spDf\sintel sound.mp4"; shape = '320x192'; dims = '320x192'; fps = '25'; sound = 'stereo' }
+        '065' = @{ name = 'cuts plane strobe';       tag = 'strobe'; src = "$spTc\fringe plane strobe.mp4"; shape = 'full'; dims = '320x256'; dur = '9.6' }
+        '066' = @{ name = 'classic Sintel';          tag = 'sintel'; src = "$spDf\Sintel_1080_10s_30MB.mp4"; shape = 'classic'; dims = '256x192' }
     }
-    else {
-        if ($dr.route -ne 'sparse') { throw "-VidSparse 045 default: route $($dr.route), expected sparse (its plan is not below the best fit)" }
-        if ($hd -ne (Get-FileHash -LiteralPath $s.file -Algorithm SHA256).Hash) { throw "-VidSparse 045 default: stayed sparse but differs from 045" }
-        "VIDSP 045 default build: no fallback (plan not below its best fit), byte-identical to 045"
+    foreach ($clip in $spDirect.Keys) {
+        $e = $spDirect[$clip]
+        if (-not (Test-Path -LiteralPath $e.src)) { throw "-VidSparse ${clip}: source $($e.src) missing" }
+        $dur = if ($e.dur) { $e.dur } else { '10' }
+        $opts = @('--direct', '--shape', $e.shape) + @(if ($e.fps) { '--fps', $e.fps }) + @('--start', '00:00:00', '--duration', $dur) +
+                @(if ($e.sound) { '--direct-sound', $e.sound })
+        $f = Get-SpEncode $clip "${clip}_$($e.tag)_$($e.dims)_direct_0-$dur" $e.src $opts
+        $want = if ($e.sound) { $e.sound } elseif ($e.check) { $e.check } else { 'auto' }
+        $ca = @($f, "$f.json", '--all-full', '--num', $clip, '--name', $e.name, '--sound', $want, '--shape', $e.dims)
+        if ($e.fps) { $ca += @('--fps', $e.fps) }
+        $chk = @(& python "$PSScriptRoot\sparse_fixture_check.py" @ca 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "-VidSparse ${clip} ($($e.name)): $($chk -join ' | ')" }
+        $pr = Read-SpPredict $clip $chk
+        $notes = @(Get-Content -LiteralPath "$f.log" | Where-Object { $_ -match '^\s+note:' } | ForEach-Object { $_.Trim() })
+        $spAll[$clip] = @{ of = $null; file = $f; line = $pr.line; p = $pr.p; src = $e.src; srcsnd = (Get-SpSound $e.src)
+                           opts = $opts -join ' '; notes = $notes }
+        "VIDSP $clip $($e.name): all-full $($e.dims) at $($pr.p.fps) fps $($pr.p.sound), late $($pr.p.late), left out $($pr.p.left_out); $($chk[0])"
     }
+    $cutNote = @($spAll['065'].notes | Where-Object { $_ -like '*frames where scene cuts come on consecutive frames.' })
+    $spCutNote = if ($cutNote) { $cutNote[0] } else { 'no cuts note (nothing left out)' }
+    "VIDSP 065 cuts note: $spCutNote"
+    # Host checks, not staged: built with no route under the shipped default, 045 and 054 fall
+    # back (058, 059 byte for byte), 040 and 044 stay compressed (themselves byte for byte).
+    $spDefault = [ordered]@{}
+    foreach ($d in @(@('045', '058', 'rate'), @('054', '059', 'on_time'), @('040', '040', $null), @('044', '044', $null))) {
+        $s = $spRes[$d[0]]
+        $f = Get-SpEncode "$($d[0]) default" "$($d[0])d_$($s.e.tag)_$($s.dims)_$($s.e.sound)_default" $s.e.src $s.optv
+        $dr = Get-Content -LiteralPath "$f.json" -Raw | ConvertFrom-Json
+        $hd = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
+        if ($d[2]) {
+            if ($dr.route -ne 'allfull' -or -not $dr.route_fallback -or $dr.route_reason -ne $d[2]) {
+                throw "-VidSparse $($d[0]) default: route $($dr.route) fallback $($dr.route_fallback) reason $($dr.route_reason), expected allfull by fallback on $($d[2])"
+            }
+            if ($hd -ne (Get-FileHash -LiteralPath $spAll[$d[1]].file -Algorithm SHA256).Hash) { throw "-VidSparse $($d[0]) default: fell back but differs from $($d[1])" }
+            $spDefault[$d[0]] = "fell back on $($d[2]), byte-identical to $($d[1])"
+        }
+        else {
+            if ($dr.route -ne 'sparse' -or $dr.route_fallback) { throw "-VidSparse $($d[0]) default: route $($dr.route) fallback $($dr.route_fallback), expected sparse with no fallback" }
+            if ($hd -ne (Get-FileHash -LiteralPath $s.file -Algorithm SHA256).Hash) { throw "-VidSparse $($d[0]) default: stayed sparse but differs from $($d[0])" }
+            $spDefault[$d[0]] = "stayed compressed, byte-identical to $($d[0])"
+        }
+        "VIDSP $($d[0]) default build: $($spDefault[$d[0]])"
+    }
+    $spFalls = @($spRes.Keys | Where-Object { $spRes[$_].p.default -eq 'fallback' })
+    "VIDSP fall back with no route under the shipped default: $(if ($spFalls) { $spFalls -join ' ' } else { 'none' })"
     # 056: a part 2 sparse clip (flags 33) the player must refuse; copied once from the last
     # sitting's leg folder and kept in the cache.
     $sp056 = Join-Path $spDir '056_old_sp2_046.vid'
@@ -6209,11 +6273,12 @@ if ($VidSparse) {
     $chk = @(& python "$PSScriptRoot\flush_fixture_check.py" "$root\tests\out\template.ddb" "$spArt\DATA" 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) { throw "-VidSparse flush pair: $($chk -join ' | ')" }
     "VIDSP $($chk[-1])"
-    # Controls, not re-encoded: raw 129 (-VidRaw) and delta 004 (-Vid), this era's cache else raw3's
-    # (raw3 -> sp1 -> sp2 left raw and delta bytes unchanged).
+    # Controls, not re-encoded: raw 129 and raw 256x192 100 (-VidRaw) and delta 004 (-Vid), this
+    # era's cache else raw3's (raw3 -> sp4 left raw and delta bytes unchanged).
     $spCtl = [ordered]@{}
-    foreach ($c in @(@('129', 'tests\out\vidraw2\129_sinsnd_320x192_25_stereo_off_0-10_{0}.vid', 0x13, 1, 192, 'raw 320x192@25 stereo, sintel sound (-VidRaw 129)'),
-                     @('004', 'tests\out\004_scope_{0}_leg_cache.vid', 0x01, 1, 144, 'delta scope 320x144@25, Sintel 1.7 s (-Vid 004)'))) {
+    foreach ($c in @(@('129', 'tests\out\vidraw2\129_sinsnd_320x192_25_stereo_off_0-10_{0}.vid', 0x13, 1, 192, 'raw 320x192@25 stereo, sintel sound (-VidRaw 129)', "$spDf\sintel sound.mp4"),
+                     @('100', 'tests\out\vidraw2\100_sintel_256x192_25_auto_off_0-10_{0}.vid', 0x13, 0, 192, 'raw 256x192@25 stereo on the 256 screen, Sintel (-VidRaw 100)', "$spDf\Sintel_1080_10s_30MB.mp4"),
+                     @('004', 'tests\out\004_scope_{0}_leg_cache.vid', 0x01, 1, 144, 'delta scope 320x144@25, Sintel 1.7 s (-Vid 004)', $null))) {
         $f = @($vidLegSettlementTag, 'raw3') | ForEach-Object { Join-Path $root ($c[1] -f $_) } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         if (-not $f) { throw "-VidSparse control $($c[0]): no cached $($c[1] -f $vidLegSettlementTag) or raw3 copy - run -VidRaw (129) or -Vid (004) first" }
         $hb = New-Object byte[] 512
@@ -6222,44 +6287,48 @@ if ($VidSparse) {
         if ([Text.Encoding]::ASCII.GetString($hb, 0, 5) -ne 'NXVID' -or $hb[12] -ne $c[2] -or $hb[6] -ne $c[3] -or $hb[7] -ne $c[4] -or $hb[9] -ne 2) {
             throw "-VidSparse control $($c[0]): header flags $($hb[12]) width code $($hb[6]) height $($hb[7]) channels $($hb[9]), expected flags $($c[2]) code $($c[3]) height $($c[4]) stereo ($f)"
         }
-        $spCtl[$c[0]] = @{ file = $f; what = $c[5]; bytes = (Get-Item -LiteralPath $f).Length }
+        $spCtl[$c[0]] = @{ file = $f; what = $c[5]; bytes = (Get-Item -LiteralPath $f).Length; srcsnd = $(if ($c[6]) { Get-SpSound $c[6] } else { '-' }) }
         "VIDSP control $($c[0]): header ok (flags $('{0:X2}' -f $hb[12])), $(Split-Path -Leaf $f)"
     }
-    # PREDICT.TXT: one tab-separated line a sparse clip, every figure from its --report JSON.
+    # PREDICT.TXT: one tab-separated line a sparse or all-full clip, every figure from its --report JSON.
+    $spLines = [ordered]@{}
+    foreach ($k in @($spRes.Keys) + @($spAll.Keys) | Sort-Object) { $spLines[$k] = $(if ($spRes.Contains($k)) { $spRes[$k] } else { $spAll[$k] }) }
     $L = New-Object System.Collections.Generic.List[string]
     $L.Add("# -VidSparse predictions, sd\VIDSP (encoder era $vidLegSettlementTag); direct, copper and next_window are compared on the DEBUG leg only")
-    $L.Add('# frames = sections after the opening one; on_time = share of unforced pictures painted by their due time; worst_late in periods')
+    $L.Add('# route = sparse or allfull; fps = the header rate; frames = sections after the opening one; late = pictures painted past their due point (SPA middle field)')
+    $L.Add('# on_time = share of pictures painted by their due time (sparse: unforced only); worst_late in periods')
     $L.Add('# direct / copper / next_window = disjoint switch counts (the DEBUG SW row prints the same three); screen_waits / palette_waits = pictures that waited')
-    $L.Add('# uncompressed_fps = the best fit the uncompressed route gives the clip (nxv2enc.uncompressed_best_fit)')
-    $L.Add("clip`tname`tsound`tframes`tsections`tpictures`tavg_fps`ton_time`tleft_out`tforced_full`tworst_late`tdirect`tcopper`tnext_window`tscreen_waits`tpalette_waits`tuncompressed_fps`tbytes")
-    foreach ($clip in $spRes.Keys) { $L.Add($spRes[$clip].line) }
+    $L.Add('# uncompressed_fps = the best fit (nxv2enc.uncompressed_best_fit); default = what the shipped default route does with the clip (compressed or fallback)')
+    $L.Add($spFields -join "`t")
+    foreach ($k in $spLines.Keys) { $L.Add($spLines[$k].line) }
     $L.Add('# notes: 049 (LOOP) - the prediction is for pass 1 only (the loop seam is not modelled)')
-    $L.Add("# notes: below their best fit, so the shipped default would play them uncompressed: $(if ($spFalls) { $spFalls -join ' ' } else { 'none' })")
-    foreach ($t in $spTwin.Keys) {
-        $L.Add("# route pair: $($spTwin[$t].of) sparse $($spRes[$spTwin[$t].of].rep.sparse_avg_fps.ToString('0.00')) fps average / $t uncompressed $($spTwin[$t].fps) fps $($spTwin[$t].form)")
-    }
+    $L.Add("# notes: built with no route: $(($spDefault.Keys | ForEach-Object { "$_ $($spDefault[$_])" }) -join '; ')")
+    $L.Add("# notes: 065 $spCutNote")
+    $mute = @(@($spLines.Keys | Where-Object { $spLines[$_].srcsnd -eq 'no sound stream' }) + @($spCtl.Keys | Where-Object { $spCtl[$_].srcsnd -eq 'no sound stream' }) | Sort-Object)
+    $L.Add("# notes: source with no sound stream (silent): $(if ($mute) { $mute -join ' ' } else { 'none' })")
     $spPredict = Join-Path $spDir 'PREDICT.TXT'
     [IO.File]::WriteAllLines($spPredict, $L)
     foreach ($clip in $spRes.Keys) { Copy-Item -LiteralPath $spRes[$clip].file -Destination "$leg\$clip.VID" -Force }
     foreach ($clip in $spCtl.Keys) { Copy-Item -LiteralPath $spCtl[$clip].file -Destination "$leg\$clip.VID" -Force }
-    foreach ($t in $spTwin.Keys) { Copy-Item -LiteralPath $spTwin[$t].file -Destination "$leg\$t.VID" -Force }
+    foreach ($clip in $spAll.Keys) { Copy-Item -LiteralPath $spAll[$clip].file -Destination "$leg\$clip.VID" -Force }
     Copy-Item -LiteralPath $sp056 -Destination "$leg\056.VID" -Force
     foreach ($n in $grab.Keys) { Copy-Item -LiteralPath (Join-Path $spArt ('DATA\{0:D3}.NX2' -f $n)) -Destination ("$leg\{0:D3}.NX2" -f $n) -Force }
     Copy-Item -LiteralPath $spPredict -Destination "$leg\PREDICT.TXT" -Force
     ''
-    $fmt = '{0,-4} {1,-23} {2,-6} {3,6} {4,7} {5,7} {6,5} {7,6} {8,6} {9,6} {10,4} {11,4} {12,4} {13,4} {14,5} {15,9}  {16}'
-    ($fmt -f 'clip', 'name', 'sound', 'pics', 'avg fps', 'on time', 'left', 'forced', 'late', 'direct', 'copp', 'next', 'scrW', 'palW', 'unc', 'bytes', 'source / options')
-    foreach ($clip in $spRes.Keys) {
-        $r = $spRes[$clip]; $p = $r.p
-        ($fmt -f $clip, $r.e.name, $p[3], $p[6], $p[7], $p[8], $p[9], $p[10], $p[11], $p[12], $p[13], $p[14], $p[15], $p[16], $p[17], $p[18],
-            "$(Split-Path -Leaf $r.e.src): $($r.opts)")
+    $fmt = '{0,-4} {1,-23} {2,-7} {3,-6} {4,5} {5,5} {6,7} {7,7} {8,4} {9,4} {10,6} {11,4} {12,4} {13,4} {14,4} {15,5} {16,-10} {17,9}  {18}'
+    ($fmt -f 'clip', 'name', 'route', 'sound', 'fps', 'pics', 'avg fps', 'on time', 'left', 'late', 'direct', 'copp', 'next', 'scrW', 'palW', 'unc', 'default', 'bytes', 'source (sound stream) / options')
+    foreach ($k in $spLines.Keys) {
+        $r = $spLines[$k]; $p = $r.p
+        ($fmt -f $k, $p.name, $p.route, $p.sound, $p.fps, $p.pictures, $p.avg_fps, $p.on_time, $p.left_out, $p.late, $p.direct, $p.copper,
+            $p.next_window, $p.screen_waits, $p.palette_waits, $p.uncompressed_fps, $p.default, $p.bytes,
+            "$(Split-Path -Leaf $(if ($r.e) { $r.e.src } else { $r.src })) ($($r.srcsnd)): $($r.opts)")
     }
-    foreach ($t in $spTwin.Keys) { ('{0,-4} {1,-60} {2,10}' -f $t, "uncompressed twin of $($spTwin[$t].of): $($spTwin[$t].fps) fps $($spTwin[$t].form)", $spTwin[$t].bytes) }
-    ('{0,-4} {1,-60} {2,10}' -f '056', 'old format (flags 33), part 2 copy of 046', (Get-Item -LiteralPath $sp056).Length)
-    foreach ($clip in $spCtl.Keys) { ('{0,-4} {1,-60} {2,10}' -f $clip, $spCtl[$clip].what, $spCtl[$clip].bytes) }
+    ('{0,-4} {1,-80} {2,10}' -f '056', 'old format (flags 33), part 2 copy of 046', (Get-Item -LiteralPath $sp056).Length)
+    foreach ($clip in $spCtl.Keys) { ('{0,-4} {1,-80} {2,10}' -f $clip, "$($spCtl[$clip].what) ($($spCtl[$clip].srcsnd))", $spCtl[$clip].bytes) }
     "VIDSP 052 (auto sound) encoder lines: $($spRes['052'].msgs -join ' / ')"
+    foreach ($k in @('063', '064', '065', '066')) { "VIDSP $k encoder notes: $(if ($spAll[$k].notes) { $spAll[$k].notes -join ' / ' } else { 'none' })" }
     "wrote tests\out\vidsparse\PREDICT.TXT"
-    "staged $($spRes.Count + $spTwin.Count + 1 + $spCtl.Count) clip(s), $($grab.Count) picture(s) + PREDICT.TXT -> sd\$legName\ (sparse 040-052, 054, 055, old 056, twins 057-059, controls raw 129, delta 004, flush art 011-028, 030)"
+    "staged $($spRes.Count + $spAll.Count + 1 + $spCtl.Count) clip(s), $($grab.Count) picture(s) + PREDICT.TXT -> sd\$legName\ (sparse 040-052, 054, 055, old 056, all-full 057-059, 061-066, controls raw 129, raw 100, delta 004, flush art 011-028, 030)"
 }
 
 if ($NxBench) {
