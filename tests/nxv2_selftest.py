@@ -5154,6 +5154,8 @@ def t11_direct_routes():
         routes[r.key] = (shape, w, h, fps, form)
         raw_forms[(w, h, fps)] = (_raw_pick(w, h, fps) or (form,))[0]
         expect("direct_sound" not in r.values, f"route {r.key} forces a sound form")
+        expect(("mono" in r.blurb.lower()) == (form == "mono"),
+               f"route {r.key} plays {form}; its blurb must say mono exactly when it is: {r.blurb!r}")
         print(f"    {r.key}: {w}x{h}@{fps:g} {form}")
     # the preset rule: a target that is admitted gets its route, at its rate
     refused = {tuple(map(int, s.split("x"))) + (float(f),): u for s, f, u in presets.REFUSED_TARGETS}

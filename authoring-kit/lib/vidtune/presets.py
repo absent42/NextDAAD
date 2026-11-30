@@ -57,8 +57,8 @@ class Route:
 
 # Transcribed from authoring-kit/docs/video.html section 4. Quiet scene is
 # the kit defaults plus compressed: applying it is the reset with the
-# route made explicit. Direct shapes and rates
-# follow the raw gate (tests/raw_presets.py prints its verdicts).
+# route made explicit. Direct shapes, rates and sound forms follow the
+# all-full gate (nxv2enc.allfull_pick_sound, uncompressed_best_fit).
 # Menu order: Auto (kit default) first (AUTO_ROUTE), then full rate, action, quiet, cutscene.
 ROUTES = (
     Route("fullrate", "Action at full rate",
@@ -69,8 +69,8 @@ ROUTES = (
                  "a cinematic wide framing at full width, 320x160",
                  {"direct": True, "shape": "320x160"}),
            Route("fullrate-tall", "Action at full rate, tall",
-                 "a taller picture at 25 fps, 280x224 - at the edge of "
-                 "what the card delivers",
+                 "a taller picture, 280x224, at 25 fps with mono sound - "
+                 "stereo cannot keep this shape on time at 25",
                  {"direct": True, "shape": "280x224"}))),
     Route("action", "Full-screen action",
           "detailed sustained motion filling the frame - sea, weather, "
@@ -86,7 +86,7 @@ ROUTES = (
                  "black at the sides, for a fifth less card space",
                  {"direct": True, "shape": "256x240", "fps": "16.67"}))),
     # Compressed routes: full screen only - uncompressed already plays up
-    # to 320x195 stereo and 320x208 mono with every frame on time. They
+    # to 320x192 stereo and 320x203 mono at 25 fps, every frame on time. They
     # stamp compressed, an explicit route the encoder never swaps.
     Route("quiet", "Quiet scene",
           "held shots, slow zooms and pans, talking heads, title cards - "
@@ -134,39 +134,57 @@ def _raw_dims(settings):
     return int(w), int(h)
 
 
-def raw_rate(settings):
-    """Card cost of an uncompressed encode, or None when not --direct:
-    dict(width, height, fps, form, frame_bytes, per_second). frame_bytes is
-    sound in the form the raw gate picks (the direct_sound knob and gate
-    options in extra honoured)
-    plus pixel sectors; a scene's palette sector (512 B) and the scene-cut
-    mono fallback are not counted. form None: the gate refuses."""
+THIRD_SCREEN = ", tear-free through a third screen (80K more memory while it plays)"
+
+
+def uncompressed_rate(settings):
+    """Card cost of an uncompressed (all-full) encode, or None when not --direct:
+    dict(width, height, fps, form, frame_bytes, per_second). An fps other than
+    the knob's default (no --fps token) is the author's: allfull_pick_sound;
+    else uncompressed_best_fit up to 25. frame_bytes is padded sound plus pixel
+    sectors; a scene's palette sector (512 B) is not counted. form None: refused."""
     if not settings.get("direct"):
         return None
+    import contextlib
+    import io
     import nxv2enc
+    from .settingsmodel import KNOBS
     try:
         w, h = _raw_dims(settings)
-        fps = float(settings.get("fps") or 25)
+        nxv2enc.raw_surface(w, h, "320")
+        fps_knob = settings.get("fps")
+        default = next(k.default for k in KNOBS if k.name == "fps")
+        given = fps_knob not in (None, "") and str(fps_knob) != default
         extra = list(settings.get("extra") or [])
 
         def opt(name, default):
             return extra[extra.index(name) + 1] if name in extra[:-1] else default
 
-        sw, _ = nxv2enc.raw_surface(w, h, opt("--direct-surface", "auto"))
         want = settings.get("direct_sound") or opt("--direct-sound", "auto")
+        kw = {}
         tf = opt("--direct-transport-factor", None)
-        kw = dict(transport_factor=None if tf is None else float(tf),
-                  stall_budget=opt("--stall-budget", "off"))
-        forms = ("stereo", "mono") if want == "auto" else (want,)
-        form = next((f for f in forms if nxv2enc.raw_supply_check(
-            w, h, sw, fps, f, **kw)["utilization"] <= 1.0), None)
+        if tf is not None:
+            kw["transport_factor"] = float(tf)
+        if opt("--stall-budget", "off") != "off":
+            kw["stall_budget"] = opt("--stall-budget", "off")
+        fps, form = float(fps_knob) if given else 25.0, None
+        with contextlib.redirect_stdout(io.StringIO()):
+            if given:
+                try:
+                    form = nxv2enc.allfull_pick_sound(w, h, fps, want, **kw)[0]
+                except SystemExit:
+                    pass
+            else:
+                best = nxv2enc.uncompressed_best_fit(w, h, 25, want, **kw)
+                if best is not None:
+                    fps, form = best
     except (SystemExit, ValueError, KeyError, TypeError):
         return None
     out = dict(width=w, height=h, fps=fps, form=form,
                frame_bytes=None, per_second=None)
     if form is not None:
         snd = nxv2enc.audio_layout(fps, 2 if form == "stereo" else 1, raw=True)[3]
-        frame = snd + nxv2enc.raw_layout(w, h, sw)["sectors"] * 512
+        frame = snd + nxv2enc.raw_layout(w, h, 320)["sectors"] * 512
         out.update(frame_bytes=frame, per_second=frame * fps)
     return out
 
@@ -178,8 +196,8 @@ def auto_text(route, fallback):
         how = ("uncompressed at the fastest rate the shape holds, compressed where "
                "it holds none - Encode Full shows which")
     elif fallback:
-        how = ("compressed, or uncompressed where that plays more frames a second - "
-               "Encode Full shows which")
+        how = ("compressed, or uncompressed where that plays more frames a second or "
+               "compressed shows few frames on time - Encode Full shows which")
     else:
         how = "compressed"
     return f"{AUTO_LABEL}: {how}"
@@ -191,7 +209,7 @@ def auto_result_text(summary, sound=None):
     if summary.mode == "sparse" and summary.avg_fps is not None:
         return (f"{AUTO_LABEL}: this encode came out compressed, "
                 f"{summary.avg_fps:.1f} frames a second on average")
-    if summary.mode == "raw" and summary.fps is not None:
+    if summary.mode in ("allfull", "raw") and summary.fps is not None:
         text = f"{AUTO_LABEL}: this encode came out uncompressed, {summary.fps:g} frames a second"
         return text + (f", {sound} sound" if sound else "")
     return None
@@ -202,7 +220,7 @@ def size_text(settings, seconds=None):
     the clip's length when known."""
     if not settings.get("direct"):
         return "compressed: size depends on the footage - Encode Full shows it"
-    rate = raw_rate(settings)
+    rate = uncompressed_rate(settings)
     if rate is None:
         return "uncompressed: size unknown for this shape"
     if rate["form"] is None:
@@ -214,8 +232,8 @@ def size_text(settings, seconds=None):
         total = rate["per_second"] * float(seconds)
         text += f", about {total / _MB:.1f} MB for this {float(seconds):.1f} s clip"
         if total > nxv2enc.PLAYER_MAX_BYTES:
-            text += " - over the 256 MB file limit"
-    return text
+            return text + THIRD_SCREEN + " - over the 256 MB file limit"
+    return text + THIRD_SCREEN
 
 
 def all_routes():

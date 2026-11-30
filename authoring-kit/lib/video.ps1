@@ -35,10 +35,14 @@
 #                 (classic, classic-wide, 256x1-192) gets --direct with a
 #                 notice: the compressed route plays only 320 wide; with
 #                 --compressed or --sparse-hold the build stops instead.
+#                 --direct writes an uncompressed clip of full pictures,
+#                 tear-free, at --fps or else the fastest steady rate.
 #   VIDROUTE    - route for every clip whose options choose none (no
 #                 --direct, --compressed or --sparse-hold): compressed or
 #                 uncompressed, passed as --default-route and hashed, so
-#                 changing it re-encodes. Blank = the encoder's default.
+#                 changing it re-encodes. Blank = the encoder's default:
+#                 compressed, uncompressed where compressed plays fewer
+#                 frames a second or under 10 in 100 on time.
 #   VIDOPTS_NNN - extra options for video NNN only (3-digit number),
 #                 appended AFTER VIDOPTS. For most repeated options
 #                 videnc takes the last occurrence, so VIDOPTS_NNN wins
@@ -163,7 +167,8 @@ if (-not $sources) { exit 0 }
 # sp1: BUMP - the compressed route writes sparse clips (flags $33); old compressed options dropped, 256-wide compressed shapes get --direct.
 # sp2: BUMP - sparse timeline recalibrated to KS3 playback (kind 2 work priced 3% higher): more frames left out on heavy clips.
 # sp3: BUMP - three-screen sparse clips (flags $73) with page steps; a clip without a route follows the route default, falling back to uncompressed.
-$encoderGeneration = 'sp3'
+# sp4: BUMP - refit of the KS3 bench 2026-11-30; uncompressed clips written as all-full sparse; fallback on rate or on-time share.
+$encoderGeneration = 'sp4'
 
 # vidtune's settingsmodel.normalize_args mirrors this: same vector, same hash.
 $deltaOnly = @{ '--byte-cap' = 1; '--stream-budget' = 1; '--budget-target' = 1
@@ -406,7 +411,7 @@ foreach ($item in $plan) {
         Write-Host "  $($item.Num3): dropped $($item.Dropped -join ' ') - options of the old compressed format, which the encoder no longer takes; remove them from VIDOPTS / VIDOPTS_$($item.Num3)"
     }
     if ($item.Shape256) {
-        Write-Host "  $($item.Num3): shape $($item.Shape256) plays on the 256-wide screen, which only the uncompressed route uses - encoding with --direct"
+        Write-Host "  $($item.Num3): shape $($item.Shape256) is not offered compressed - encoding it uncompressed (--direct)"
     }
     Write-Host "  encoding $($clip.Name) -> $([IO.Path]::GetFileName($vid)) ($desc)"
     $encArgs = $item.Args

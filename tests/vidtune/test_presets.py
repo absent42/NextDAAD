@@ -68,7 +68,7 @@ def _compressed_routes():
 
 @pytest.mark.parametrize("route", _compressed_routes(), ids=lambda r: r.key)
 def test_compressed_route_emits_only_sparse_options(route):
-    # full screen (uncompressed plays up to 320x208 at 25 fps), no option
+    # full screen (uncompressed plays up to 320x203 at 25 fps), no option
     # of the old compressed format, nothing on the 256 screen
     import nxv2enc
     cfg, settings = _base()
@@ -114,41 +114,78 @@ def test_no_banding_ladder_left():
 
 # -- card space ---------------------------------------------------------
 
-def test_raw_rate_of_the_opening_route_matches_the_manual_table():
+THIRD = ", tear-free through a third screen (80K more memory while it plays)"
+
+
+def _route(key):
+    _cfg, settings = _base()
+    return presets.apply_route(settings, settings, presets.route_by_key(key))
+
+
+def test_uncompressed_rate_of_the_opening_route_matches_the_manual_table():
     # 256x192 at 25 fps stereo: 1536 B sound + 96 pixel sectors.
-    cfg, settings = _base()
-    after = presets.apply_route(settings, settings,
-                                presets.route_by_key("fullrate"))
-    rate = presets.raw_rate(after)
-    assert (rate["width"], rate["height"], rate["form"]) == (256, 192, "stereo")
+    rate = presets.uncompressed_rate(_route("fullrate"))
+    assert (rate["width"], rate["height"], rate["fps"], rate["form"]) == (256, 192, 25.0, "stereo")
     assert rate["frame_bytes"] == 50_688
     assert rate["per_second"] == 1_267_200
+    assert not hasattr(presets, "raw_rate")
 
 
-def test_raw_rate_reads_the_gate_options_in_extra():
-    # 320x195@25: stereo 0.9995; a transport factor of 1.05 leaves only mono
-    _cfg, settings = _base(direct=True, shape="320x195", fps="25")
-    assert presets.raw_rate(settings)["form"] == "stereo"
-    settings["extra"] = ["--direct-transport-factor", "1.05"]
-    rate = presets.raw_rate(settings)
-    assert rate["form"] == "mono" and rate["frame_bytes"] == 1024 + 122 * 512
-    settings["extra"] = ["--direct-transport-factor", "1.2"]
-    assert presets.raw_rate(settings)["form"] is None
+def test_uncompressed_rate_follows_the_all_full_gate():
+    import nxv2enc
+    # no fps: the best fit up to 25; fullrate-tall plays 25 with mono sound
+    tall = presets.uncompressed_rate(_route("fullrate-tall"))
+    assert (tall["fps"], tall["form"]) == (25.0, "mono")
+    assert tall["frame_bytes"] == nxv2enc.audio_layout(25.0, 1, raw=True)[3] + 123 * 512
+    _cfg, full = _base(direct=True, shape="full")
+    rate = presets.uncompressed_rate(full)
+    assert (rate["fps"], rate["form"]) == (18.92, "stereo")
+    # an author's rate: allfull_pick_sound, refused when nothing keeps it on time
+    action = presets.uncompressed_rate(_route("action"))
+    assert (action["fps"], action["form"]) == (16.67, "stereo")
+    assert presets.uncompressed_rate(dict(full, fps="22"))["form"] is None
+    assert presets.size_text(dict(full, fps="22")) == \
+        "uncompressed: too much for the card at this shape and rate"
+    # the fps knob's default writes no --fps token: the best fit, as the encoder
+    assert presets.uncompressed_rate(dict(full, fps="25"))["fps"] == 18.92
+
+
+def test_uncompressed_rate_reads_the_gate_options_in_extra():
+    _cfg, full = _base(direct=True, shape="full")
+    plain = presets.uncompressed_rate(full)["fps"]
+    full["extra"] = ["--direct-transport-factor", "1.05"]
+    assert presets.uncompressed_rate(full)["fps"] == 18.06 < plain
 
 
 def test_size_text_states_rate_and_clip_total():
-    cfg, settings = _base()
-    after = presets.apply_route(settings, settings,
-                                presets.route_by_key("fullrate"))
-    assert presets.size_text(after) == "uncompressed, stereo: 1.27 MB a second"
+    after = _route("fullrate")
+    assert presets.size_text(after) == "uncompressed, stereo: 1.27 MB a second" + THIRD
     assert presets.size_text(after, 30.0) == (
-        "uncompressed, stereo: 1.27 MB a second, about 38.0 MB for this 30.0 s clip")
+        "uncompressed, stereo: 1.27 MB a second, about 38.0 MB for this 30.0 s clip" + THIRD)
     assert "over the 256 MB file limit" in presets.size_text(after, 240.0)
+
+
+@pytest.mark.parametrize("key", ["fullrate", "action", "fullrate-tall"])
+def test_size_text_of_the_direct_presets(key):
+    import nxv2enc
+    after = _route(key)
+    r = presets.uncompressed_rate(after)
+    w, h = r["width"], r["height"]
+    frame = (nxv2enc.audio_layout(r["fps"], 2 if r["form"] == "stereo" else 1, raw=True)[3]
+             + nxv2enc.raw_layout(w, h, 320)["sectors"] * 512)
+    assert r["frame_bytes"] == frame
+    assert presets.size_text(after) == (
+        f"uncompressed, {r['form']}: {frame * r['fps'] / 1e6:.2f} MB a second" + THIRD)
+
+
+def test_fullrate_tall_description_says_mono_at_25():
+    blurb = presets.route_by_key("fullrate-tall").blurb
+    assert "25 fps" in blurb and "mono" in blurb and "280x224" in blurb
 
 
 def test_size_text_for_a_compressed_route_points_at_the_encode():
     cfg, settings = _base()
-    assert presets.raw_rate(settings) is None
+    assert presets.uncompressed_rate(settings) is None
     assert presets.size_text(settings, 30.0).startswith("compressed:")
 
 
@@ -309,7 +346,7 @@ def test_route_card_shows_the_clip_size(qtbot):
                 indent=False)
     item = menu.actions()[0].defaultWidget()
     assert item.size_label.text() == (
-        "uncompressed, stereo: 1.27 MB a second, about 12.7 MB for this 10.0 s clip")
+        "uncompressed, stereo: 1.27 MB a second, about 12.7 MB for this 10.0 s clip" + THIRD)
 
 
 def test_route_button_never_claims_a_route_is_active(qtbot):

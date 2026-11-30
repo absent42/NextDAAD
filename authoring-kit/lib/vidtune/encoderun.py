@@ -93,13 +93,13 @@ def _is_cadence_note(line):
 
 def encoder_warnings(lines):
     """The encoder's "warning:" lines, its even-rate advice note and its
-    automatic route notes (nxv2enc.ROUTE_NOTES, ROUTE_NOTE_MONO), verbatim, from a successful
+    automatic route notes (nxv2enc.ROUTE_NOTES, ROUTE_NOTE_CUTS), verbatim, from a successful
     encode; other notes stay out."""
-    from nxv2enc import ROUTE_NOTE_MONO, ROUTE_NOTES
+    from nxv2enc import ROUTE_NOTE_CUTS, ROUTE_NOTES
     out = [l.strip() for l in lines]
     return [l for l in out if l.startswith("warning:")
-            or (l.startswith("note:") and (_is_cadence_note(l) or l.endswith(ROUTE_NOTES)
-                                           or ROUTE_NOTE_MONO in l))]
+            or (l.startswith("note:") and (_is_cadence_note(l)
+                                           or l.endswith(ROUTE_NOTES + (ROUTE_NOTE_CUTS,))))]
 
 
 def read_report(path):
@@ -130,6 +130,8 @@ class MetricsSummary:
 def summarize_report(report):
     # Key names verified against real --report output (probe.json).
     sparse = report.get("mode") == "sparse"
+    # all-full: uncompressed meters; its report carries no utilisation or bound share
+    allfull = report.get("mode") == "allfull"
     return MetricsSummary(
         mode=report.get("mode"),
         fps=report.get("fps"),
@@ -138,11 +140,11 @@ def summarize_report(report):
         on_time=report.get("sparse_on_time") if sparse else None,
         left_out=report.get("sparse_left_out") if sparse else None,
         psnr_mean=report.get("mean_psnr"),
-        bound_fraction=report.get("bound_fraction"),
+        bound_fraction=None if allfull else report.get("bound_fraction"),
         burst_peak_frame=report.get("burst_peak_frame"),
         stream_budget=report.get("stream_budget"),
         auto_budget=report.get("auto_budget"),
-        util=report.get("stream_utilization"),
+        util=None if allfull else report.get("stream_utilization"),
         wire_bytes=report.get("total_bytes"),
     )
 

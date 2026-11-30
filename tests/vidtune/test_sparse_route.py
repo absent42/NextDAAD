@@ -149,6 +149,19 @@ def test_uncompressed_meters_unchanged(qtbot):
         assert meter.isHidden()
 
 
+def test_allfull_shows_the_uncompressed_meters(qtbot):
+    # all-full is the uncompressed route: no compressed meters, no utilisation reading
+    bar = _bar(qtbot)
+    s = summarize_report(_report(mode="allfull", route="allfull", fps=18.92, mean_psnr=30.0,
+                                 stream_utilization=0.0, bound_fraction=0.0))
+    assert (s.mode, s.fps, s.util, s.bound_fraction, s.avg_fps) == ("allfull", 18.92, None, None, None)
+    bar.update_from(s, False, "001")
+    assert bar._psnr_label.text() == "30.00 dB" and not bar._psnr_meter.isHidden()
+    assert bar._util_label.text() == "-"
+    for meter in (bar._fps_meter, bar._ontime_meter, bar._leftout_meter):
+        assert meter.isHidden()
+
+
 def test_meters_follow_the_route_of_the_selected_clip(fixture_kit, qtbot):
     with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
         f.write("SET VIDOPTS_001=--shape 256x192 --direct\r\n")

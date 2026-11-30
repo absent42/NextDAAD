@@ -65,7 +65,7 @@ def _run(tmp_path, per_clip, vidopts="", vidroute=""):
 def _check_parity(tmp_path):
     cfg = parse_config(tmp_path / "CONFIG.BAT")
     stamp = read_generation_stamp(tmp_path)
-    assert stamp == "sp3"
+    assert stamp == "sp4"
     got_all = {}
     for clip in list_clips(tmp_path):
         want = build_arg_vector(cfg, clip.num3)
@@ -84,7 +84,8 @@ def test_video_ps1_retires_old_options_like_vidtune(tmp_path):
     out = r.stdout
     assert "001: dropped --no-merge --tile-slack 0.5 --kf-cadence 2" in out
     assert "002: dropped --no-merge --tile-slack 0.5" in out
-    assert "002: shape classic plays on the 256-wide screen" in out
+    assert ("002: shape classic is not offered compressed - encoding it uncompressed "
+            "(--direct)") in out
     assert "003: dropped --no-merge" in out
     assert "003: shape" not in out
     assert build_arg_vector(cfg, "002") == ["--shape", "classic", "--direct"]

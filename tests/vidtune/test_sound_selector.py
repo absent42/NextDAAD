@@ -168,16 +168,16 @@ def test_size_line_differs_by_the_sound_bytes(qtbot):
     s = effective_settings(KitConfig(), "001")
     panel.set_settings(s, s.copy())
     panel._on_route_chosen("fullrate")
-    stereo = presets.raw_rate(panel.get_settings())
-    assert panel.size_label.text() == "uncompressed, stereo: 1.27 MB a second"
+    stereo = presets.uncompressed_rate(panel.get_settings())
+    assert panel.size_label.text() == "uncompressed, stereo: 1.27 MB a second" + presets.THIRD_SCREEN
     _choose(panel, "mono")
-    mono = presets.raw_rate(panel.get_settings())
+    mono = presets.uncompressed_rate(panel.get_settings())
     assert mono["form"] == "mono"
     snd = {ch: nxv2enc.audio_layout(25.0, ch, raw=True)[3] for ch in (1, 2)}
     assert stereo["frame_bytes"] - mono["frame_bytes"] == snd[2] - snd[1]
     assert panel.size_label.text() == (
-        f"uncompressed, mono: {mono['per_second'] / 1e6:.2f} MB a second")
-    assert panel.size_label.text() != "uncompressed, stereo: 1.27 MB a second"
+        f"uncompressed, mono: {mono['per_second'] / 1e6:.2f} MB a second" + presets.THIRD_SCREEN)
+    assert not panel.size_label.text().startswith("uncompressed, stereo:")
 
 
 def _vid(path, channels, raw=True):

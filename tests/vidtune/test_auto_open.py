@@ -84,7 +84,9 @@ def test_picking_full_rate_is_that_preset(fixture_kit, qtbot):
     win.settings_panel._on_route_chosen("fullrate")
     s = win.settings_panel.get_settings()
     assert s["direct"] is True and s["shape"] == "256x192"
-    assert win.settings_panel.size_label.text() == "uncompressed, stereo: 1.27 MB a second"
+    assert win.settings_panel.size_label.text() == (
+        "uncompressed, stereo: 1.27 MB a second, tear-free through a third screen "
+        "(80K more memory while it plays)")
     assert _status(win, "001") == "edited"
     win.full_ok["001"] = win.full_argv("001")
     (win.scratch_dir / "full_001.vid").write_bytes(b"FAKEVID")
@@ -119,8 +121,8 @@ def test_configs_from_older_vidtune_load_and_build_unchanged(fixture_kit, qtbot)
 
 
 def _report(**over):
-    r = dict(mode="raw", fps=19.29, frames=10, total_bytes=1000, route="raw",
-             route_fallback=True, uncompressed_fps=19.29)
+    r = dict(mode="allfull", fps=18.92, frames=10, total_bytes=1000, route="allfull",
+             route_fallback=True, uncompressed_fps=18.92, route_reason="rate")
     r.update(over)
     return summarize_report(r)
 
@@ -132,7 +134,7 @@ def test_auto_line_says_which_route_the_encode_took(fixture_kit, qtbot, monkeypa
     win._on_full_success("001", None, argv, _report())
     label = win.settings_panel.size_label
     assert label.text() == ("Auto (kit default): this encode came out uncompressed, "
-                            "19.29 frames a second")
+                            "18.92 frames a second")
     win._on_full_success("001", None, argv, _report(
         mode="sparse", sparse_avg_fps=21.43, route="sparse", route_fallback=False))
     assert label.text() == ("Auto (kit default): this encode came out compressed, "
@@ -272,7 +274,7 @@ def test_sparse_hold_or_no_fallback_in_vidopts_decides_auto(fixture_kit, qtbot):
     assert not again.settings_panel.size_label.text().startswith("Auto")
 
 
-def test_mono_retry_is_named_after_an_auto_encode(fixture_kit, qtbot, monkeypatch, tmp_path):
+def test_auto_result_names_the_sound_form(fixture_kit, qtbot, monkeypatch, tmp_path):
     from vidbuild import build_raw_vid
     win = _window(fixture_kit, qtbot)
     monkeypatch.setattr(win, "_load_preview", lambda *a: None)
@@ -280,9 +282,9 @@ def test_mono_retry_is_named_after_an_auto_encode(fixture_kit, qtbot, monkeypatc
     build_raw_vid(mono, 320, 64, channels=1)
     build_raw_vid(stereo, 320, 64, channels=2)
     argv = win.full_argv("001")
-    win._on_full_success("001", mono, argv, _report(fps=20.24))
+    win._on_full_success("001", mono, argv, _report(fps=20.27))
     assert win.settings_panel.size_label.text() == (
-        "Auto (kit default): this encode came out uncompressed, 20.24 frames a second, "
+        "Auto (kit default): this encode came out uncompressed, 20.27 frames a second, "
         "mono sound")
-    win._on_full_success("001", stereo, argv, _report(fps=18.89))
-    assert win.settings_panel.size_label.text().endswith("18.89 frames a second, stereo sound")
+    win._on_full_success("001", stereo, argv, _report(fps=18.92))
+    assert win.settings_panel.size_label.text().endswith("18.92 frames a second, stereo sound")

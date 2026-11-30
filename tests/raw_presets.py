@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""tests/raw_presets.py - raw --direct gate verdicts behind the kit presets.
+"""tests/raw_presets.py - raw writer gate verdicts, for test scripts only; the kit
+presets follow the all-full gate (nxv2enc.allfull_pick_sound, uncompressed_best_fit).
 
 python tests\\raw_presets.py [--stall-budget off|measured]
 

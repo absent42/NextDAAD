@@ -129,7 +129,8 @@ SET VIDOPTS=
 
 REM Route for every clip whose options choose none (no --direct or
 REM --compressed). Blank = the kit default; compressed or uncompressed
-REM builds every such clip that way, for comparison.
+REM builds every such clip that way, for comparison. Uncompressed clips
+REM play tear-free at the fastest steady rate their shape keeps.
 SET VIDROUTE=
 
 REM Per-video overrides: VIDOPTS_NNN (3-digit video number) appends options

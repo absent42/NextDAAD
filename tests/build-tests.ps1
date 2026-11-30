@@ -5362,7 +5362,8 @@ if ($Font) {
 # BUMP raw3 -> sp1: the compressed route writes sparse clips; raw clips byte-identical.
 # BUMP sp1 -> sp2: sparse timeline recalibrated to KS3 playback; raw and delta clips byte-identical.
 # BUMP sp2 -> sp3: three-screen sparse clips (flags $73) with page steps; route default with the uncompressed fallback.
-$vidLegSettlementTag = 'sp3'
+# BUMP sp3 -> sp4: refit of the KS3 bench 2026-11-30; uncompressed clips written as all-full sparse; fallback on rate or on-time share.
+$vidLegSettlementTag = 'sp4'
 
 # INVARIANT: $vidLegSettlementTag MUST equal $encoderGeneration in
 # authoring-kit/lib/video.ps1. They are one stamp with two homes - the

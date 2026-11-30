@@ -37,6 +37,11 @@ WRAPPER = textwrap.dedent(f"""
     nxv2enc._extract_source = fake
     nxv2enc.detect_scene_cuts = lambda chg: []
     videnc.probe_dimensions = lambda *a, **k: (320, 256)
+    _allfull = nxv2enc._encode_allfull_route
+    def allfull(*a, **k):
+        open(sys.argv[2] + ".allfull", "w").close()
+        return _allfull(*a, **k)
+    nxv2enc._encode_allfull_route = allfull
     open(sys.argv[2] + ".argv.json", "w").write(json.dumps(sys.argv[1:]))
     sys.exit(videnc.main(["videnc"] + sys.argv[1:]))
 """)
@@ -111,7 +116,8 @@ def test_no_route_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     out = _build(kit)
     ref, ref_hash = vid.read_bytes(), side.read_text().strip()
     assert ref_hash == arg_hash(stamp, want_args)
-    assert ref[12] & 0x60 == 0, out                    # the build fell back to uncompressed
+    # the build fell back to uncompressed: all-full, a sparse-format file
+    assert ref[12] == 0x73 and Path(str(vid) + ".allfull").is_file(), out
     vid.unlink()
     side.unlink()
 
@@ -160,8 +166,9 @@ def test_untouched_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     _wait(win, qtbot)
     assert (win.scratch_dir / "full_001.vid").read_bytes() == ref
     assert any(l.endswith(FALLBACK) for l in _box(win).splitlines())
-    assert win.settings_panel.size_label.text().startswith(
-        "Auto (kit default): this encode came out uncompressed")
+    assert win.settings_panel.size_label.text() == (
+        "Auto (kit default): this encode came out uncompressed, 18.92 frames a second, "
+        "stereo sound")
     win.stamp = stamp
     win.on_accept()
     assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
