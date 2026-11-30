@@ -1213,8 +1213,8 @@ class MainWindow(QMainWindow):
             return False
         if settings is None:
             settings = self._current_settings(num3)
-        return self._argv_for_settings(settings) != \
-            settingsmodel.build_arg_vector(self.cfg, num3) \
+        return not settingsmodel.same_meaning(self._argv_for_settings(settings),
+                                              settingsmodel.build_arg_vector(self.cfg, num3)) \
             or self._quiet_unsaved(num3, settings)
 
     def _quiet_unsaved(self, num3, settings):
@@ -1803,13 +1803,17 @@ class MainWindow(QMainWindow):
 
     def _on_all_success(self, num3, argv, summary):
         clip = self._clip_by_num3(num3)
-        # Unaccepted edits are saved too, else BUILD.BAT re-encodes the clip.
-        if argv != self._guarded(settingsmodel.build_arg_vector, self.cfg, num3) \
+        # Unaccepted edits are saved too, else BUILD.BAT re-encodes the clip;
+        # a line that means the same is kept as written, hashed as the build hashes it.
+        saved = self._guarded(settingsmodel.build_arg_vector, self.cfg, num3)
+        if saved is None or not settingsmodel.same_meaning(argv, saved) \
                 or self._quiet_unsaved(num3, self._all_settings):
             argv = self._save_vidopts(num3, self._all_settings, "Encode Stale + Edited")
             if argv is None:
                 self._all_queue = []
                 return
+        else:
+            argv = saved
         write_sidecar(clip.sidecar, self.stamp or "", argv)
         self.metrics_bar.update_from(summary, num3 in self.pinned_budgets, num3)
         self.metrics_bar.set_sound(sound_form(clip.vid, argv))

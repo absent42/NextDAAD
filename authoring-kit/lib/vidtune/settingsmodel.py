@@ -215,6 +215,23 @@ def _parse_vector(tokens):
         return _PARSER[0].parse_known_args(["input", "output", *tokens])[0]
 
 
+def same_meaning(a, b):
+    """True when two clip vectors encode alike: videnc parses them to the same
+    arguments (token order aside); a vector the encoder refuses only equals itself."""
+    import contextlib
+    import io
+    if list(a) == list(b):
+        return True
+    _parse_vector([])
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            pa = _PARSER[0].parse_known_args(["input", "output", *a])
+            pb = _PARSER[0].parse_known_args(["input", "output", *b])
+    except SystemExit:
+        return False
+    return vars(pa[0]) == vars(pb[0]) and pa[1] == pb[1]
+
+
 def vector_route(tokens):
     """videnc.resolve_route of a clip vector: (route, explicit, fallback), or
     None when the encoder would refuse the vector."""
@@ -278,6 +295,13 @@ def retired_options(cfg, num3):
     return drop_delta_only(_raw_vector(cfg, num3))[1]
 
 
+def _is_default_fps(value):
+    try:
+        return float(value) == float(_BY_NAME["fps"].default)
+    except ValueError:
+        return False
+
+
 def parse_opts(tokens):
     known, extra = {}, []
     i = 0
@@ -293,6 +317,10 @@ def parse_opts(tokens):
                 i += 1
         elif k.name == "sparse_hold" and i + 1 < len(tokens) and tokens[i + 1] == k.default:
             # the knob's default means no token; written out it is an explicit route
+            extra += [t, tokens[i + 1]]
+            i += 1
+        elif k.name == "fps" and i + 1 < len(tokens) and _is_default_fps(tokens[i + 1]):
+            # --fps 25 written out holds an uncompressed clip to 25; no token lets it choose
             extra += [t, tokens[i + 1]]
             i += 1
         elif k.kind == "flag":
@@ -402,7 +430,7 @@ def deviations(settings, cfg):
     # exact match in base's units.
     base_units = _extra_units(base.get("extra", []))
     for unit in _extra_units(settings.get("extra", [])):
-        if unit[0] == "--sparse-hold" and "--sparse-hold" in out:
+        if unit[0] in ("--sparse-hold", "--fps") and unit[0] in out:
             continue        # the knob's own value wins
         if unit not in base_units:
             out += list(unit)
