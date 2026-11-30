@@ -37,7 +37,7 @@ Other plays:
 - 056: row 23 `VID FMT?`, no report rows, as expected.
 - 129 (raw) and 004 (delta) controls: ERR=00, SPA 0/0/0, SLIP=00, no SW row; 129 RUNS=01, 004 RUNS=00.
 - 053 and 040 rows are identical except SW (50/95 against 49/96), FILL (0002 against 0001) and RUNS.
-- 051 has no capture in the log.
+- 051: no capture in the log; the owner copied the rows from the screen by hand (sitting.txt). Pictures 139/139, none 26/26, direct 46/44, copper 93/95, next 0/0, waits 1/0 vs 1/0, SLIP=00, URUN=0000, TO=00, LN=137, PH=0F8: agrees. Late 93 on the board, not compared. PLAY and CHK as copied are not trusted (digit counts differ from the row format).
 
 ## Figures outside tolerance (predicted, board, difference, allowed)
 
@@ -79,7 +79,7 @@ Model A max residual 0.361 percent (limit 1.0). Model B: te 71.12, tb 16.6890, t
 
 ## Owner's notes
 
-Leg A: A.20 "not heard, not seen". A.21 not written down; the log reads RUNS=04. Nothing else written for leg A.
+Leg A: A.20 "not heard, not seen". A.21 "missed the second the run": the two-chunk rewrite was written to the card but not replayed; the four-chunk copy read RUNS=04. A.6 rows copied by hand (sitting.txt).
 
 Leg B (verbatim):
 

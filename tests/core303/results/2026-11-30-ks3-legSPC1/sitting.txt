@@ -11,7 +11,13 @@ card_slot: external, E: on the PC, FAT32, 32768-byte clusters (FRAGCARD.TXT)
 timing_from: +3, 50 Hz, 311 x 1824 T a field (LN=137 on every sparse play)
 logs: NXPLAY.TXT (leg A, 21 captures in play order); PREDICT.TXT; FRAGCARD.TXT (4 chunks); FRAGCARD2.TXT (2 chunks); NXBENCH.TXT (leg N: PICK 90 + NXBS, PICK 91 + NXBS, PICK 60 + NXBP)
 log notes: no capture for 051 (sheet step A.6). The header frame counter restarts between 053 (3C44) and 129 (0460). FRAGCARD2.TXT (written 11:38) lies between FRAGCARD.TXT (11:32) and the log's last write (11:41); the log holds one 053 play, RUNS=04.
-owner notes, leg A: A.20 "not heard, not seen". A.21 not written down; the log reads RUNS=04. Nothing else written for leg A.
+owner notes, leg A: A.20 "not heard, not seen". A.21 "missed the second the run": the two-chunk rewrite (FRAGCARD2.TXT) was not replayed; the log reads RUNS=04 for the four-chunk copy. A.6 (051) copied from the screen by hand after the sitting, verbatim (the log holds no capture):
+  FRM=00A5/00A5 ERR=0 OP=00 POS=000000 PASS=01
+  RING =0000/0000/00 FILL=001 SNAP=00
+  PLAY =1046 NOM=014A CHK=0020FE5
+  LATE =0077 MAXL=047C URUN=0000 RUNS=01
+  SPA =008B/005D/001A SLIP=00
+  SW =002C/005F/0000 WAIT=01/00 TO=00 LN=137 PH=0F8
 owner notes, leg B (verbatim):
   B.3 no tear
   B.5 no tear
