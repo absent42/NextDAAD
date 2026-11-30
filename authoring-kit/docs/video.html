@@ -96,7 +96,10 @@ always have.</p>
 is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 <a href="#mono-sound">Mono sound</a>). A mono source is converted to stereo for a
 stereo clip, and a stereo source is mixed down for a mono one. Sources
-are centre-cropped to the shape's displayed aspect, never distorted.</p>
+are centre-cropped to the shape's width-to-height proportion and then
+scaled, never stretched to fit or padded with bars. With no shape option
+at all, a clip is <code>full</code>: the source is centre-cropped to 320:256 and
+scaled to 320x256.</p>
 <p><strong>Settle the shape before anything else.</strong> Because the crop is a crop,
 a 16:9 source encoded into the 4:3 <code>full</code> shape loses its sides. Match
 the shape to how your footage is framed first.</p>
@@ -108,7 +111,25 @@ multiple of 4, by any height from 1 to 256, is a valid shape (<code>320x150</cod
 <code>280x224</code>, <code>256x240</code> and so on). <code>--aspect</code> derives the height for a
 target displayed aspect ratio - <code>--aspect 2.35</code> gives true cinema scope,
 with the 320-wide screen's non-square pixels corrected for
-automatically. One exception: a picture 256 wide and 192 lines or
+automatically. <code>--aspect</code> also takes a preset or <code>WIDTHxHEIGHT</code> name,
+meaning that shape's ratio as the Next shows it: <code>--width 256 --aspect
+16:9</code> is a 16:9 picture 256 wide. It pairs with <code>--width</code> (320 if you
+leave <code>--width</code> out).</p>
+<p><strong><code>--width</code> on its own</strong> takes its height from the source's own
+displayed ratio, and the encoder says what it worked out:</p>
+<pre><code>  note: --width 256: source is 16:9 -&gt; 256x144
+</code></pre>
+<p>In the build, where <code>VIDASPECT</code> (or a <code>--shape</code> or <code>--aspect</code> in
+<code>VIDOPTS</code>) sets a shape for every clip, a clip's bare <code>--width</code> takes
+its height from that shape's ratio instead, and the build says so
+(section 3). A source too tall for the width is limited to 256 lines,
+with a note that the picture is then not at the source's ratio. With
+<code>--shape</code> beside it, <code>--width</code> is set aside, because the shape sets both
+width and height:</p>
+<pre><code>  note: --shape 16:9 sets both width and height; --width 256 is set aside
+</code></pre>
+<p><code>--aspect</code> with <code>--shape</code> uses <code>--aspect</code> and notes that <code>--shape</code> is
+set aside. One exception: a picture 256 wide and 192 lines or
 fewer (<code>classic</code>, <code>classic-wide</code>, <code>256x100</code> and so on) is offered
 uncompressed only. The build encodes such a clip uncompressed and says
 so; a clip whose options ask for the compressed route at such a shape
@@ -252,8 +273,11 @@ the note names the rate kept:</p>
 <pre><code>  note: compressed plays this clip at 20.0 frames a second on average, below the 25.0 asked for; the uncompressed route keeps 320x192 at 25 frames a second; encoding uncompressed. --compressed keeps it compressed.
 </code></pre>
 <p>Where uncompressed cannot keep your rate at that shape, the clip stays
-compressed at your rate and the encoder prints a warning with what it
-does get and what you can do:</p>
+compressed at your rate. The encoder prints a warning only when the
+clip would have gone uncompressed had you typed no rate - compressed
+plays it below the uncompressed fastest steady rate, or shows fewer
+than 10 in 100 pictures on time. The warning says what the clip does
+get and what you can do:</p>
 <pre><code>  warning: this clip cannot keep the 25 frames a second asked for: compressed plays it at 17.9 frames a second on average with 62 in 100 frames on time, and the uncompressed route cannot hold 320x256 at 25 (its fastest steady rate there is 18.92). Leave --fps out to let the encoder choose, give --fps 18.92, or use a smaller shape.
 </code></pre>
 <p><strong>Choosing a route yourself.</strong> An explicit choice is always carried
@@ -329,6 +353,13 @@ cannot be compressed at a 256-wide shape of 192 lines or fewer, so
 <code>--compressed</code> in a clip's line with such a shape from <code>VIDASPECT</code> or
 <code>VIDOPTS</code> stops the build with an error naming where each came from;
 give the clip its own 320-wide <code>--shape</code>, or drop one of the two.</p>
+<p>Every global value a clip's own line replaces is named in the build
+output, on a line for that clip just before it encodes:</p>
+<pre><code>  001: its own --fps 25 replaces VIDFPS=16.67
+  001: its own --shape 16:9 replaces VIDASPECT=scope
+  002: its own --direct replaces the global --compressed
+  003: its own --width 256 takes its height from the ratio of VIDASPECT=scope
+</code></pre>
 <p>Put <code>VIDOPTS_NNN</code> lines, and any <code>VIDASPECT</code>, <code>VIDFPS</code> or <code>VIDOPTS</code>
 line, in your game's own settings file, <code>&lt;GAME&gt;\&lt;GAME&gt;.CFG</code>.
 Each game then keeps its own: video 001 in one game never shares
@@ -392,7 +423,7 @@ from your <code>.CFG</code>, or reset the clip in the tuner.</p>
 </tr>
 <tr>
 <td><code>VIDFPS</code></td>
-<td>Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate, with a warning when neither keeps it (section 2); a <code>--direct</code> clip whose shape cannot keep it is refused.</td>
+<td>Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate; a clip kept compressed gets a warning only where it would have gone uncompressed had no rate been set (section 2). A <code>--direct</code> clip whose shape cannot keep it is refused.</td>
 </tr>
 <tr>
 <td><code>VIDOPTS</code></td>
@@ -404,7 +435,40 @@ from your <code>.CFG</code>, or reset the clip in the tuner.</p>
 </tr>
 <tr>
 <td><code>VIDPROFILE</code></td>
-<td>An older way of naming the shape (<code>n0</code> to <code>n4</code>), read only when <code>VIDASPECT</code> is blank. Use <code>VIDASPECT</code> instead.</td>
+<td>An older way of naming the shape (<code>n0</code> to <code>n4</code>), read only when <code>VIDASPECT</code> is blank. Use <code>VIDASPECT</code> instead. Beside a <code>VIDASPECT</code> it is set aside with a note: <code>note: VIDPROFILE=n1 is set aside: VIDASPECT=16:9 sets the shape; remove VIDPROFILE (deprecated)</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Option names are typed in full.</strong> The encoder does not accept a
+shortened option: <code>--dith 0.3</code> stops the encode with <code>error:
+unrecognized arguments: --dith 0.3</code>. Write <code>--dither 0.3</code>.</p>
+<p><strong>Warnings about the settings themselves.</strong> Before it encodes anything,
+the build reads the video lines of <code>CONFIG.BAT</code>, your <code>&lt;GAME&gt;.CFG</code> and
+<code>CONFIG.local.BAT</code>, and warns about any it would otherwise pass over
+without a word. Each warning names the line and the file:</p>
+<table>
+<thead>
+<tr>
+<th>Warning</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>warning: VIDFPS_001 (in MYGAME.CFG) is not a video setting the build reads; it is ignored - options for one clip go in VIDOPTS_NNN, NNN its three-digit number</code></td>
+<td>A <code>VID</code> name the build does not know, here a misspelling. Per-clip options all go in <code>VIDOPTS_NNN</code> (<code>SET VIDOPTS_001=--fps 20</code>).</td>
+</tr>
+<tr>
+<td><code>warning: VIDOPTS_007 (in MYGAME.CFG) is for clip 007, but VIDEO has no 007.mp4 or .mkv; it is ignored</code></td>
+<td>A clip's line with no source to encode. Check the number, or remove the line.</td>
+</tr>
+<tr>
+<td><code>warning: MYGAME.CFG line 8 is not read: 'SET VIDOPTS_001 =--direct' - write it as SET NAME=value, with no space before the =</code></td>
+<td>A line the build cannot read, so it has no effect.</td>
+</tr>
+<tr>
+<td><code>warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'</code></td>
+<td>The same name twice in one file. Only the last one counts; remove the other.</td>
 </tr>
 </tbody>
 </table>
@@ -416,14 +480,24 @@ uncompressed, put <code>--direct</code> there. Either way, a clip whose own
 <code>--compressed</code> against a 256-wide global shape (above).</p>
 <p>For most repeated options the encoder takes the last occurrence, so
 <code>VIDOPTS_NNN</code> wins over <code>VIDOPTS</code>. Shape is guaranteed rather than left
-to order: a <code>VIDOPTS_NNN</code> that sets its own <code>--shape</code>, <code>--width</code> or
-<code>--aspect</code> always wins, because the encode pass suppresses <code>VIDASPECT</code>
-for that video.</p>
-<p>The <code>.vid</code> beside the source is an encode cache, keyed on the <code>.mp4</code>'s
-timestamp, the effective <code>VIDASPECT</code>/<code>VIDFPS</code>/<code>VIDOPTS</code>/<code>VIDOPTS_NNN</code>
-settings for that video, and the version of the encoder
-(kept in a sidecar, <code>VIDEO\NNN.vid.args</code>). Change any of them and the
-clip re-encodes by itself - there is nothing to delete by hand.</p>
+to order: a <code>VIDOPTS_NNN</code> that sets its own <code>--shape</code> or <code>--aspect</code>
+always wins, because the build leaves <code>VIDASPECT</code> out for that video. A
+bare <code>--width</code> in <code>VIDOPTS_NNN</code> keeps the global shape's ratio and takes
+its height from it.</p>
+<p>The <code>.vid</code> beside the source is an encode cache. A clip re-encodes by
+itself when:</p>
+<ul>
+<li>its options changed - the effective <code>VIDASPECT</code>, <code>VIDFPS</code>, <code>VIDOPTS</code>
+  and <code>VIDOPTS_NNN</code> for that video,</li>
+<li>the kit's encoder changed what it writes,</li>
+<li>the source is newer than the <code>.vid</code>, or</li>
+<li>the source's size changed (so a replaced source re-encodes even when
+  the new file is older).</li>
+</ul>
+<p>There is nothing to delete by hand. What the cache recorded is kept in
+a sidecar, <code>VIDEO\NNN.vid.args</code>, which keeps the source's size but not
+its date, so copying a game folder elsewhere does not make its clips
+encode again as long as each <code>.vid</code> is no older than its source.</p>
 <p><strong>Options from earlier kits.</strong> <code>--tile-slack</code>, <code>--stream-budget</code>,
 <code>--budget-target</code>, <code>--byte-cap</code>, <code>--kf-cadence</code> and <code>--no-merge</code>
 belonged to the compressed format of earlier kits. The build drops
@@ -616,7 +690,11 @@ continuous shot.</p>
 <h2 id="5-frame-rate-and-matching-your-source">5. Frame rate, and matching your source</h2>
 <p><strong>25 frames a second is the most a clip plays.</strong> Compressed clips aim
 at 25 and show fewer where pictures are late or left out (section 1).
-Uncompressed clips play at a steady rate of 25 or less.</p>
+Uncompressed clips play at a steady rate of 25 or less. A higher
+<code>--fps</code> is encoded as given, with a warning, because it has not been
+tested on the Next:</p>
+<pre><code>  warning: 30 frames a second is above 25, which is not a tested rate on the Next
+</code></pre>
 <p><strong>25, 16.67 and 12.5 are the even rates.</strong> The display shows 50
 pictures a second, so at 25 each frame is on screen for two of them, at
 16.67 for three and at 12.5 for four. At any other rate - an
@@ -878,15 +956,19 @@ document uses:</p>
 <tbody>
 <tr>
 <td><code>--shape S</code></td>
-<td>A preset name or <code>WIDTHxHEIGHT</code> (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs <code>--direct</code>). Default <code>full</code>.</td>
+<td>A preset name or <code>WIDTHxHEIGHT</code> (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs <code>--direct</code>). Default <code>full</code>: the source centre-cropped to 320:256.</td>
 </tr>
 <tr>
 <td><code>--aspect A</code></td>
-<td>Derive a free height from a displayed aspect ratio instead; pairs with <code>--width</code> (default 320) and wins over <code>--shape</code>.</td>
+<td>Derive a free height from a displayed aspect ratio instead: a number (<code>2.35</code>), or a preset or <code>WIDTHxHEIGHT</code> for that shape's ratio. Pairs with <code>--width</code> (default 320) and wins over <code>--shape</code>, with a note.</td>
+</tr>
+<tr>
+<td><code>--width W</code></td>
+<td>Picture width, 4 to 320 in steps of 4. With <code>--aspect</code>, the height follows that ratio; on its own, the source's displayed ratio (a note names the shape worked out). Set aside, with a note, beside <code>--shape</code>.</td>
 </tr>
 <tr>
 <td><code>--fps N</code></td>
-<td>Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning when it cannot keep the rate.</td>
+<td>Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning only where it would have gone uncompressed had no rate been given. Above 25, a warning that the rate is untested.</td>
 </tr>
 <tr>
 <td><code>--compressed</code></td>
@@ -926,10 +1008,11 @@ document uses:</p>
 </tr>
 <tr>
 <td><code>--start HH:MM:SS</code>, <code>--duration S</code></td>
-<td>Cut a clip out of a longer source.</td>
+<td>Cut a clip out of a longer source. A <code>--duration</code> that runs past the end of the source gives a shorter clip, with a note: <code>note: --duration 20 runs past the end of the source; the clip is 12.40 seconds long</code>.</td>
 </tr>
 </tbody>
 </table>
+<p>Type every option name in full; a shortened one is refused.</p>
 <p><a href="reference/video-format.html">Video format</a> lists the full set, and
 documents every option and the NXV file layout;
 <a href="reference/video-delivery.html">Video delivery</a> covers how a clip is

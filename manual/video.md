@@ -57,7 +57,10 @@ Pictures are 256 colours, with a palette chosen for each scene. Sound
 is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 [Mono sound](#mono-sound)). A mono source is converted to stereo for a
 stereo clip, and a stereo source is mixed down for a mono one. Sources
-are centre-cropped to the shape's displayed aspect, never distorted.
+are centre-cropped to the shape's width-to-height proportion and then
+scaled, never stretched to fit or padded with bars. With no shape option
+at all, a clip is `full`: the source is centre-cropped to 320:256 and
+scaled to 320x256.
 
 **Settle the shape before anything else.** Because the crop is a crop,
 a 16:9 source encoded into the 4:3 `full` shape loses its sides. Match
@@ -72,7 +75,32 @@ multiple of 4, by any height from 1 to 256, is a valid shape (`320x150`,
 `280x224`, `256x240` and so on). `--aspect` derives the height for a
 target displayed aspect ratio - `--aspect 2.35` gives true cinema scope,
 with the 320-wide screen's non-square pixels corrected for
-automatically. One exception: a picture 256 wide and 192 lines or
+automatically. `--aspect` also takes a preset or `WIDTHxHEIGHT` name,
+meaning that shape's ratio as the Next shows it: `--width 256 --aspect
+16:9` is a 16:9 picture 256 wide. It pairs with `--width` (320 if you
+leave `--width` out).
+
+**`--width` on its own** takes its height from the source's own
+displayed ratio, and the encoder says what it worked out:
+
+```
+  note: --width 256: source is 16:9 -> 256x144
+```
+
+In the build, where `VIDASPECT` (or a `--shape` or `--aspect` in
+`VIDOPTS`) sets a shape for every clip, a clip's bare `--width` takes
+its height from that shape's ratio instead, and the build says so
+(section 3). A source too tall for the width is limited to 256 lines,
+with a note that the picture is then not at the source's ratio. With
+`--shape` beside it, `--width` is set aside, because the shape sets both
+width and height:
+
+```
+  note: --shape 16:9 sets both width and height; --width 256 is set aside
+```
+
+`--aspect` with `--shape` uses `--aspect` and notes that `--shape` is
+set aside. One exception: a picture 256 wide and 192 lines or
 fewer (`classic`, `classic-wide`, `256x100` and so on) is offered
 uncompressed only. The build encodes such a clip uncompressed and says
 so; a clip whose options ask for the compressed route at such a shape
@@ -176,8 +204,11 @@ the note names the rate kept:
 ```
 
 Where uncompressed cannot keep your rate at that shape, the clip stays
-compressed at your rate and the encoder prints a warning with what it
-does get and what you can do:
+compressed at your rate. The encoder prints a warning only when the
+clip would have gone uncompressed had you typed no rate - compressed
+plays it below the uncompressed fastest steady rate, or shows fewer
+than 10 in 100 pictures on time. The warning says what the clip does
+get and what you can do:
 
 ```
   warning: this clip cannot keep the 25 frames a second asked for: compressed plays it at 17.9 frames a second on average with 62 in 100 frames on time, and the uncompressed route cannot hold 320x256 at 25 (its fastest steady rate there is 18.92). Leave --fps out to let the encoder choose, give --fps 18.92, or use a smaller shape.
@@ -266,6 +297,16 @@ cannot be compressed at a 256-wide shape of 192 lines or fewer, so
 `VIDOPTS` stops the build with an error naming where each came from;
 give the clip its own 320-wide `--shape`, or drop one of the two.
 
+Every global value a clip's own line replaces is named in the build
+output, on a line for that clip just before it encodes:
+
+```
+  001: its own --fps 25 replaces VIDFPS=16.67
+  001: its own --shape 16:9 replaces VIDASPECT=scope
+  002: its own --direct replaces the global --compressed
+  003: its own --width 256 takes its height from the ratio of VIDASPECT=scope
+```
+
 Put `VIDOPTS_NNN` lines, and any `VIDASPECT`, `VIDFPS` or `VIDOPTS`
 line, in your game's own settings file, `<GAME>\<GAME>.CFG`.
 Each game then keeps its own: video 001 in one game never shares
@@ -327,10 +368,26 @@ from your `.CFG`, or reset the clip in the tuner.
 | Setting | Meaning |
 |---------|---------|
 | `VIDASPECT` | Shape for every encode: a preset name, `WIDTHxHEIGHT`, or a bare aspect number (`2.35`, a free height at 320 wide). Blank = `full`. |
-| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate, with a warning when neither keeps it (section 2); a `--direct` clip whose shape cannot keep it is refused. |
+| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate; a clip kept compressed gets a warning only where it would have gone uncompressed had no rate been set (section 2). A `--direct` clip whose shape cannot keep it is refused. |
 | `VIDOPTS` | Extra encoder options for every encode (`--dither 0.3`, say). |
 | `VIDOPTS_NNN` | Extra options for video `NNN` only (3-digit number), appended after `VIDOPTS`. |
-| `VIDPROFILE` | An older way of naming the shape (`n0` to `n4`), read only when `VIDASPECT` is blank. Use `VIDASPECT` instead. |
+| `VIDPROFILE` | An older way of naming the shape (`n0` to `n4`), read only when `VIDASPECT` is blank. Use `VIDASPECT` instead. Beside a `VIDASPECT` it is set aside with a note: `note: VIDPROFILE=n1 is set aside: VIDASPECT=16:9 sets the shape; remove VIDPROFILE (deprecated)`. |
+
+**Option names are typed in full.** The encoder does not accept a
+shortened option: `--dith 0.3` stops the encode with `error:
+unrecognized arguments: --dith 0.3`. Write `--dither 0.3`.
+
+**Warnings about the settings themselves.** Before it encodes anything,
+the build reads the video lines of `CONFIG.BAT`, your `<GAME>.CFG` and
+`CONFIG.local.BAT`, and warns about any it would otherwise pass over
+without a word. Each warning names the line and the file:
+
+| Warning | What it means |
+|---|---|
+| `warning: VIDFPS_001 (in MYGAME.CFG) is not a video setting the build reads; it is ignored - options for one clip go in VIDOPTS_NNN, NNN its three-digit number` | A `VID` name the build does not know, here a misspelling. Per-clip options all go in `VIDOPTS_NNN` (`SET VIDOPTS_001=--fps 20`). |
+| `warning: VIDOPTS_007 (in MYGAME.CFG) is for clip 007, but VIDEO has no 007.mp4 or .mkv; it is ignored` | A clip's line with no source to encode. Check the number, or remove the line. |
+| `warning: MYGAME.CFG line 8 is not read: 'SET VIDOPTS_001 =--direct' - write it as SET NAME=value, with no space before the =` | A line the build cannot read, so it has no effect. |
+| `warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'` | The same name twice in one file. Only the last one counts; remove the other. |
 
 A clip whose options give neither `--compressed` nor `--direct` takes
 the build's rule in section 2. To keep every clip compressed with no
@@ -341,15 +398,25 @@ uncompressed, put `--direct` there. Either way, a clip whose own
 
 For most repeated options the encoder takes the last occurrence, so
 `VIDOPTS_NNN` wins over `VIDOPTS`. Shape is guaranteed rather than left
-to order: a `VIDOPTS_NNN` that sets its own `--shape`, `--width` or
-`--aspect` always wins, because the encode pass suppresses `VIDASPECT`
-for that video.
+to order: a `VIDOPTS_NNN` that sets its own `--shape` or `--aspect`
+always wins, because the build leaves `VIDASPECT` out for that video. A
+bare `--width` in `VIDOPTS_NNN` keeps the global shape's ratio and takes
+its height from it.
 
-The `.vid` beside the source is an encode cache, keyed on the `.mp4`'s
-timestamp, the effective `VIDASPECT`/`VIDFPS`/`VIDOPTS`/`VIDOPTS_NNN`
-settings for that video, and the version of the encoder
-(kept in a sidecar, `VIDEO\NNN.vid.args`). Change any of them and the
-clip re-encodes by itself - there is nothing to delete by hand.
+The `.vid` beside the source is an encode cache. A clip re-encodes by
+itself when:
+
+- its options changed - the effective `VIDASPECT`, `VIDFPS`, `VIDOPTS`
+  and `VIDOPTS_NNN` for that video,
+- the kit's encoder changed what it writes,
+- the source is newer than the `.vid`, or
+- the source's size changed (so a replaced source re-encodes even when
+  the new file is older).
+
+There is nothing to delete by hand. What the cache recorded is kept in
+a sidecar, `VIDEO\NNN.vid.args`, which keeps the source's size but not
+its date, so copying a game folder elsewhere does not make its clips
+encode again as long as each `.vid` is no older than its source.
 
 **Options from earlier kits.** `--tile-slack`, `--stream-budget`,
 `--budget-target`, `--byte-cap`, `--kf-cadence` and `--no-merge`
@@ -590,7 +657,13 @@ continuous shot.
 
 **25 frames a second is the most a clip plays.** Compressed clips aim
 at 25 and show fewer where pictures are late or left out (section 1).
-Uncompressed clips play at a steady rate of 25 or less.
+Uncompressed clips play at a steady rate of 25 or less. A higher
+`--fps` is encoded as given, with a warning, because it has not been
+tested on the Next:
+
+```
+  warning: 30 frames a second is above 25, which is not a tested rate on the Next
+```
 
 **25, 16.67 and 12.5 are the even rates.** The display shows 50
 pictures a second, so at 25 each frame is on screen for two of them, at
@@ -813,9 +886,10 @@ document uses:
 
 | Option | What it does |
 |---|---|
-| `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`. |
-| `--aspect A` | Derive a free height from a displayed aspect ratio instead; pairs with `--width` (default 320) and wins over `--shape`. |
-| `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning when it cannot keep the rate. |
+| `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`: the source centre-cropped to 320:256. |
+| `--aspect A` | Derive a free height from a displayed aspect ratio instead: a number (`2.35`), or a preset or `WIDTHxHEIGHT` for that shape's ratio. Pairs with `--width` (default 320) and wins over `--shape`, with a note. |
+| `--width W` | Picture width, 4 to 320 in steps of 4. With `--aspect`, the height follows that ratio; on its own, the source's displayed ratio (a note names the shape worked out). Set aside, with a note, beside `--shape`. |
+| `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning only where it would have gone uncompressed had no rate been given. Above 25, a warning that the rate is untested. |
 | `--compressed` | The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second, or where fewer than 10 in 100 pictures are on time. |
 | `--direct` | The uncompressed route (Presets 2 and 3). |
 | `--direct-sound M` | `auto` (default), `stereo` or `mono`, on either route. See [Mono sound](#mono-sound). |
@@ -825,7 +899,9 @@ document uses:
 | `--prefilter` | Light temporal denoise before encoding (Preset 4). Takes an ffmpeg filter string if you want to name your own. |
 | `--direct-transport-factor F` | Moves the uncompressed limits for a card slower or faster than the one they were measured on. Default 1.00. With `--direct`, or with no route given (the uncompressed fallback uses it). |
 | `--stall-budget M` | `off` (default) or `measured`: allow for the bench card's longest pause on every uncompressed frame. With `--direct`, or with no route given. |
-| `--start HH:MM:SS`, `--duration S` | Cut a clip out of a longer source. |
+| `--start HH:MM:SS`, `--duration S` | Cut a clip out of a longer source. A `--duration` that runs past the end of the source gives a shorter clip, with a note: `note: --duration 20 runs past the end of the source; the clip is 12.40 seconds long`. |
+
+Type every option name in full; a shortened one is refused.
 
 [Video format](reference/video-format.md) lists the full set, and
 documents every option and the NXV file layout;

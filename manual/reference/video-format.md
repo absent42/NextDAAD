@@ -52,16 +52,21 @@ python lib\videnc.py INPUT OUTPUT.VID [options]
                      4-320 in steps of 4, height 1-256). A 256-wide
                      picture of 1-192 lines, classic and classic-wide
                      need --direct
-  --aspect A         derive a free height from a displayed aspect ratio
-                     (e.g. 2.35 for cinema scope); pairs with --width
-                     (default 320); overrides --shape
-  --width W          width for --aspect (256 or 320)
+  --aspect A         derive a free height from a displayed aspect ratio:
+                     a number (e.g. 2.35 for cinema scope), or a shape
+                     preset or WIDTHxHEIGHT for that shape's ratio as
+                     shown; pairs with --width (default 320); overrides
+                     --shape (with a note)
+  --width W          picture width, 4-320 in steps of 4. The height
+                     follows --aspect, or without it the source's own
+                     displayed ratio (note: --width 256: source is 16:9
+                     -> 256x144); set aside, with a note, by --shape
   --fps N            frames per second. Compressed: the nominal rate,
                      default 25. Uncompressed: default the fastest
                      steady rate up to 25 the shape keeps up with;
                      given, that rate, refused when the shape does not
                      keep up at it. A given rate is never changed (see
-                     "Route choice")
+                     "Route choice"); above 25 a warning, as untested
   --compressed       the compressed route, carried out even where the
                      uncompressed route plays more frames a second (a
                      warning then). Not with --direct
@@ -115,17 +120,22 @@ python lib\videnc.py INPUT OUTPUT.VID [options]
                      or probe encodes against a hypothesised SD rate.
                      Only meaningful with --direct
   --start HH:MM:SS   clip start time (ffmpeg -ss)
-  --duration S       clip duration in seconds
+  --duration S       clip duration in seconds; past the end of the
+                     source, a note gives the clip's real length
   --report PATH      write the encode's BuildReport as JSON
   --ffmpeg PATH      ffmpeg binary override
 ```
+
+Option names are not abbreviated: a shortened name (`--dith 0.3`) is an
+unrecognized argument.
 
 **Retired options.** `--byte-cap`, `--stream-budget`, `--budget-target`,
 `--tile-slack`, `--kf-cadence` and `--no-merge` tuned the delta layout of
 earlier kits. The encoder still lists them in `--help` but refuses them
 on the compressed route ("these belong to the old compressed format,
 which this encoder no longer writes; remove them"); with `--direct`
-they have no effect. The kit's build drops them from `VIDOPTS` and
+they have no effect, and the encoder notes that they do nothing on the
+uncompressed route. The kit's build drops them from `VIDOPTS` and
 `VIDOPTS_NNN` with a notice before calling the encoder.
 
 Example - a 4-second 16:9 clip starting at 00:00:02:
@@ -301,9 +311,12 @@ write the clip (too long for the file limit at that rate, say), the
 note ends `; keeping it compressed.` With `--compressed` (or
 `--sparse-hold`), the same comparison prints a warning and the clip
 stays compressed. With `--fps` given and a shape that does not hold
-it, a clip that fails the comparison stays compressed at that rate and
-prints a warning beginning `warning: this clip cannot keep the N frames
-a second asked for`, naming the uncompressed fastest steady rate.
+it, the clip stays compressed at that rate. It prints a warning
+beginning `warning: this clip cannot keep the N frames a second asked
+for`, naming the uncompressed fastest steady rate, only where the clip
+would have fallen back had no rate been given: its compressed average
+is below that fastest steady rate, or fewer than 10 in 100 frames are
+on time.
 
 `--report` records the outcome: `route` (`sparse` or `allfull`),
 `route_fallback`, `route_reason` (`rate` or `on_time` for a fallback;

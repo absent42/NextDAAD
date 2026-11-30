@@ -54,7 +54,8 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   with a note saying which and why. A rate you set with <code>--fps</code> or
   <code>VIDFPS</code> is never changed: such a clip goes uncompressed only where its
   shape keeps that rate, and otherwise stays compressed at it, with a
-  warning when it cannot keep the rate. <code>--compressed</code> or <code>--direct</code> chooses
+  warning where it would have gone uncompressed had no rate been set.
+  <code>--compressed</code> or <code>--direct</code> chooses
   the route yourself, in <code>VIDOPTS</code> for a whole game or in a clip's
   <code>VIDOPTS_NNN</code>; a clip's own line wins over <code>VIDOPTS</code>, except that
   <code>--compressed</code> in a clip's line cannot override a 256-wide shape of
@@ -70,6 +71,19 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   which costs about 1.27 MB of card a second; for a long scene, pick
   the tuner's Long cutscene preset again, which stays compressed.
   Pre-encoded <code>.vid</code> files from earlier kits still play as before.</li>
+<li><strong>Video settings the build sets aside are named.</strong> Each global value a
+  clip's own <code>VIDOPTS_NNN</code> replaces gets a line in the build output
+  (<code>001: its own --fps 25 replaces VIDFPS=16.67</code>), and the build warns
+  about <code>VID</code> lines it would ignore: an unknown name, a clip number with
+  no source, a line it cannot read, a name set twice. See
+  <a href="video.html#the-builds-own-encode-settings">Video</a>.</li>
+<li><strong><code>--width</code> on its own now sets the picture width</strong> (4 to 320 in steps
+  of 4), its height from the source's ratio, or from <code>VIDASPECT</code> in the
+  build; before, it was ignored without <code>--aspect</code>. <code>--aspect</code> also
+  takes a preset or <code>WIDTHxHEIGHT</code> name. Check any clip line with a
+  bare <code>--width</code>.</li>
+<li><strong>Encoder options must be typed in full.</strong> A shortened option, such
+  as <code>--dith 0.3</code> for <code>--dither 0.3</code>, now stops the encode; write it out.</li>
 <li><strong>VIDTUNE 0.13.</strong> A clip with no saved settings opens on Auto (kit
   default), which encodes exactly as the build will and then shows the
   route it took. The route menu has new compressed presets (Quiet

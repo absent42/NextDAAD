@@ -66,7 +66,8 @@ All notable changes to NextDAAD are recorded here.
   where that plays more frames a second or compressed has under 10 in
   100 frames on time, with a note; a rate given with `--fps` or
   `VIDFPS` is never changed (uncompressed only where the shape keeps
-  it, else compressed with a warning). `--compressed` keeps a clip
+  it, else compressed, warned where an untyped rate would have gone
+  uncompressed). `--compressed` keeps a clip
   compressed (a warning where uncompressed would do better); `--direct`
   makes it uncompressed. A clip's own `VIDOPTS_NNN` route wins over
   `VIDOPTS`, except `--compressed` against a 256-wide global shape of
@@ -75,6 +76,13 @@ All notable changes to NextDAAD are recorded here.
   `--stream-budget`, `--budget-target`, `--byte-cap`, `--kf-cadence`,
   `--no-merge`) with a notice and encodes 256x1-192 shapes uncompressed.
   Encoder generation `sp5`: every cached encode re-encodes.
+- **Settings named, not dropped**: the build names each global video
+  value a clip's `VIDOPTS_NNN` replaces, and warns about unknown,
+  unreadable, duplicated and source-less `VID` lines. A bare `--width`
+  (4-320) now sets the width, its height from the source's ratio or the
+  build's `VIDASPECT`; `--aspect` takes a preset or `WIDTHxHEIGHT`.
+  Encoder options are no longer abbreviated. A rate above 25 warns as
+  untested. A replaced source of another size re-encodes.
 - **vidtune 0.13**: clips with no saved settings open on Auto (kit
   default), encoding as the build does; the size line names the route
   an Auto encode took. Route menu: Auto, Action at full rate (wide,

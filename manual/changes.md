@@ -46,7 +46,8 @@ game behaves, how it builds, or what the kit gives you, it is here.
   with a note saying which and why. A rate you set with `--fps` or
   `VIDFPS` is never changed: such a clip goes uncompressed only where its
   shape keeps that rate, and otherwise stays compressed at it, with a
-  warning when it cannot keep the rate. `--compressed` or `--direct` chooses
+  warning where it would have gone uncompressed had no rate been set.
+  `--compressed` or `--direct` chooses
   the route yourself, in `VIDOPTS` for a whole game or in a clip's
   `VIDOPTS_NNN`; a clip's own line wins over `VIDOPTS`, except that
   `--compressed` in a clip's line cannot override a 256-wide shape of
@@ -62,6 +63,19 @@ game behaves, how it builds, or what the kit gives you, it is here.
   which costs about 1.27 MB of card a second; for a long scene, pick
   the tuner's Long cutscene preset again, which stays compressed.
   Pre-encoded `.vid` files from earlier kits still play as before.
+- **Video settings the build sets aside are named.** Each global value a
+  clip's own `VIDOPTS_NNN` replaces gets a line in the build output
+  (`001: its own --fps 25 replaces VIDFPS=16.67`), and the build warns
+  about `VID` lines it would ignore: an unknown name, a clip number with
+  no source, a line it cannot read, a name set twice. See
+  [Video](video.md#the-builds-own-encode-settings).
+- **`--width` on its own now sets the picture width** (4 to 320 in steps
+  of 4), its height from the source's ratio, or from `VIDASPECT` in the
+  build; before, it was ignored without `--aspect`. `--aspect` also
+  takes a preset or `WIDTHxHEIGHT` name. Check any clip line with a
+  bare `--width`.
+- **Encoder options must be typed in full.** A shortened option, such
+  as `--dith 0.3` for `--dither 0.3`, now stops the encode; write it out.
 - **VIDTUNE 0.13.** A clip with no saved settings opens on Auto (kit
   default), which encodes exactly as the build will and then shows the
   route it took. The route menu has new compressed presets (Quiet
