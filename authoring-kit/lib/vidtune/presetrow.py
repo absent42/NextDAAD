@@ -101,11 +101,13 @@ class RouteMenuButton(QPushButton):
 
     route_chosen = Signal(str)
 
-    def __init__(self, context, seconds_for=None, parent=None):
+    def __init__(self, context, seconds_for=None, fps_given_for=None, parent=None):
         super().__init__(CHOOSE_TEXT, parent)
         self._context = context
         # settings -> clip length in seconds, or None when unknown
         self._seconds_for = seconds_for or (lambda settings: None)
+        # settings -> the build's vector carries --fps (presets.size_text), None: unknown
+        self._fps_given_for = fps_given_for or (lambda settings: None)
         self.setToolTip(
             "apply a route from the Video page of the manual - resets the "
             "route knobs to kit defaults first, leaving prefilter and trim "
@@ -141,7 +143,7 @@ class RouteMenuButton(QPushButton):
         after = presets.apply_route(settings, kit_base, route)
         # Auto's size is the encoder's choice: its blurb says so
         size = None if route is presets.AUTO_ROUTE \
-            else presets.size_text(after, self._seconds_for(after))
+            else presets.size_text(after, self._seconds_for(after), self._fps_given_for(after))
         item = _RouteItem(route, lines, indent=indent, top_gap=top_gap,
                           size_line=size)
         item.setToolTip(route.blurb)

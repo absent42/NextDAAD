@@ -9501,8 +9501,9 @@ def _sparse_two_screens(sps, w, h):
         frames = list(dec.decode(path))
         expect(len(frames) == 5 and all(img.shape == (h, w) for _p, img in frames),
                f"{tag} decode: {len(frames)} frames")
-        three = list(dec._iter_sparse_frames(buf, hdr))       # decode keeps three screens
-        expect(np.array_equal(frames[-1][1], three[-1][1].reshape(w, h).T), f"{tag} decode: last frame")
+        # decode keeps three screens: section 5 lands on screen 0, which holds p1
+        last = sps.from_memory(sps.apply_picture(s1, d5), w, h)
+        expect(np.array_equal(frames[-1][1], last.T), f"{tag} decode: last frame")
         expect(dec.validate(path) == [], f"{tag} validate {dec.validate(path)}")
         # refusals: decode raises, validate lists
         S = enc.raw_layout(w, h, 320)["sectors"]
@@ -9617,8 +9618,9 @@ def t17_sparse3_read_in_page():
     ops = [op for ch in plan.chunks for op in ch.ops]
     expect(ops == [("skip256", 31), ("read", 206, 50), ("page",), ("read", 0, 10), ("end",)],
            f"ops {ops}")
-    # HL model: $4000 + 31 * 256 + 206 + 50 = $6000 at the read's end
-    expect(0x4000 + 31 * 256 + 206 + 50 == 0x6000, "read ends at HL = $6000")
+    # HL model: the first read ends exactly at $6000, the page's end
+    hl = 0x4000 + 256 * ops[0][1] + ops[1][1] + ops[1][2]
+    expect(hl == 0x6000, f"read ends at HL = ${hl:04X}")
     _sparse3_check_layout(sps, plan, "page end")
     expect(np.array_equal(sps.apply_picture(prev, sps.picture_bytes(plan)), tgt), "round trip")
 
@@ -9631,13 +9633,15 @@ def t17_sparse3_refusals():
     def pic(ops):
         return bytes(ops) + bytes(512 - len(ops)) + bytes([0x5A]) * 512
 
-    for name, ops in (("read past $6000", [34, 0, 254, 256 - 10, 0, 0]),
-                      ("read below $4000 after a page op", [3, 0, 0, 254, 0, 0]),
-                      ("page op at p = 9", [3, 0] * 10 + [0, 0]),
-                      ("advance across two boundaries", [67, 0, 3, 0, 3, 0, 0, 254, 0, 0])):
+    for name, ops, word in (("read past $6000", [34, 0, 254, 256 - 10, 0, 0], "outside page"),
+                            ("read below $4000 after a page op", [3, 0, 0, 254, 0, 0], "outside page"),
+                            ("page op at p = 9", [3, 0] * 10 + [0, 0], "page 9"),
+                            ("advance across two boundaries", [67, 0, 3, 0, 3, 0, 0, 254, 0, 0],
+                             "two page boundaries")):
         try:
             sps.apply_picture(z, pic(ops))
-        except ValueError:
+        except ValueError as exc:
+            expect(word in str(exc), f"{name}: refused for {exc}")
             continue
         raise AssertionError(f"{name}: accepted")
     # controls: nine page ops, one boundary per advance, code 3 is not an end
@@ -10625,9 +10629,9 @@ _ROUTE_BODY = (r"compressed plays this clip at (\d+\.\d+) frames a second on ave
 
 
 def _on_time_body(share_txt):
-    return (f"compressed shows {share_txt} in 100 frames of this clip on time, under the 10 the "
-            f"kit's default route accepts; the uncompressed route gives it {_BF:g} frames a second "
-            f"at 320x256")
+    return (f"compressed shows {share_txt} in 100 frames of this clip on time, under the 10 in 100 "
+            f"the kit's default route accepts; the uncompressed route gives it {_BF:g} frames a "
+            f"second at 320x256")
 
 
 @contextlib.contextmanager
@@ -10648,7 +10652,8 @@ def _on_time_at(share):
 
 
 # (width, height): (stereo, mono) automatic all-full rates at 25 (ALLFULL_SCALE 1.01)
-_ALLFULL_PINS = {(320, 256): (18.92, 20.27), (320, 192): (25.0, 25.0), (320, 240): (19.96, 21.37)}
+_ALLFULL_PINS = {(320, 256): (18.92, 20.27), (320, 192): (25.0, 25.0), (320, 240): (19.96, 21.37),
+                 (280, 224): (24.49, 25.0), (256, 192): (25.0, 25.0)}
 
 
 def _allfull_holds(w, h, r, form, scale, **kw):
@@ -10968,7 +10973,14 @@ def t18_allfull_author_rate():
         expect(msg.startswith("error: the uncompressed route cannot keep 320x256 on time at 25 fps "
                               "with stereo or mono sound. 320x256 plays at up to ")
                and "the tallest picture 320 wide at 25 fps is 320x" in msg
-               and msg.endswith("Use a lower --fps or a smaller shape."), f"320x256 at 25: {msg!r}")
+               and msg.endswith("Use a lower --fps or a smaller shape, or leave --fps out for the "
+                                "fastest steady rate."), f"320x256 at 25: {msg!r}")
+        # auto at a rate stereo's pad rule breaks and mono cannot hold: both named
+        msg = _exit_text(enc.allfull_pick_sound, 320, 256, 20.37, transport_factor=1.5)
+        expect(msg.startswith("error: the uncompressed route cannot keep 320x256 on time at 20.37 fps "
+                              "with mono sound; --direct-transport-factor 1.5. Stereo sound leaves no "
+                              "room for its pad bytes at 20.37 fps. 320x256 plays at up to "),
+               f"pad and mono: {msg!r}")
         # stereo s 767 at 20.37: 1534 sound bytes leave 2 pad bytes
         msg = _exit_text(run, "c", ["--direct", "--shape", "320x192", "--fps", "20.37",
                                     "--direct-sound", "stereo"])
@@ -11103,7 +11115,12 @@ def t18_route_resolve():
                     (["--default-route", "compressed"], ("compressed", False, True)),
                     (["--no-route-fallback"], (default, False, False)),
                     (["--default-route", "compressed", "--no-route-fallback"],
-                     ("compressed", False, False))):
+                     ("compressed", False, False)),
+                    # argparse prefix spellings resolve as the full option
+                    (["--compr"], ("compressed", True, False)),
+                    (["--sparse-h", "previous"], ("compressed", True, False)),
+                    (["--default-r", "uncompressed"], ("uncompressed", False, False)),
+                    (["--no-route"], (default, False, False))):
                 got = videnc.resolve_route(argv)
                 expect(got == want, f"DEFAULT_ROUTE {default} {argv}: {got}, want {want}")
         msg = _exit_text(videnc.resolve_route, ["--compressed", "--direct"])
@@ -11222,8 +11239,15 @@ def t18_route_on_time_falls_back():
 def t18_route_on_time_threshold():
     expect(enc.ROUTE_ON_TIME_MIN == 0.10, f"ROUTE_ON_TIME_MIN {enc.ROUTE_ON_TIME_MIN}")
     for share, want in ((0.02, "2"), (0.0, "0"), (0.094, "9"), (0.099, "9.9"), (0.0999, "9.9")):
-        got = enc._route_on_time_txt(share)
+        got = enc.on_time_txt(share)
         expect(got == want, f"{share}: {got!r}, want {want!r}")
+    # the warning and the plan line under it give one figure
+    with _route_run(**_ROUTE_STILL) as run, _on_time_at(0.096):
+        rc, text, _out, r, _calls = run("w", ["--no-route-fallback"])
+        plan = [l for l in text.splitlines() if "in 100 frames arrive on time" in l]
+        expect(rc == 0 and _route_lines(text, "warning: compressed") == [f"warning: {_on_time_body('9.6')}."]
+               and len(plan) == 1 and "; 9.6 in 100 frames arrive on time;" in plan[0],
+               f"0.096 kept: {plan}:\n{text}")
     with _route_run(**_ROUTE_STILL) as run:
         with _on_time_at(0.10):
             rc, text, out, r, calls = run("a")
@@ -11279,8 +11303,8 @@ def t18_route_default_uncompressed():
 
 
 def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=(), default=False):
-    """A no-route clip whose raw encode is refused (enc.<attr> = value for the
-    run) stays compressed with one note naming reason; nothing announces
+    """A no-route clip whose all-full encode is refused (enc.<attr> = value for
+    the run) stays compressed with one note naming reason; nothing announces
     the uncompressed encode."""
     import re
     real = getattr(enc, attr)
@@ -11335,6 +11359,40 @@ def t18_route_fallback_size():
             enc.PLAYER_MAX_BYTES = real
     expect(msg.startswith("error: this uncompressed encode is") and "file ceiling" in msg,
            f"--direct: {msg!r}")
+
+
+@case(18, "route - fallback refused on other grounds keeps sparse")
+def t18_route_fallback_generic():
+    # any other all-full refusal (here the sound guarantee) keeps sparse with its first sentence
+    real = enc._sparse_guarantee
+
+    def refuse(c, form, field_t=0.0, route="compressed"):
+        if route == "uncompressed":
+            raise SystemExit(f"error: the {route} route cannot keep {form} sound fed. More.")
+        return real(c, form, field_t, route)
+    with _route_run(**_ROUTE_HEAVY) as run:
+        enc._sparse_guarantee = refuse
+        try:
+            rc, text, out, r, _calls = run("g")
+        finally:
+            enc._sparse_guarantee = real
+    want = (f", but the uncompressed route cannot write this clip at 320x256 and {_BF:g} frames a "
+            f"second (the uncompressed route cannot keep stereo sound fed){enc.ROUTE_NOTE_KEPT}")
+    notes = _route_lines(text, "note: compressed")
+    expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False
+           and len(notes) == 1 and notes[0].endswith(want), f"generic refusal: {notes}:\n{text}")
+
+
+@case(18, "route - pad rule refused up front")
+def t18_route_pad_rule():
+    # stereo s 767 at 20.37 leaves 2 pad bytes: a plain refusal before extraction
+    with _route_run(**_ROUTE_STILL) as run:
+        msg = _exit_text(run, "p", ["--compressed", "--fps", "20.37", "--direct-sound", "stereo"])
+        expect(msg == "error: the compressed route cannot carry stereo sound at 20.37 fps: a frame's "
+                      "sound leaves no room for its pad bytes. The nearest rates that can are 20.4 "
+                      "and 20.35 fps.", f"stereo: {msg!r}")
+        rc, text, out, r, calls = run("m", ["--compressed", "--fps", "20.37", "--direct-sound", "mono"])
+        expect(rc == 0 and r["mode"] == "sparse" and r["sparse_sound"] == "mono", f"mono: {text}")
 
 
 @case(18, "route - equal rate keeps sparse")

@@ -151,16 +151,35 @@ def normalize_args(tokens):
     return kept + (["--direct"] if needs_direct(kept) else [])
 
 
-def vector_route(tokens):
-    """videnc.resolve_route of a clip vector: (route, explicit, fallback), or
-    None when the encoder would refuse the vector."""
+_PARSER = []      # videnc's parser, built once: parsing does not change it
+
+
+def _parse_vector(tokens):
+    """videnc's parsed arguments of a clip vector; SystemExit when it refuses them."""
     import contextlib
     import io
     import videnc
+    if not _PARSER:
+        _PARSER.append(videnc.build_parser())
+    with contextlib.redirect_stderr(io.StringIO()):
+        return _PARSER[0].parse_known_args(["input", "output", *tokens])[0]
+
+
+def vector_route(tokens):
+    """videnc.resolve_route of a clip vector: (route, explicit, fallback), or
+    None when the encoder would refuse the vector."""
+    import videnc
     try:
-        with contextlib.redirect_stderr(io.StringIO()):
-            args = videnc.build_parser().parse_known_args(["input", "output", *tokens])[0]
-            return videnc.resolve_route(args)
+        return videnc.resolve_route(_parse_vector(tokens))
+    except SystemExit:
+        return None
+
+
+def vector_fps_given(tokens):
+    """True when a clip vector gives --fps (the encoder holds the clip to it),
+    None when the encoder would refuse the vector."""
+    try:
+        return _parse_vector(tokens).fps is not None
     except SystemExit:
         return None
 

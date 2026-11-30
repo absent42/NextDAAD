@@ -114,7 +114,7 @@ def test_no_banding_ladder_left():
 
 # -- card space ---------------------------------------------------------
 
-THIRD = ", tear-free through a third screen (80K more memory while it plays)"
+THIRD = "; every video plays tear-free through a third screen (80K more memory while it plays)"
 
 
 def _route(key):
@@ -148,6 +148,11 @@ def test_uncompressed_rate_follows_the_all_full_gate():
         "uncompressed: too much for the card at this shape and rate"
     # the fps knob's default writes no --fps token: the best fit, as the encoder
     assert presets.uncompressed_rate(dict(full, fps="25"))["fps"] == 18.92
+    # the build's vector decides: --fps 25 there (VIDFPS=25) is the author's rate, refused
+    assert presets.uncompressed_rate(dict(full, fps="25"), fps_given=True)["form"] is None
+    assert presets.size_text(dict(full, fps="25"), fps_given=True) == \
+        "uncompressed: too much for the card at this shape and rate"
+    assert presets.uncompressed_rate(dict(full, fps="22"), fps_given=False)["fps"] == 18.92
 
 
 def test_uncompressed_rate_reads_the_gate_options_in_extra():
@@ -162,7 +167,7 @@ def test_size_text_states_rate_and_clip_total():
     assert presets.size_text(after) == "uncompressed, stereo: 1.27 MB a second" + THIRD
     assert presets.size_text(after, 30.0) == (
         "uncompressed, stereo: 1.27 MB a second, about 38.0 MB for this 30.0 s clip" + THIRD)
-    assert "over the 256 MB file limit" in presets.size_text(after, 240.0)
+    assert presets.size_text(after, 240.0).endswith(" - over the 256 MB file limit" + THIRD)
 
 
 @pytest.mark.parametrize("key", ["fullrate", "action", "fullrate-tall"])
@@ -186,7 +191,8 @@ def test_fullrate_tall_description_says_mono_at_25():
 def test_size_text_for_a_compressed_route_points_at_the_encode():
     cfg, settings = _base()
     assert presets.uncompressed_rate(settings) is None
-    assert presets.size_text(settings, 30.0).startswith("compressed:")
+    assert presets.size_text(settings, 30.0) == (
+        "compressed: size depends on the footage - Encode Full shows it" + THIRD)
 
 
 def test_applied_route_round_trips_through_deviations():

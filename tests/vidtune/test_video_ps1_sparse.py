@@ -65,7 +65,7 @@ def _run(tmp_path, per_clip, vidopts="", vidroute=""):
 def _check_parity(tmp_path):
     cfg = parse_config(tmp_path / "CONFIG.BAT")
     stamp = read_generation_stamp(tmp_path)
-    assert stamp == "sp4"
+    assert stamp == "sp5"
     got_all = {}
     for clip in list_clips(tmp_path):
         want = build_arg_vector(cfg, clip.num3)
@@ -101,6 +101,19 @@ def test_vidroute_joins_the_vector_and_hash(tmp_path, vidroute):
     tail = ["--default-route", vidroute] if vidroute else []
     assert got["001"] == ["--dither", "0"] + tail
     assert got["002"] == ["--compressed"] + tail
+
+
+def test_parity_hold_256_wide_direct_preset_and_vidroute_case(tmp_path):
+    per = {"001": "--sparse-hold previous", "002": "--shape 256x192",
+           "003": "--direct --shape 280x224 --fps 25"}
+    _kit(tmp_path, per, vidroute="Uncompressed")
+    r = _run(tmp_path, per, vidroute="Uncompressed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    _cfg, got = _check_parity(tmp_path)
+    tail = ["--default-route", "uncompressed"]
+    assert got["001"] == ["--sparse-hold", "previous"] + tail
+    assert got["002"] == ["--shape", "256x192", "--direct"] + tail
+    assert got["003"] == ["--direct", "--shape", "280x224", "--fps", "25"] + tail
 
 
 def test_vidroute_bad_value_refused(tmp_path):

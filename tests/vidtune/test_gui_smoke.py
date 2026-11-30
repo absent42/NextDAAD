@@ -80,7 +80,7 @@ def test_size_line_uses_source_length(fixture_kit, qtbot, monkeypatch):
     win.settings_panel._on_route_chosen("fullrate")
     assert win.settings_panel.size_label.text() == (
         "uncompressed, stereo: 1.27 MB a second, about 25.3 MB for this 20.0 s clip"
-        ", tear-free through a third screen (80K more memory while it plays)")
+        "; every video plays tear-free through a third screen (80K more memory while it plays)")
 
 
 def _fresh_kit_window(fixture_kit, qtbot):

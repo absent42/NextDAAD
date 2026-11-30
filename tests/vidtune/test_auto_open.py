@@ -85,8 +85,8 @@ def test_picking_full_rate_is_that_preset(fixture_kit, qtbot):
     s = win.settings_panel.get_settings()
     assert s["direct"] is True and s["shape"] == "256x192"
     assert win.settings_panel.size_label.text() == (
-        "uncompressed, stereo: 1.27 MB a second, tear-free through a third screen "
-        "(80K more memory while it plays)")
+        "uncompressed, stereo: 1.27 MB a second; every video plays tear-free through a third "
+        "screen (80K more memory while it plays)")
     assert _status(win, "001") == "edited"
     win.full_ok["001"] = win.full_argv("001")
     (win.scratch_dir / "full_001.vid").write_bytes(b"FAKEVID")

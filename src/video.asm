@@ -2279,10 +2279,9 @@ vid_run:
     ; RANDOM point in the 50Hz field - so the tear line of E7 DRIFTED
     ; session to session. playvid parks a `halt` immediately before its
     ; time-constant write (video_256x192_m_palette.asm:210-213) to
-    ; phase-lock the clock to the field. The v2 CTC rates are playvid's
-    ; own exact-divide rate (vidCtcTcNxvStereo tracks the field rate
-    ; per video mode), so only the INITIAL phase was wrong - this
-    ; wait makes the tear position deterministic.
+    ; phase-lock the clock to the field. Only the start phase is fixed:
+    ; a stereo sample is 1792 T and a +3 field 567,264 T, not a whole
+    ; multiple, so the release cadence drifts against the field.
     ; MECHANISM: a frameCounter change poll, NOT halt, chosen with the
     ; code read the charter asked for. Interrupts ARE enabled here (no
     ; DI anywhere on the .orchret->arm path; the DI/EI pairs in the
@@ -2322,9 +2321,9 @@ vid_run:
 ; documented per the charter): the pacing SOURCE remains the audio
 ; clock (the v1 principle - pacing derives from audio bytes, exact
 ; for every legal file, zero long-run drift), and T9's field phase
-; lock makes that clock START at a fixed field phase; the per-mode
-; CTC tables are exact-divide against the field rate, so the release
-; cadence is field-locked end to end. Pure vblank COUNTING was
+; lock makes that clock START at a fixed field phase; the CTC rates
+; are not whole divides of the field, so the release cadence drifts
+; against it after the start. Pure vblank COUNTING was
 ; considered and rejected: the 8-bit header fps*10 field would have
 ; become load-bearing (a format reinterpretation), and any rounding
 ; between fps and bytes-per-frame would drift the free-running
@@ -12399,8 +12398,8 @@ vid_p3_ret:
     jp ovl_map_page
 
 ; The highest five consecutive BT_FREE banks with the top at most SPA_SCR_MAX and the bottom
-; at least BANK_EXP_FIRST, marked BT_USED, the first in vidSpaScr3 (Layer 2 reads NR $12's
-; bank + 16 + 0..4 and drops a pixel past bank 127 + 16). CF: none. Corrupts AF, BC, HL.
+; at least BANK_EXP_FIRST, marked BT_USED, the first in vidSpaScr3 (Layer 2 shows banks
+; NR $12 + 0..4 and drops a pixel from a bank above 111). CF: none. Corrupts AF, BC, HL.
 vid_spa_scr_alloc:
     ld hl, bankTable + SPA_SCR_MAX
     ld bc, (SPA_SCR_MAX - BANK_EXP_FIRST + 1) << 8   ; B = banks to scan, C = the run

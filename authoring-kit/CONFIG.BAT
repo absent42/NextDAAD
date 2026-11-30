@@ -109,7 +109,9 @@ REM free height at 320 wide. Smaller shapes come out at higher quality for
 REM the same data rate - see docs\video.html for which shape a clip wants.
 SET VIDASPECT=
 
-REM Frames per second for encoded cutscenes. Blank = 25. Audio floor: 10.17
+REM Frames per second for encoded cutscenes. Blank = 25 for a compressed
+REM clip; an uncompressed clip takes the fastest steady rate up to 25 that
+REM its shape keeps. Audio floor: 10.17
 REM or more, so 12.5 is available with sound (see docs\video.html).
 SET VIDFPS=
 
@@ -127,8 +129,8 @@ REM Recommended settings per kind of clip: docs\video.html "The presets".
 REM Full list: docs\reference\video-format.html, or run the encoder with --help.
 SET VIDOPTS=
 
-REM Route for every clip whose options choose none (no --direct or
-REM --compressed). Blank = the kit default; compressed or uncompressed
+REM Route for every clip whose options choose none (no --direct,
+REM --compressed or --sparse-hold). Blank = the kit default; compressed or uncompressed
 REM builds every such clip that way, for comparison. Uncompressed clips
 REM play tear-free at the fastest steady rate their shape keeps.
 SET VIDROUTE=

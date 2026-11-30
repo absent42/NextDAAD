@@ -39,8 +39,9 @@ WRAPPER = textwrap.dedent(f"""
     videnc.probe_dimensions = lambda *a, **k: (320, 256)
     _allfull = nxv2enc._encode_allfull_route
     def allfull(*a, **k):
-        open(sys.argv[2] + ".allfull", "w").close()
-        return _allfull(*a, **k)
+        report = _allfull(*a, **k)
+        open(sys.argv[2] + ".allfull", "w").close()      # written only when all-full wrote
+        return report
     nxv2enc._encode_allfull_route = allfull
     open(sys.argv[2] + ".argv.json", "w").write(json.dumps(sys.argv[1:]))
     sys.exit(videnc.main(["videnc"] + sys.argv[1:]))

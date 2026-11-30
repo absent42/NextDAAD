@@ -176,16 +176,24 @@ def main(argv=None):
     ap.add_argument("--extra-te", type=float, default=0.0)
     ap.add_argument("--extra-tb", type=float, default=0.0)
     ap.add_argument("--debug", action="store_true", help="full pictures priced for the DEBUG build")
+    ap.add_argument("--switches", action="store_true",
+                    help="add the switch counts (direct, copper, next window) and the screen and "
+                         "palette waits, as the SW and WAIT rows")
     a = ap.parse_args(argv)
-    print("clip\tsound\tframes\tpictures\tnone\tavg_fps\ton_time\tleft_out\tforced\tlate\tworst\tslips")
+    head = "clip\tsound\tframes\tpictures\tnone\tavg_fps\ton_time\tleft_out\tforced\tlate\tworst\tslips"
+    print(head + ("\tdirect\tcopper\tnext\tscr_wait\tpal_wait" if a.switches else ""))
     for p in a.clips:
         hdr, secs = read_sections(p)
         sc = a.scale_stereo if form_of(hdr) == "stereo" else a.scale_mono
         r = replay(hdr, secs, sc, a.extra_tb, extra_te=a.extra_te, sparse_scale=a.sparse_scale,
                    debug=a.debug)
-        print("%s\t%s\t%d\t%d\t%d\t%.2f\t%.3f\t%d\t%d\t%d\t%.3f\t%d" % (
+        line = "%s\t%s\t%d\t%d\t%d\t%.2f\t%.3f\t%d\t%d\t%d\t%.3f\t%d" % (
             pathlib.Path(p).stem, r["form"], r["frames"], r["pictures"], r["none"], r["avg_fps"],
-            r["on_time"], r["left_out"], r["forced"], r["late"], r["worst"], r["slips"]))
+            r["on_time"], r["left_out"], r["forced"], r["late"], r["worst"], r["slips"])
+        if a.switches:
+            line += "\t%d\t%d\t%d\t%d\t%d" % (r["direct"], r["copper"], r["next_window"],
+                                              r["screen_waits"], r["palette_waits"])
+        print(line)
     return 0
 
 

@@ -67,24 +67,19 @@ def test_resolve_skips_lfs_pointer(tmp_path):
     assert got is None or got[-1].endswith("videnc.py")
 
 
-def test_parse_auto_budget_line():
-    d = parse_progress_line(
-        "  auto-budget: --stream-budget 0.72 -> util 0.90 (target 0.90)"
-        " - 3 probes, 41.2 s")
-    assert d == {"kind": "auto-budget", "budget": 0.72, "util": 0.90}
+RETIME_LINE = "  retime: source 29.97 fps -> target 25 fps, blend"
 
 
-def test_parse_delta_stats_line():
-    d = parse_progress_line(
-        "  delta stats: budget-bound 42.4% (106/250 frames), peak 12-frame"
-        " window 100% @f88, delta-frame PSNR p10 23.37 dB")
-    assert d["kind"] == "delta-stats"
-    assert d["bound_pct"] == 42.4
-    assert d["peak_frame"] == 88
+def test_parse_retime_line():
+    assert parse_progress_line(RETIME_LINE) == {
+        "kind": "retime", "text": "source 29.97 fps -> target 25 fps, blend"}
 
 
 def test_parse_unknown_line_is_none():
     assert parse_progress_line("encoding frame 12") is None
+    # lines of the old compressed format are no longer parsed
+    assert parse_progress_line("  auto-budget: --stream-budget 0.72 -> util 0.90") is None
+    assert parse_progress_line("  delta stats: budget-bound 42.4% (106/250 frames) @f88") is None
 
 
 def test_read_report_missing(tmp_path):
@@ -102,29 +97,8 @@ def test_summarize_report_tolerant(tmp_path):
     assert s.auto_budget is None            # absent key -> None, no KeyError
 
 
-def test_parse_auto_budget_malformed_numbers_does_not_raise():
-    # Bare dot should not match due to strict regex
-    d = parse_progress_line("  auto-budget: --stream-budget . -> util 0.90")
-    assert d is None
-
-
-def test_parse_delta_stats_malformed_numbers_does_not_raise():
-    # Malformed bound percentage should not match
-    d = parse_progress_line("  delta stats: budget-bound .% (106/250 frames), peak 12-frame window 100% @f88")
-    assert d is None
-
-
 def test_parse_tolerant_never_raises_on_edge_cases():
-    # Ensure function never raises ValueError on malformed numeric input
-    test_inputs = [
-        "auto-budget: --stream-budget . -> util 0.90",
-        "auto-budget: --stream-budget .. -> util ..",
-        "delta stats: budget-bound .% peak @f.",
-        "delta stats: budget-bound 100% peak @fabc",
-        "",
-    ]
-    for inp in test_inputs:
-        # Should never raise, should return None for unparseable
+    for inp in ("retime:", "retime: ", "", "\x00"):
         result = parse_progress_line(inp)
         assert result is None or isinstance(result, dict)
 
@@ -144,7 +118,7 @@ def _fake_encoder(tmp_path, exit_code=0):
         argv = sys.argv[1:]
         out = argv[1]
         rep = argv[argv.index("--report") + 1]
-        print("  auto-budget: --stream-budget 0.72 -> util 0.90 (target 0.90) - 1 probes, 0.1 s")
+        print({RETIME_LINE!r})
         if {exit_code} == 0:
             open(out, "wb").write(b"VID")
             json.dump({{"stream_budget": 0.72}}, open(rep, "w"))
@@ -166,7 +140,7 @@ def test_encode_job_success(tmp_path, qtbot):
     assert report["stream_budget"] == 0.72
     assert out.read_bytes() == b"VID"                  # moved into place
     assert not out.with_suffix(".vid.tmp").exists()
-    assert {"kind": "auto-budget", "budget": 0.72, "util": 0.90} in events
+    assert parse_progress_line(RETIME_LINE) in events
 
 
 def test_encode_job_failure_keeps_previous(tmp_path, qtbot):
@@ -225,14 +199,15 @@ def test_encoder_warnings_show_the_route_notes():
     kept = body + ", but this clip is too long for the uncompressed route" + nxv2enc.ROUTE_NOTE_KEPT
     to_sparse = "note: this clip is too long for the uncompressed route" + nxv2enc.ROUTE_NOTE_SPARSE
     none = nxv2enc.route_none_note("320x256", 12)
-    on_time = ("note: compressed shows 2 in 100 frames of this clip on time, under the 10 the "
-               "kit's default route accepts; the uncompressed route gives it 18.92 frames a "
+    on_time = ("note: compressed shows 2 in 100 frames of this clip on time, under the 10 in 100 "
+               "the kit's default route accepts; the uncompressed route gives it 18.92 frames a "
                "second at 320x256; encoding uncompressed. --compressed keeps it compressed.")
     on_time_warn = ("warning: compressed shows 2 in 100 frames of this clip on time, under the "
-                    "10 the kit's default route accepts; the uncompressed route gives it 18.92 "
-                    "frames a second at 320x256.")
+                    "10 in 100 the kit's default route accepts; the uncompressed route gives it "
+                    "18.92 frames a second at 320x256.")
     cuts = f"note: uncompressed leaves out 2{nxv2enc.ROUTE_NOTE_CUTS}"
-    assert cuts == "note: uncompressed leaves out 2 frames where scene cuts come on consecutive frames."
+    assert cuts == ("note: uncompressed leaves out 2 frames, at scene cuts on consecutive frames "
+                    "or where a frame would be late.")
     mono_retry = ("note: stereo sound cannot keep up with this clip's scene cuts at 320x256 "
                   "and 18.89 frames a second; encoding mono sound at 20.24.")
     assert not hasattr(nxv2enc, "ROUTE_NOTE_MONO") and not hasattr(nxv2enc, "route_mono_note")
@@ -286,13 +261,12 @@ def test_encode_job_partial_line_buffering(qtbot):
             return self.data
 
     job._proc = MockProc()
-    job._proc.data = b"  auto-budget: --stream"
+    job._proc.data = RETIME_LINE[:12].encode()
     job._on_output()
     assert lines == []
-    job._proc.data = b"-budget 0.72 -> util 0.90 (target 0.90) - 1 probes, 0.1 s\n"
+    job._proc.data = RETIME_LINE[12:].encode() + b"\n"
     job._on_output()
-    assert len(lines) == 1
-    assert "auto-budget" in lines[0]
+    assert lines == [RETIME_LINE]
 
 
 def test_encode_job_double_start_raises(tmp_path, qtbot):

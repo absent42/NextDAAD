@@ -6217,7 +6217,7 @@ if ($VidSparse) {
         "VIDSP $clip $($e.name): all-full $($e.dims) at $($pr.p.fps) fps $($pr.p.sound), late $($pr.p.late), left out $($pr.p.left_out); $($chk[0])"
     }
     # 065 and 061 hold one-frame scenes: their pictures are left out (065 prints the cuts note).
-    $cutNote = @($spAll['065'].notes | Where-Object { $_ -like '*frames where scene cuts come on consecutive frames.' })
+    $cutNote = @($spAll['065'].notes | Where-Object { $_ -like '*frames, at scene cuts on consecutive frames or where a frame would be late.' })
     if (-not $cutNote -or [int]$spAll['065'].p.left_out -lt 1 -or [int]$spAll['061'].p.left_out -lt 1) {
         throw "-VidSparse 065, 061: expected one-frame scenes left out; 065 left out $($spAll['065'].p.left_out), note '$cutNote'; 061 left out $($spAll['061'].p.left_out)"
     }

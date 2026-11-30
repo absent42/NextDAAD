@@ -15,7 +15,9 @@
 #                 (width 256 or 320), or a bare display-aspect number
 #                 (e.g. 2.35, or 2,35 in a comma-decimal locale) for a
 #                 derived free height at 320 wide. Blank = full (320x256).
-#   VIDFPS      - frames per second. Blank = 25 (the encoder default).
+#   VIDFPS      - frames per second. Blank = the encoder default: 25
+#                 compressed; an uncompressed clip takes the fastest
+#                 steady rate up to 25 its shape keeps.
 #   VIDOPTS     - extra videnc options for every encode. --retime lives
 #                 here: the Next composites at 50 Hz so 25 fps is the
 #                 only cadence-clean rate, and any source that is not
@@ -242,11 +244,8 @@ if (-not $aspect -and $env:VIDPROFILE) {
         $aspect = $map[$prof]
         $shapeNote = "shape '$(if ($aspect) { $aspect } else { 'full' })'"
         if (-not $env:VIDFPS -and $profileFps.ContainsKey($prof)) {
-            # SP17 T10 circular-feed floor (nxv2enc.min_fps_for):
-            # 10.17 (2544-byte bound: 12.28; pre-T10 double-buffer
-            # halves: 24.40). Every v1 profile rate (12.5-25) sits
-            # above it, so the raise below is a no-op shim kept for
-            # safety against future floor moves.
+            # The sound floor (nxv2enc.min_fps_for) is 10.17; every v1
+            # profile rate (12.5-25) sits above it, so the raise is a no-op.
             $floor = 10.17
             $orig = $profileFps[$prof]
             $profileFpsArg = if ($orig -lt $floor) { $floor } else { $orig }

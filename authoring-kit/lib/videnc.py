@@ -113,7 +113,7 @@ RETIME_INTERMEDIATE_SCALE = 4
 
 # Route of a clip given no route option (resolve_route).
 ROUTES = ("compressed", "uncompressed")
-DEFAULT_ROUTE = "compressed"    # provisional: set after test builds
+DEFAULT_ROUTE = "compressed"    # with the fallback to uncompressed (nxv2enc._encode_sparse_route)
 
 
 def fps_arg(fps: Fraction) -> str:
@@ -389,9 +389,8 @@ def build_parser():
                           "(32-slot luminance-sorted candidate list "
                           "indexed by the same blue-noise tile), opt-in: "
                           "recovers gradients better on some content but "
-                          "loses per-pixel PSNR, carries a per-channel "
-                          "mean bias, weakens the drift/staleness "
-                          "keyframe triggers, and costs more wire bytes")
+                          "loses per-pixel PSNR and carries a per-channel "
+                          "mean bias")
     ap.add_argument("--no-merge", dest="no_merge", action="store_true",
                      help="disable the encoder-only gap-merge optimization "
                           "(SP15). Production encodes keep it ON; this is for "
@@ -467,16 +466,16 @@ def build_parser():
                           f"--compressed nor --sparse-hold (default: "
                           f"{DEFAULT_ROUTE}). compressed falls back to the "
                           f"uncompressed route when that plays more frames "
-                          f"a second or when compressed shows under 10 in "
-                          f"100 frames on time; uncompressed encodes at the "
+                          f"a second or when compressed shows under "
+                          f"{round(100 * nxv2enc.ROUTE_ON_TIME_MIN)} in 100 "
+                          f"frames on time; uncompressed encodes at the "
                           f"fastest rate up to --fps the shape keeps on time, "
                           f"compressed when none does")
     ap.add_argument("--no-route-fallback", dest="no_route_fallback",
                      action="store_true",
                      help="with the compressed default, keep the clip "
-                          "compressed and print a warning instead of "
-                          "falling back to uncompressed (on either "
-                          "condition of --default-route compressed)")
+                          "compressed where it would fall back to "
+                          "uncompressed, and print a warning instead")
     ap.add_argument("--direct-surface", dest="direct_surface",
                      choices=("auto", "256", "320"), default=None,
                      help="Layer 2 surface of a --direct picture (default: "
@@ -527,11 +526,10 @@ def build_parser():
                           "temporal denoise before scaling, an ffmpeg "
                           "filter string. Bare --prefilter means "
                           "hqdn3d=2:1.5:3:2.25 (half the hqdn3d "
-                          "defaults - conservative). Source grain is "
-                          "delta demand the wire pays for every frame; "
-                          "denoising trades a little texture for "
-                          "supply headroom. A MEASURED option for the "
-                          "authoring sitting, not a default")
+                          "defaults - conservative). Source grain "
+                          "changes pixels on every frame; denoising "
+                          "trades a little texture for fewer changed "
+                          "bytes on a grainy source")
     ap.add_argument("--kf-cadence", dest="kf_cadence", type=float,
                      default=None, metavar="SECONDS",
                      help="keyframe cadence window in seconds (default: "

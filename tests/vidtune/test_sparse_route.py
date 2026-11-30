@@ -174,6 +174,34 @@ def test_meters_follow_the_route_of_the_selected_clip(fixture_kit, qtbot):
     assert not win.metrics_bar._psnr_meter.isHidden()
 
 
+def test_meters_follow_vidroute_for_a_clip_without_a_route(fixture_kit, qtbot):
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDROUTE=uncompressed\r\n")
+    win = MainWindow(fixture_kit)
+    qtbot.addWidget(win)
+    win.select_clip("002")                      # Auto under VIDROUTE=uncompressed
+    assert win.metrics_bar._fps_meter.isHidden()
+    assert not win.metrics_bar._psnr_meter.isHidden()
+
+
+def test_size_line_refuses_the_rate_the_build_gives(fixture_kit, qtbot):
+    # VIDFPS=25 puts --fps 25 in the vector: 320x256 uncompressed is refused at it
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDFPS=25\r\nSET VIDOPTS_001=--shape full --direct\r\n")
+    win = MainWindow(fixture_kit)
+    qtbot.addWidget(win)
+    win.select_clip("001")
+    assert "--fps" in win.full_argv("001")
+    assert win.settings_panel.size_label.text() == \
+        "uncompressed: too much for the card at this shape and rate"
+
+
+def test_ontime_meter_agrees_with_the_route_warning(qtbot):
+    bar = _bar(qtbot)
+    bar.update_from(summarize_report(_report(sparse_on_time=0.096)), False, "001")
+    assert bar._ontime_meter.value.text() == "9.6 in 100 on time"
+
+
 def test_sparse_encode_pins_no_budget(fixture_kit, qtbot, monkeypatch):
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)

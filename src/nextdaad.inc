@@ -77,7 +77,7 @@ NR_INT_C0_VAL   equ %00000001 ; hardware IM2 mode: vector base (bits 7:5) 0, bit
 ; room to spare, so a range that looks generous is load-bearing. The
 ; allocator pool is whatever is left: banks 14-15, 20-23, 38-47 (38-46
 ; in DEBUG) and, when the RAM is there, 48-111. bank_table_init is the one
-; place that decides what is free, and bank_selftest (overlay0.asm bank_selftest_o) asserts
+; place that decides what is free, and bank_selftest (overlay1.asm bank_selftest_o) asserts
 ; both the count and the allocation ORDER - update those expectations
 ; whenever anything here moves, never loosen them.
 BANK_SYS_LAST   equ 8       ; 0-8 reserved: system, ULA bank 5, code bank 2
@@ -1124,7 +1124,7 @@ NXV2_COPY_DMA_MIN equ 53
 ; Ring (3a resident / 3b streaming): pool banks holding the whole
 ; file (resident) or the circular prefetch buffer (streaming). The
 ; bank list capacity covers every allocatable pool bank on a 2MB
-; machine (14-15 + 36-47 + 48-111 = 78) with margin.
+; machine (14-15 + 20-23 + 38-47 + 48-111 = 80).
 VID_RING_MAX     equ 80
 
 ; L2 SNAPSHOT/RESTORE (SP15, v0.3.0): the player snapshots the game's

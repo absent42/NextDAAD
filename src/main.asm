@@ -263,8 +263,8 @@ gfxPendPic:   db 0               ; picture + 1 a video's cache flush unstaged, 0
 ; and banks.asm is entirely pre-anchor, so 53 bytes of one-shot boot
 ; code were being paid for out of the scarcest region in the project.
 ; bank_free and data_map_page stay there; bank_alloc follows below.
-; What is free is decided HERE and asserted by debug.asm's
-; bank_selftest; the two must be changed together.
+; What is free is decided HERE and asserted by overlay1.asm's
+; bank_selftest_o; the two must be changed together.
 bank_table_init:
     ld hl, bankTable
     ld b, BANK_TABLE_SIZE

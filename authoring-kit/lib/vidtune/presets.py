@@ -134,14 +134,15 @@ def _raw_dims(settings):
     return int(w), int(h)
 
 
-THIRD_SCREEN = ", tear-free through a third screen (80K more memory while it plays)"
+THIRD_SCREEN = "; every video plays tear-free through a third screen (80K more memory while it plays)"
 
 
-def uncompressed_rate(settings):
+def uncompressed_rate(settings, fps_given=None):
     """Card cost of an uncompressed (all-full) encode, or None when not --direct:
-    dict(width, height, fps, form, frame_bytes, per_second). An fps other than
-    the knob's default (no --fps token) is the author's: allfull_pick_sound;
-    else uncompressed_best_fit up to 25. frame_bytes is padded sound plus pixel
+    dict(width, height, fps, form, frame_bytes, per_second). fps_given: the
+    build's vector carries --fps (the author's rate: allfull_pick_sound);
+    otherwise uncompressed_best_fit up to 25. None: an fps other than the
+    knob's default counts as given. frame_bytes is padded sound plus pixel
     sectors; a scene's palette sector (512 B) is not counted. form None: refused."""
     if not settings.get("direct"):
         return None
@@ -154,7 +155,8 @@ def uncompressed_rate(settings):
         nxv2enc.raw_surface(w, h, "320")
         fps_knob = settings.get("fps")
         default = next(k.default for k in KNOBS if k.name == "fps")
-        given = fps_knob not in (None, "") and str(fps_knob) != default
+        given = fps_knob not in (None, "") and (
+            str(fps_knob) != default if fps_given is None else fps_given)
         extra = list(settings.get("extra") or [])
 
         def opt(name, default):
@@ -215,12 +217,12 @@ def auto_result_text(summary, sound=None):
     return None
 
 
-def size_text(settings, seconds=None):
+def size_text(settings, seconds=None, fps_given=None):
     """One plain line on what `settings` costs on the card; `seconds` is
-    the clip's length when known."""
+    the clip's length when known; fps_given as uncompressed_rate."""
     if not settings.get("direct"):
-        return "compressed: size depends on the footage - Encode Full shows it"
-    rate = uncompressed_rate(settings)
+        return "compressed: size depends on the footage - Encode Full shows it" + THIRD_SCREEN
+    rate = uncompressed_rate(settings, fps_given)
     if rate is None:
         return "uncompressed: size unknown for this shape"
     if rate["form"] is None:
@@ -232,7 +234,7 @@ def size_text(settings, seconds=None):
         total = rate["per_second"] * float(seconds)
         text += f", about {total / _MB:.1f} MB for this {float(seconds):.1f} s clip"
         if total > nxv2enc.PLAYER_MAX_BYTES:
-            return text + THIRD_SCREEN + " - over the 256 MB file limit"
+            text += " - over the 256 MB file limit"
     return text + THIRD_SCREEN
 
 

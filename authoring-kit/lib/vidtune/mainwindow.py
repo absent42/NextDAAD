@@ -347,8 +347,9 @@ class MetricsBar(QWidget):
         if summary.on_time is None:
             self._ontime_meter.set_value("-", ghost)
         else:
+            from nxv2enc import on_time_txt
             self._ontime_meter.set_value(
-                f"{round(100 * summary.on_time)} in 100 on time",
+                f"{on_time_txt(summary.on_time)} in 100 on time",
                 theme.PHOSPHOR if summary.on_time < 0.5 else None)
         if summary.left_out is None or summary.frames is None:
             self._leftout_meter.set_value("-", ghost)
@@ -547,7 +548,8 @@ class SettingsPanel(QWidget):
         self._auto_result = None   # route an Auto encode took, until the next edit
         self.vector_for = None     # settings -> clip vector (MainWindow); None: settings alone
         self._route_button = RouteMenuButton(self._route_context,
-                                             seconds_for=self.clip_seconds)
+                                             seconds_for=self.clip_seconds,
+                                             fps_given_for=self.fps_given)
         self._route_button.route_chosen.connect(self._on_route_chosen)
         route_form = QFormLayout()
         route_form.setHorizontalSpacing(theme.GAP_PANE)
@@ -818,17 +820,27 @@ class SettingsPanel(QWidget):
         if route is not None and not route[1]:
             text = self._auto_result or presets.auto_text(route[0], route[2])
         else:
-            text = presets.size_text(settings, self.clip_seconds(settings))
+            text = presets.size_text(settings, self.clip_seconds(settings),
+                                     self.fps_given(settings))
         self.size_label.setText(text)
 
-    def _route_of(self, settings):
-        """videnc.resolve_route of the vector these settings encode with."""
+    def _vector(self, settings):
+        """The vector these settings encode with, or None when the config refuses it."""
         try:
-            tokens = self.vector_for(settings) if self.vector_for \
+            return self.vector_for(settings) if self.vector_for \
                 else settingsmodel.deviations(settings, KitConfig())
         except (ValueError, VidprofileUnsupported):
             return None
-        return settingsmodel.vector_route(tokens)
+
+    def _route_of(self, settings):
+        """videnc.resolve_route of the vector these settings encode with."""
+        tokens = self._vector(settings)
+        return None if tokens is None else settingsmodel.vector_route(tokens)
+
+    def fps_given(self, settings):
+        """True when the build's vector for these settings carries --fps; None: unknown."""
+        tokens = self._vector(settings)
+        return None if tokens is None else settingsmodel.vector_fps_given(tokens)
 
     def set_auto_result(self, text):
         """The route an encode of an Auto clip took; dropped on the next edit."""
@@ -1292,7 +1304,8 @@ class MainWindow(QMainWindow):
         # a job that hasn't run for this clip yet.
         self.metrics_bar.set_status("")
         self.metrics_bar.clear(num3)
-        self.metrics_bar.set_sparse(not settings.get("direct"))
+        route = self.settings_panel._route_of(settings)
+        self.metrics_bar.set_sparse(route[0] == "compressed" if route else not settings.get("direct"))
         self.preview.clear()
 
         if clip is None:
