@@ -214,7 +214,14 @@ def test_encoder_warnings_show_the_route_notes():
     assert on_time.endswith(nxv2enc.ROUTE_NOTE_RAW)
     assert raw.endswith("; encoding uncompressed. --compressed keeps it compressed.")
     assert kept.endswith("; keeping it compressed.")
-    shown = (raw, kept, on_time, on_time_warn, cuts)
+    # a typed rate the clip cannot keep: the warning names it
+    typed = nxv2enc.typed_rate_warning(17.86, 0.62, 25.0, "320x256", 18.92)
+    assert typed == ("warning: this clip cannot keep the 25 frames a second asked for: compressed "
+                     "plays it at 17.9 frames a second on average with 62 in 100 frames on time, "
+                     "and the uncompressed route cannot hold 320x256 at 25 (its fastest steady "
+                     "rate there is 18.92). Leave --fps out to let the encoder choose, give --fps "
+                     "18.92, or use a smaller shape.")
+    shown = (raw, kept, on_time, on_time_warn, cuts, typed)
     lines = ["  " + l for l in shown + (mono_retry,)] + ["  note: other", "OK"]
     assert encoder_warnings(lines) == list(shown)
 

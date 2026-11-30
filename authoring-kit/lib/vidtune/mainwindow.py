@@ -818,7 +818,7 @@ class SettingsPanel(QWidget):
         settings = self.get_settings()
         route = self._route_of(settings)
         if route is not None and not route[1]:
-            text = self._auto_result or presets.auto_text()
+            text = self._auto_result or presets.auto_text(settings, self.fps_given(settings))
         else:
             text = presets.size_text(settings, self.clip_seconds(settings),
                                      self.fps_given(settings))

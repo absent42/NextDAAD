@@ -6225,12 +6225,14 @@ if ($VidSparse) {
     }
     $spCutNote = $cutNote[0]
     "VIDSP 065 cuts note: $spCutNote"
-    # Host checks, not staged: built with no route under the shipped default, 045 and 054 fall
+    # Host checks, not staged: built with no route and no --fps (the kit default), 045 and 054 fall
     # back (058, 059 byte for byte), 040 and 044 stay compressed (themselves byte for byte).
     $spDefault = [ordered]@{}
     foreach ($d in @(@('045', '058', 'rate'), @('054', '059', 'on_time'), @('040', '040', $null), @('044', '044', $null))) {
         $s = $spRes[$d[0]]
-        $f = Get-SpEncode "$($d[0]) default" "$($d[0])d_$($s.e.tag)_$($s.dims)_$($s.e.sound)_default" $s.e.src $s.optv
+        $dv = @()
+        for ($i = 0; $i -lt $s.optv.Count; $i++) { if ($s.optv[$i] -eq '--fps') { $i++ } else { $dv += $s.optv[$i] } }
+        $f = Get-SpEncode "$($d[0]) default" "$($d[0])d_$($s.e.tag)_$($s.dims)_$($s.e.sound)_default" $s.e.src $dv
         $dr = Get-Content -LiteralPath "$f.json" -Raw | ConvertFrom-Json
         $hd = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
         if ($d[2]) {
@@ -6247,6 +6249,17 @@ if ($VidSparse) {
         }
         "VIDSP $($d[0]) default build: $($spDefault[$d[0]])"
     }
+    # 045 with --fps 25 and no route: the rate is kept - compressed, byte for byte 045, one warning.
+    $s = $spRes['045']
+    $f = Get-SpEncode '045 typed' "045t_$($s.e.tag)_$($s.dims)_$($s.e.sound)_typed25" $s.e.src $s.optv
+    $dr = Get-Content -LiteralPath "$f.json" -Raw | ConvertFrom-Json
+    $tw = @(Get-Content -LiteralPath "$f.log" | Where-Object { $_ -match '^\s+warning: this clip cannot keep the 25 frames a second asked for' })
+    if ($dr.route -ne 'sparse' -or $dr.route_fallback -or $dr.route_reason -ne 'fps' -or $dr.fps -ne 25 -or $tw.Count -ne 1) {
+        throw "-VidSparse 045 typed: route $($dr.route) fallback $($dr.route_fallback) reason $($dr.route_reason) fps $($dr.fps), $($tw.Count) warning(s); expected sparse at 25 with one warning"
+    }
+    if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $s.file -Algorithm SHA256).Hash) { throw "-VidSparse 045 typed: kept compressed but differs from 045" }
+    $spDefault['045t'] = 'with --fps 25 kept compressed at 25, byte-identical to 045, warned'
+    "VIDSP 045 with --fps 25: $($spDefault['045t']) - $($tw[0].Trim())"
     $spFalls = @($spRes.Keys | Where-Object { $spRes[$_].p.default -eq 'fallback' })
     "VIDSP fall back with no route under the shipped default: $(if ($spFalls) { $spFalls -join ' ' } else { 'none' })"
     # 056: a part 2 sparse clip (flags 33) the player must refuse; copied once from the last

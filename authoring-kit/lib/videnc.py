@@ -21,7 +21,8 @@ cinema scope), correcting for Layer 2 mode-1's non-square pixels
 (nxv2enc.derive_free_height). --fps is independent of shape - default
 25 compressed; uncompressed (--direct, or the fallback) with no --fps,
 the fastest rate up to 25 the shape keeps on time
-(nxv2enc.uncompressed_best_fit).
+(nxv2enc.uncompressed_best_fit). A given --fps is never changed: the
+fallback writes uncompressed only at it, else warns.
 
 Audio: 15625 Hz, chosen so the CTC time constant divides cleanly on
 every video mode (nxv2enc.RATE_STEREO); stereo or mono on either route
@@ -343,7 +344,9 @@ def build_parser():
                           "derive_free_height; overrides --shape")
     ap.add_argument("--fps", type=float, default=None,
                      help="frames per second (default: 25; with --direct, the "
-                          "fastest rate up to 25 at which the shape keeps up)")
+                          "fastest rate up to 25 at which the shape keeps up). "
+                          "A rate given here is never changed: a clip that "
+                          "cannot keep it gets a warning")
     ap.add_argument("--retime", choices=list(RETIME_MODES),
                      default=RETIME_MODE_DEFAULT,
                      help="how to resample the source in TIME when its "
@@ -414,7 +417,8 @@ def build_parser():
                           f"fastest rate the shape keeps when that plays "
                           f"more frames a second or compressed shows under "
                           f"{round(100 * nxv2enc.ROUTE_ON_TIME_MIN)} in 100 "
-                          f"frames on time")
+                          f"frames on time; with --fps, uncompressed only at "
+                          f"that rate, else compressed with a warning")
     ap.add_argument("--direct-surface", dest="direct_surface",
                      choices=("auto", "256", "320"), default=None,
                      help="Layer 2 surface of a --direct picture (default: "

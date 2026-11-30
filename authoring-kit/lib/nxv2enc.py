@@ -4233,7 +4233,7 @@ class BuildReport:
     route: str = ""                     # "sparse", "allfull" or "raw"
     route_fallback: bool = False
     uncompressed_fps: float = None
-    route_reason: str = None            # fallback written on "rate" or "on_time"; else None
+    route_reason: str = None            # fallback written on "rate" or "on_time"; "fps": kept, warned
 
 
 def _sparse_report_keys(report):
@@ -6181,6 +6181,36 @@ def _route_fps_txt(avg, best):
     return f"{avg:.{d}f}", f"{best:.{d}f}"
 
 
+def _typed_allfull(width, height, fps, sound, **kw):
+    """(fps, form) when the uncompressed route holds an author's rate at this
+    shape (allfull_pick_sound, x1.00, as --direct --fps), else None."""
+    import contextlib
+    import io
+    try:
+        raw_surface(width, height, 320)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return float(fps), allfull_pick_sound(width, height, fps, sound, **kw)[0]
+    except SystemExit:
+        return None
+
+
+def typed_rate_warning(avg, on_time, fps, shape_txt, fit):
+    """The warning of a clip kept compressed because the uncompressed route
+    cannot hold the author's rate; fit is uncompressed_best_fit's rate or None."""
+    fps_txt = f"{float(fps):g}"
+    if _route_below(avg, fps):
+        avg_txt = _route_fps_txt(avg, fps)[0]
+    else:
+        avg_txt = f"{avg:.{max(1, len(fps_txt.partition('.')[2]))}f}"
+    tail = (f" (its fastest steady rate there is {fit:g}). Leave --fps out to let the encoder "
+            f"choose, give --fps {fit:g}, or use a smaller shape." if fit else
+            f" or at any steady rate below it. Leave --fps out to let the encoder choose, or use "
+            f"a smaller shape.")
+    return (f"warning: this clip cannot keep the {fps_txt} frames a second asked for: compressed "
+            f"plays it at {avg_txt} frames a second on average with {on_time_txt(on_time)} in 100 "
+            f"frames on time, and the uncompressed route cannot hold {shape_txt} at {fps_txt}{tail}")
+
+
 def _try_allfull_route(src_path, out_path, width, height, best, route_info, **kw):
     """The all-full route at an automatic best fit (rate, form): (report, held
     lines) when it writes the clip, (None, reason) when it refuses. Every
@@ -6318,8 +6348,10 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     sound) against uncompressed_best_fit: below its rate, or under
     ROUTE_ON_TIME_MIN on time, fallback writes all-full at the best fit instead
     (kept sparse when that refuses, _try_allfull_route), else a warning. With
-    fallback, direct_transport_factor and stall_budget reach the best fit and
-    the all-full encode, as --direct with them writes."""
+    fallback and an author's fps the comparison is against fps itself: all-full
+    only at fps where it holds (_typed_allfull), else sparse with
+    typed_rate_warning. With fallback, direct_transport_factor and stall_budget
+    reach the best fit and the all-full encode, as --direct with them writes."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     if route not in (None, "compressed"):
@@ -6342,7 +6374,15 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     elif direct_transport_factor is not None or stall_budget != "off":
         print("  note: --direct-transport-factor and --stall-budget have no effect on a clip "
               "kept compressed")
-    best = uncompressed_best_fit(width, height, fps_val, sound, **raw_kw) if route else None
+    # an author's rate (fps given, no route): uncompressed only at that rate, else kept and warned
+    typed = route == "compressed" and fallback and fps is not None
+    fit = None
+    if typed:
+        best = _typed_allfull(width, height, fps_val, sound, **raw_kw)
+        if best is None:
+            fit = uncompressed_best_fit(width, height, fps_val, sound, **raw_kw)
+    else:
+        best = uncompressed_best_fit(width, height, fps_val, sound, **raw_kw) if route else None
     full_kw = dict(start=start, duration=duration, ffmpeg=ffmpeg, dither_amp=amp,
                    dither_mode=dmode, retime=retime, prefilter=prefilter, report_path=report_path,
                    direct_transport_factor=direct_transport_factor if raw_kw else None,
@@ -6369,7 +6409,35 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
         ex = extract(1)
         tl = sparse_timeline(ex["orig"], scenes[0], form, amp, hold, palettes=scenes[1],
                              dither_mode=dmode, fps=fps_val)
-    if route == "compressed" and best:
+    poor = typed and (_route_below(tl.avg_fps, fps_val) or tl.on_time < ROUTE_ON_TIME_MIN)
+    if typed and not best:
+        info["uncompressed_fps"] = fit[0] if fit else None
+        if poor:
+            info["route_reason"] = "fps"
+            print(f"  {typed_rate_warning(tl.avg_fps, tl.on_time, fps_val, shape_txt, fit and fit[0])}")
+    elif typed:
+        info["uncompressed_fps"] = best[0]
+        if poor:
+            keeps = f"the uncompressed route keeps {shape_txt} at"
+            if _route_below(tl.avg_fps, fps_val):
+                reason = "rate"
+                avg_txt, rate_txt = _route_fps_txt(tl.avg_fps, fps_val)
+                body = (f"compressed plays this clip at {avg_txt} frames a second on average, below "
+                        f"the {rate_txt} asked for; {keeps} {fps_val:g} frames a second")
+            else:
+                reason = "on_time"
+                body = (f"compressed shows {on_time_txt(tl.on_time)} in 100 frames of this clip on "
+                        f"time, under the {round(100 * ROUTE_ON_TIME_MIN)} in 100 the kit's default "
+                        f"route accepts; {keeps} the {fps_val:g} frames a second asked for")
+            report, held = _try_allfull_route(src_path, out_path, width, height, best,
+                                              dict(route_fallback=True, uncompressed_fps=best[0],
+                                                   route_reason=reason), **full_kw)
+            if report:
+                print(f"  note: {body}{ROUTE_NOTE_RAW}")
+                sys.stdout.write(held)
+                return report
+            print(f"  note: {body}, but {held}{ROUTE_NOTE_KEPT}")
+    elif route == "compressed" and best:
         info["uncompressed_fps"] = best[0]
         body = None
         if _route_below(tl.avg_fps, best[0]):
@@ -6397,6 +6465,12 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
             print(f"  note: {body}, but {held}{ROUTE_NOTE_KEPT}")
     if form in pad:
         raise SystemExit(_pad_refusal("compressed", fps_val, (form,)))
+    if raw_kw:
+        names = [n for n, k in (("--direct-transport-factor", "transport_factor"),
+                                ("--stall-budget", "stall_budget")) if k in raw_kw]
+        print(f"  note: {' and '.join(names)} applied only to the uncompressed comparison; the "
+              f"clip stays compressed, where {'it has' if len(names) == 1 else 'they have'} "
+              f"no effect.")
     print(f"  compressed: {width}x{height}, {form} sound, colours held steady against the "
           f"{'screen being painted' if hold == 'hidden' else 'previous picture'}")
     return _encode_sparse(ex, width, height, fps_val, out_path, sound=form, hold=hold,
@@ -6693,7 +6767,8 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     sparse plan with uncompressed_best_fit: average rate below it, or on-time
     share under ROUTE_ON_TIME_MIN, and fallback True writes all-full at that
     rate instead with a note (sparse kept, second note, when all-full refuses
-    the clip); fallback False writes sparse with a warning. Report fields
+    the clip); fallback False writes sparse with a warning. fallback True with
+    fps given: the rate is never changed (_encode_sparse_route). Report fields
     route, route_fallback, uncompressed_fps, route_reason.
 
     dither (--dither): dither strength, a float 0.0-1.0. In the default

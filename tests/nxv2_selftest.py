@@ -11561,6 +11561,132 @@ def t18_route_cadence_note():
                f"compressed: {r['mode']}:\n{text}")
 
 
+def _typed_warning(avg_txt, ot_txt, fps_txt, shape="320x256", fit=_BF):
+    tail = (f" (its fastest steady rate there is {fit:g}). Leave --fps out to let the encoder "
+            f"choose, give --fps {fit:g}, or use a smaller shape." if fit else
+            f" or at any steady rate below it. Leave --fps out to let the encoder choose, or use "
+            f"a smaller shape.")
+    return (f"warning: this clip cannot keep the {fps_txt} frames a second asked for: compressed "
+            f"plays it at {avg_txt} frames a second on average with {ot_txt} in 100 frames on "
+            f"time, and the uncompressed route cannot hold {shape} at {fps_txt}{tail}")
+
+
+@case(18, "route - typed rate never changed: kept compressed with a warning")
+def t18_route_typed_kept_warns():
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, calls = run("a", ["--fps", "25"])
+        avg_txt = enc._route_fps_txt(r["sparse_avg_fps"], 25.0)[0]
+        want = _typed_warning(avg_txt, enc.on_time_txt(r["sparse_on_time"]), "25")
+        expect(_route_lines(text, "warning:") == [want] and not _route_lines(text, "note: compressed"),
+               f"want {want!r}:\n{text}")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse" and r["fps"] == 25.0
+               and r["route_fallback"] is False and r["route_reason"] == "fps"
+               and r["uncompressed_fps"] == _BF and calls["allfull"] == 0
+               and all(c[2] == 25.0 for c in calls["extract"])
+               and enc.unpack_header(out.read_bytes()[:512])["fps_x10"] == 250,
+               f"report {r['mode']} {r['fps']} {r.get('route_reason')}, calls {calls}")
+    # on-time trigger: the same warning, the plan's own figures
+    with _route_run(**_ROUTE_STILL) as run, _on_time_at(0.02):
+        rc, text, out, r, calls = run("b", ["--fps", "25"])
+        avg = r["sparse_avg_fps"]
+        avg_txt = (enc._route_fps_txt(avg, 25.0)[0] if enc._route_below(avg, 25.0) else f"{avg:.1f}")
+        expect(rc == 0 and r["mode"] == "sparse" and calls["allfull"] == 0
+               and _route_lines(text, "warning:") == [_typed_warning(avg_txt, "2", "25")],
+               f"on time:\n{text}")
+    # nothing uncompressed holds at all: no rate to offer
+    real = enc.uncompressed_best_fit
+    enc.uncompressed_best_fit = lambda *a, **k: None
+    try:
+        with _route_run(**_ROUTE_HEAVY) as run:
+            rc, text, out, r, calls = run("c", ["--fps", "25"])
+    finally:
+        enc.uncompressed_best_fit = real
+    w = _route_lines(text, "warning:")
+    expect(rc == 0 and r["mode"] == "sparse" and r["uncompressed_fps"] is None and len(w) == 1
+           and w[0].endswith(" or at any steady rate below it. Leave --fps out to let the encoder "
+                             "choose, or use a smaller shape."), f"no fit:\n{text}")
+
+
+@case(18, "route - typed rate falls back only at that rate")
+def t18_route_typed_falls_back():
+    with _route_run(**_ROUTE_HEAVY) as run, _on_time_at(0.02):
+        rc, text, out, r, calls = run("a", ["--fps", "16.67"])
+        note = (f"note: compressed shows 2 in 100 frames of this clip on time, under the 10 in 100 the "
+                f"kit's default route accepts; the uncompressed route keeps 320x256 at the 16.67 "
+                f"frames a second asked for{enc.ROUTE_NOTE_RAW}")
+        expect(_route_lines(text, "note: compressed") == [note] and not _route_lines(text, "warning:"),
+               f"the note names the rate kept:\n{text}")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 16.67 and r["route_fallback"] is True
+               and r["route_reason"] == "on_time" and r["uncompressed_fps"] == 16.67
+               and calls["extract"][-1] == (320, 256, 16.67, 2), f"report {r}, calls {calls}")
+        rc, text2, out2, r2, _c = run("b", ["--direct", "--fps", "16.67"])
+        pics = [[img for _p, img in dec.decode(p)] for p in (out, out2)]
+        expect(rc == 0 and out2.read_bytes()[:512] == out.read_bytes()[:512]
+               and len(pics[0]) == len(pics[1])
+               and all(np.array_equal(a, b) for a, b in zip(*pics)), "fallback differs from --direct")
+    # 320x192 holds 25: a plan below it falls back at 25, the rate note naming it
+    with _route_run(**_ROUTE_HEAVY) as run:
+        real = enc.sparse_timeline
+
+        def slow(*a, **kw):
+            tl = real(*a, **kw)
+            if not kw.get("all_full"):
+                tl.avg_fps = 20.0
+            return tl
+        enc.sparse_timeline = slow
+        try:
+            rc, text, out, r, calls = run("c", ["--fps", "25", "--shape", "320x192"])
+        finally:
+            enc.sparse_timeline = real
+        notes = _route_lines(text, "note: compressed")
+        expect(len(notes) == 1 and notes[0].endswith(
+                   f", below the 25.0 asked for; the uncompressed route keeps 320x192 at 25 frames a "
+                   f"second{enc.ROUTE_NOTE_RAW}"), f"rate note:\n{text}")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 25.0 and r["route_reason"] == "rate"
+               and calls["extract"][-1][:3] == (320, 192, 25.0), f"report {r}, calls {calls}")
+
+
+@case(18, "route - typed rate with a fine plan stays compressed quietly")
+def t18_route_typed_fine():
+    with _route_run(**_ROUTE_HEAVY) as run:
+        # 320x256 holds 16.67 uncompressed; the plan keeps it
+        rc, text, out, r, calls = run("a", ["--fps", "16.67"])
+        expect(rc == 0 and r["mode"] == "sparse" and r["route_reason"] is None
+               and r["uncompressed_fps"] == 16.67 and calls["allfull"] == 0
+               and not _route_lines(text, "warning:") and not _route_lines(text, "note: compressed"),
+               f"16.67:\n{text}")
+        # 25 does not hold uncompressed; a plan at 25 needs no warning
+        counted = enc.sparse_timeline
+
+        def at_rate(*a, **kw):
+            tl = counted(*a, **kw)
+            if not kw.get("all_full"):
+                tl.avg_fps, tl.on_time = 25.0, 1.0
+            return tl
+        enc.sparse_timeline = at_rate
+        try:
+            rc, text, out, r, calls = run("b", ["--fps", "25"])
+        finally:
+            enc.sparse_timeline = counted
+        expect(rc == 0 and r["mode"] == "sparse" and r["route_reason"] is None
+               and r["uncompressed_fps"] == _BF and not _route_lines(text, "warning:"),
+               f"25:\n{text}")
+
+
+@case(18, "route - no typed rate unchanged and raw options kept compressed are named")
+def t18_route_untyped_and_raw_options():
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, _c = run("a")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == _BF and r["route_reason"] == "rate",
+               f"no --fps: {r['mode']} {r['fps']}")
+    # options for the uncompressed limits on a clip the default route keeps compressed: named
+    with _route_run(**_ROUTE_STILL) as run:
+        rc, text, out, r, _c = run("b", ["--fps", "16.67", "--stall-budget", "measured"])
+        expect(rc == 0 and r["mode"] == "sparse" and _route_lines(text, "note: --stall-budget") == [
+            "note: --stall-budget applied only to the uncompressed comparison; the clip stays "
+            "compressed, where it has no effect."], f"kept compressed:\n{text}")
+
+
 def main():
     passed, failed, skipped = 0, 0, 0
     last_step = None

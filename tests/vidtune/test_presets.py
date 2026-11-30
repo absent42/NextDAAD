@@ -155,6 +155,21 @@ def test_uncompressed_rate_follows_the_all_full_gate():
     assert presets.uncompressed_rate(dict(full, fps="22"), fps_given=False)["fps"] == 18.92
 
 
+def test_auto_text_with_a_typed_rate_never_promises_another():
+    _cfg, auto = _base()
+    plain = presets.auto_text()
+    assert presets.auto_text(dict(auto, fps="25"), fps_given=False) == plain
+    assert presets.auto_text(dict(auto, fps="25"), fps_given=True) == (
+        "Auto (kit default): compressed at 25 frames a second; the uncompressed route cannot "
+        "hold this shape at 25, so a clip that cannot keep that rate gets a warning - Encode "
+        "Full shows it")
+    assert presets.auto_text(dict(auto, fps="16.67"), fps_given=True) == (
+        "Auto (kit default): compressed at 16.67 frames a second, or uncompressed at 16.67 "
+        "where compressed plays fewer frames a second or few on time - Encode Full shows which")
+    assert presets.auto_text(dict(auto, fps="25", shape="16:9"), fps_given=True).startswith(
+        "Auto (kit default): compressed at 25 frames a second, or uncompressed at 25 ")
+
+
 def test_uncompressed_rate_reads_the_gate_options_in_extra():
     _cfg, full = _base(direct=True, shape="full")
     plain = presets.uncompressed_rate(full)["fps"]

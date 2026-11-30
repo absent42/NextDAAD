@@ -136,6 +136,23 @@ def _raw_dims(settings):
 THIRD_SCREEN = "; every video plays tear-free through a third screen (80K more memory while it plays)"
 
 
+def _raw_opts(settings):
+    """(sound wanted, uncompressed gate kw) from the knobs and the extra options."""
+    extra = list(settings.get("extra") or [])
+
+    def opt(name, default):
+        return extra[extra.index(name) + 1] if name in extra[:-1] else default
+
+    want = settings.get("direct_sound") or opt("--direct-sound", "auto")
+    kw = {}
+    tf = opt("--direct-transport-factor", None)
+    if tf is not None:
+        kw["transport_factor"] = float(tf)
+    if opt("--stall-budget", "off") != "off":
+        kw["stall_budget"] = opt("--stall-budget", "off")
+    return want, kw
+
+
 def uncompressed_rate(settings, fps_given=None):
     """Card cost of an uncompressed (all-full) encode, or None when not --direct:
     dict(width, height, fps, form, frame_bytes, per_second). fps_given: the
@@ -156,18 +173,7 @@ def uncompressed_rate(settings, fps_given=None):
         default = next(k.default for k in KNOBS if k.name == "fps")
         given = fps_knob not in (None, "") and (
             str(fps_knob) != default if fps_given is None else fps_given)
-        extra = list(settings.get("extra") or [])
-
-        def opt(name, default):
-            return extra[extra.index(name) + 1] if name in extra[:-1] else default
-
-        want = settings.get("direct_sound") or opt("--direct-sound", "auto")
-        kw = {}
-        tf = opt("--direct-transport-factor", None)
-        if tf is not None:
-            kw["transport_factor"] = float(tf)
-        if opt("--stall-budget", "off") != "off":
-            kw["stall_budget"] = opt("--stall-budget", "off")
+        want, kw = _raw_opts(settings)
         fps, form = float(fps_knob) if given else 25.0, None
         with contextlib.redirect_stdout(io.StringIO()):
             if given:
@@ -190,8 +196,28 @@ def uncompressed_rate(settings, fps_given=None):
     return out
 
 
-def auto_text():
-    """The size line of a clip with no route: the kit default."""
+def auto_text(settings=None, fps_given=None):
+    """The size line of a clip with no route: the kit default. fps_given (the
+    build's vector carries --fps): the encoder keeps that rate, uncompressed
+    only where the shape holds it (nxv2enc._typed_allfull)."""
+    fps = (settings or {}).get("fps")
+    if fps_given and fps not in (None, ""):
+        import nxv2enc
+        try:
+            w, h = _raw_dims(settings)
+            want, kw = _raw_opts(settings)
+            rate = float(fps)
+            holds = nxv2enc._typed_allfull(w, h, rate, want, **kw) is not None
+        except (SystemExit, ValueError, KeyError, TypeError):
+            holds = None
+        if holds is not None:
+            if holds:
+                return (f"{AUTO_LABEL}: compressed at {rate:g} frames a second, or uncompressed "
+                        f"at {rate:g} where compressed plays fewer frames a second or few on "
+                        f"time - Encode Full shows which")
+            return (f"{AUTO_LABEL}: compressed at {rate:g} frames a second; the uncompressed "
+                    f"route cannot hold this shape at {rate:g}, so a clip that cannot keep that "
+                    f"rate gets a warning - Encode Full shows it")
     return (f"{AUTO_LABEL}: compressed, or uncompressed where that plays more frames a "
             f"second or compressed shows few frames on time - Encode Full shows which")
 

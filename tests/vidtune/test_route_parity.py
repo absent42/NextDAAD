@@ -64,11 +64,11 @@ def route_kit(tmp_path):
 
 
 def _build(kit):
-    """video.ps1 as BUILD.BAT runs it; per-clip options from the saved config."""
+    """video.ps1 as BUILD.BAT runs it; per-clip options and VIDFPS from the saved config."""
     cfg = parse_config(kit / "CONFIG.BAT")
     per = cfg.per_clip.get("001", "")
     ffmpeg = kit / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe"
-    cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT=''; $env:VIDFPS=''; $env:VIDOPTS='';"
+    cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT=''; $env:VIDFPS='{cfg.vid_fps}'; $env:VIDOPTS='';"
            f"$env:VIDPROFILE=''; $env:FFMPEG='{ffmpeg}';"
            f"$env:VIDOPTS_001='{per}'; & '{kit / 'lib' / 'video.ps1'}'; exit $LASTEXITCODE")
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
@@ -190,3 +190,39 @@ def test_compressed_knob_stays_compressed_with_the_warning(route_kit, qtbot, mon
     assert parse_config(kit / "CONFIG.BAT").per_clip["001"] == "--compressed"
     assert any(l.startswith("001: warning: compressed plays this clip at")
                for l in _box(win).splitlines()), _box(win)
+
+
+TYPED = "warning: this clip cannot keep the 25 frames a second asked for: "
+
+
+def test_typed_rate_kept_and_warned_as_the_build(route_kit, qtbot, monkeypatch):
+    # VIDFPS=25 on an untouched clip: the rate is kept, compressed, with the warning
+    kit = route_kit
+    (kit / "CONFIG.BAT").write_text(
+        "SET TOOLSDIR=tools\r\nSET VIDASPECT=\r\nSET VIDFPS=25\r\nSET VIDOPTS=\r\n", newline="")
+    vid, side = kit / "VIDEO" / "001.vid", kit / "VIDEO" / "001.vid.args"
+    stamp = read_generation_stamp(kit)
+    want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
+    assert want_args == ["--fps", "25"]
+    out = _build(kit)
+    ref, ref_hash = vid.read_bytes(), side.read_text().strip()
+    assert ref_hash == arg_hash(stamp, want_args)
+    assert _flags(vid) == 0x73 and not Path(str(vid) + ".allfull").exists(), out
+    assert sum(l.strip().startswith(TYPED) for l in out.splitlines()) == 1, out
+    vid.unlink()
+    side.unlink()
+    win = _window(kit, qtbot, monkeypatch)
+    assert win.full_argv("001") == want_args
+    assert win.settings_panel.size_label.text().startswith(
+        "Auto (kit default): compressed at 25 frames a second; the uncompressed route cannot")
+    win.on_encode_full()
+    _wait(win, qtbot)
+    full = win.scratch_dir / "full_001.vid"
+    assert full.read_bytes() == ref and not Path(str(full) + ".allfull").exists()
+    assert sum(l.startswith(TYPED) for l in _box(win).splitlines()) == 1, _box(win)
+    assert win.settings_panel.size_label.text().startswith(
+        "Auto (kit default): this encode came out compressed, ")
+    win.stamp = stamp
+    win.on_accept()
+    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    assert "encoding 001.mp4" not in _build(kit)
