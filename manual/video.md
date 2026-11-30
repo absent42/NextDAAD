@@ -58,7 +58,8 @@ is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 [Mono sound](#mono-sound)). A mono source is converted to stereo for a
 stereo clip, and a stereo source is mixed down for a mono one. Sources
 are centre-cropped to the shape's width-to-height proportion and then
-scaled, never stretched to fit or padded with bars. With no shape option
+scaled, never stretched to fit or padded with bars; a source with
+non-square pixels is cropped as it is displayed. With no shape option
 at all, a clip is `full`: the source is centre-cropped to 320:256 and
 scaled to 320x256.
 
@@ -76,8 +77,9 @@ multiple of 4, by any height from 1 to 256, is a valid shape (`320x150`,
 target displayed aspect ratio - `--aspect 2.35` gives true cinema scope,
 with the 320-wide screen's non-square pixels corrected for
 automatically. `--aspect` also takes a preset or `WIDTHxHEIGHT` name,
-meaning that shape's ratio as the Next shows it: `--width 256 --aspect
-16:9` is a 16:9 picture 256 wide. It pairs with `--width` (320 if you
+meaning that shape's ratio as the Next shows it (a 256-wide shape of 193
+lines or more is measured on the 320-wide screen it plays on): `--width
+256 --aspect 16:9` is a 16:9 picture 256 wide. It pairs with `--width` (320 if you
 leave `--width` out).
 
 **`--width` on its own** takes its height from the source's own
@@ -90,8 +92,10 @@ displayed ratio, and the encoder says what it worked out:
 In the build, where `VIDASPECT` (or a `--shape` or `--aspect` in
 `VIDOPTS`) sets a shape for every clip, a clip's bare `--width` takes
 its height from that shape's ratio instead, and the build says so
-(section 3). A source too tall for the width is limited to 256 lines,
-with a note that the picture is then not at the source's ratio. With
+(section 3). A source too tall for the width is limited to 192 lines at
+width 256 and 256 lines at any other width, with a note that the
+picture is then not at the source's ratio; so a bare `--width 256` is
+always 192 lines or fewer, and always uncompressed (below). With
 `--shape` beside it, `--width` is set aside, because the shape sets both
 width and height:
 
@@ -388,6 +392,7 @@ without a word. Each warning names the line and the file:
 | `warning: VIDOPTS_007 (in MYGAME.CFG) is for clip 007, but VIDEO has no 007.mp4 or .mkv; it is ignored` | A clip's line with no source to encode. Check the number, or remove the line. |
 | `warning: MYGAME.CFG line 8 is not read: 'SET VIDOPTS_001 =--direct' - write it as SET NAME=value, with no space before the =` | A line the build cannot read, so it has no effect. |
 | `warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'` | The same name twice in one file. Only the last one counts; remove the other. |
+| `warning: VIDOPTS in MYGAME.CFG uses %VIDOPTS%, which the build does not expand - it is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line` | The build reads each value as written and does not expand a `%NAME%` in it, so `SET VIDOPTS=%VIDOPTS% --prefilter` does not add to an earlier `VIDOPTS`. Put all the options on one line. |
 
 A clip whose options give neither `--compressed` nor `--direct` takes
 the build's rule in section 2. To keep every clip compressed with no
@@ -402,6 +407,24 @@ to order: a `VIDOPTS_NNN` that sets its own `--shape` or `--aspect`
 always wins, because the build leaves `VIDASPECT` out for that video. A
 bare `--width` in `VIDOPTS_NNN` keeps the global shape's ratio and takes
 its height from it.
+
+Two global settings that disagree, and an option given twice in one
+line, are named as well. `VIDOPTS` comes after `VIDASPECT` and `VIDFPS`,
+so its `--fps` or `--shape` is the one used, except that an `--aspect`
+always wins over a `--shape`; within one line the last of a repeated
+option is used. The build prints a line for each, once per build for the
+global settings and per clip for a clip's own line:
+
+```
+  note: --fps 25 in VIDOPTS replaces VIDFPS=20
+  note: --shape scope in VIDOPTS replaces VIDASPECT=16:9
+  note: VIDASPECT=2.35 replaces --shape scope in VIDOPTS
+  note: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS
+  001: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS_001
+```
+
+The tuner shows the same lines: the global ones above the clip list, a
+clip's own in its notes.
 
 The `.vid` beside the source is an encode cache. A clip re-encodes by
 itself when:

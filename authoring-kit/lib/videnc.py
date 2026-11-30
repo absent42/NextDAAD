@@ -22,7 +22,8 @@ cinema scope), correcting for Layer 2 mode-1's non-square pixels
 25 compressed; uncompressed (--direct, or the fallback) with no --fps,
 the fastest rate up to 25 the shape keeps on time
 (nxv2enc.uncompressed_best_fit). A given --fps is never changed: the
-fallback writes uncompressed only at it, else warns.
+fallback writes uncompressed only at it, and warns where, with no rate
+given, the clip would have gone uncompressed.
 
 Audio: 15625 Hz, chosen so the CTC time constant divides cleanly on
 every video mode (nxv2enc.RATE_STEREO); stereo or mono on either route
@@ -31,8 +32,8 @@ stereo clip. Samples/frame = round(rate/fps) - the achieved rate
 drifts a few Hz from nominal on some fps values.
 
 Cropping: the source's own pixel dimensions are always probed (ffmpeg
--i stderr) and compared against the target shape's aspect ratio
-(width/height, square-pixel assumption). If they differ, the source is
+-i stderr) and, as displayed (its sample aspect, [SAR a:b], applied),
+compared against the target shape's width/height. If they differ, the source is
 CENTER-CROPPED to the shape's exact aspect before scaling - never
 stretched/squashed. See compute_center_crop's own docstring for the
 exact arithmetic.
@@ -63,6 +64,7 @@ override with --ffmpeg).
 """
 
 import argparse
+import errno
 import os
 import re
 import subprocess
@@ -116,14 +118,14 @@ def run_ffmpeg(ffmpeg, args, what):
     return proc.stdout
 
 
-def _probe_stderr(ffmpeg, input_path):
+def _probe_stderr(ffmpeg, input_path, timeout=None):
     """Runs ffmpeg -i <input_path> with no output and returns its stderr
     banner text (source info: dimensions, stream list) - the single
     shared probe invocation behind probe_dimensions and probe_has_audio,
     so a caller needing both only pays for one ffmpeg process."""
     probe = subprocess.run(
         [str(ffmpeg), "-i", str(input_path)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     return probe.stderr.decode("utf-8", "replace")
 
 
@@ -272,10 +274,23 @@ def retime_plan(src_fps, target_fps, width, height, mode=RETIME_MODE_DEFAULT):
                     f"{inter_w}x{inter_h})")
 
 
-def compute_center_crop(src_w, src_h, target_w, target_h):
+def probe_sample_aspect(ffmpeg, input_path, stderr=None):
+    """The source's sample (pixel) aspect as a Fraction from the banner's
+    [SAR a:b ...]; 1 when the banner gives none."""
+    if stderr is None:
+        stderr = _probe_stderr(ffmpeg, input_path)
+    w, h = probe_dimensions(ffmpeg, input_path, stderr=stderr)
+    m = re.search(rf"{w}x{h}\s*\[SAR (\d+):(\d+) DAR \d+:\d+\]", stderr)
+    if m and int(m.group(1)) and int(m.group(2)):
+        return Fraction(int(m.group(1)), int(m.group(2)))
+    return Fraction(1)
+
+
+def compute_center_crop(src_w, src_h, target_w, target_h, sar=1):
     """Returns (crop_w, crop_h, crop_x, crop_y) that center-crops a
     src_w x src_h source down to the target_w/target_h aspect ratio
-    (square-pixel assumption), or None if the aspect already matches
+    (source pixels sar wide to 1 tall, as displayed; sar 1 is the
+    square-pixel arithmetic unchanged), or None if the aspect already matches
     exactly (no crop needed). Never upsamples/stretches - only trims the
     dimension that makes the source relatively too wide or too tall:
     src wider than target (src_aspect > target_aspect) crops the sides
@@ -283,17 +298,18 @@ def compute_center_crop(src_w, src_h, target_w, target_h):
     crops top/bottom (crop_h < src_h, crop_w = src_w). The result is
     then a straight aspect-preserving scale to target_w x target_h -
     see extract_video's own caller."""
-    src_aspect = Fraction(src_w, src_h)
+    sar = Fraction(sar)
+    src_aspect = Fraction(src_w, src_h) * sar
     target_aspect = Fraction(target_w, target_h)
     if src_aspect == target_aspect:
         return None
     if src_aspect > target_aspect:
         crop_h = src_h
-        crop_w = round(Fraction(src_h) * target_aspect)
+        crop_w = round(Fraction(src_h) * target_aspect / sar)
         crop_w -= crop_w % 2
     else:
         crop_w = src_w
-        crop_h = round(Fraction(src_w) / target_aspect)
+        crop_h = round(Fraction(src_w) * sar / target_aspect)
         crop_h -= crop_h % 2
     crop_x = (src_w - crop_w) // 2
     crop_y = (src_h - crop_h) // 2
@@ -381,8 +397,9 @@ def build_parser():
     ap.add_argument("--fps", type=float, default=None,
                      help="frames per second (default: 25; with --direct, the "
                           "fastest rate up to 25 at which the shape keeps up). "
-                          "A rate given here is never changed: a clip that "
-                          "cannot keep it gets a warning")
+                          "A rate given here is never changed: with no route "
+                          "given, a clip that would have gone uncompressed "
+                          "with no rate gets a warning")
     ap.add_argument("--retime", choices=list(RETIME_MODES),
                      default=RETIME_MODE_DEFAULT,
                      help="how to resample the source in TIME when its "
@@ -552,6 +569,23 @@ def _check_writable(path, what, probe):
         raise SystemExit(f"error: cannot write {what} {path}: {e.strerror or e}") from None
 
 
+_WRITE_ERRNOS = {errno.ENOSPC, errno.EFBIG, errno.EROFS, getattr(errno, "EDQUOT", errno.ENOSPC)}
+
+
+def _os_error_line(e, temps, input_path):
+    """The one-line error of an OSError from the encode: a write failure names the
+    file being written (temps: temporary name -> final name); any other names its file."""
+    name = None if e.filename is None else Path(e.filename)
+    final = next((dst for src, dst in temps.items() if src is not None and name == src), None)
+    if final is None and name is not None and name in temps.values():
+        final = name
+    if final is None and name is None and e.errno in _WRITE_ERRNOS:
+        final = next(iter(temps.values()))
+    if final is not None:
+        return f"error: cannot write {final}: {e.strerror or e}"
+    return f"error: {name if name is not None else input_path}: {e.strerror or e}"
+
+
 def main(argv):
     import nxv2enc
 
@@ -691,12 +725,19 @@ def main(argv):
     out = Path(args.output)
     part = out.with_name(out.name + ".part")
     _check_writable(out, "output", part)
+    rp = rpart = None
     if args.report:
         rp = Path(args.report)
-        _check_writable(rp, "--report", rp.with_name(rp.name + ".part"))
+        rpart = rp.with_name(rp.name + ".part")
+        _check_writable(rp, "--report", rpart)
 
-    src_w, src_h = probe_dimensions(ffmpeg, input_path)
-    crop = compute_center_crop(src_w, src_h, width, height)
+    try:
+        banner = _probe_stderr(ffmpeg, input_path)
+    except OSError:
+        banner = None       # probe_dimensions probes again and reports it
+    src_w, src_h = probe_dimensions(ffmpeg, input_path, stderr=banner)
+    sar = probe_sample_aspect(ffmpeg, input_path, stderr=banner) if banner else 1
+    crop = compute_center_crop(src_w, src_h, width, height, sar)
     if crop:
         crop_w, crop_h, crop_x, crop_y = crop
         print(f"  source {src_w}x{src_h} -> center-crop {crop_w}x{crop_h} "
@@ -723,7 +764,7 @@ def main(argv):
     try:
         report = nxv2enc.encode(
             str(input_path), str(part), shape=(width, height), fps=args.fps,
-            quality_profile="max", report_path=args.report,
+            quality_profile="max", report_path=None if rpart is None else str(rpart),
             start=args.start, duration=args.duration, ffmpeg=str(ffmpeg),
             dither=args.dither, dither_mode=args.dither_mode,
             merge_gaps=not args.no_merge,
@@ -738,15 +779,19 @@ def main(argv):
             stall_budget=args.stall_budget or "off",
             sparse_hold=args.sparse_hold or "hidden",
             route=route if sparse else None, fallback=fallback)
+        # the report lands only after the clip has
         os.replace(part, out)
+        if rpart is not None:
+            os.replace(rpart, rp)
     except OSError as e:
-        where = out if e.filename is None or Path(e.filename) == part else e.filename
-        raise SystemExit(f"error: cannot write {where}: {e.strerror or e}") from None
+        raise SystemExit(_os_error_line(e, {part: out, rpart: rp}, input_path)) from None
     finally:
-        try:
-            part.unlink()
-        except OSError:
-            pass
+        for f in (part, rpart):
+            try:
+                if f is not None:
+                    f.unlink()
+            except OSError:
+                pass
 
     stream_line = ""
     if report.mode == "allfull":

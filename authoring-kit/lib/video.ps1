@@ -85,6 +85,7 @@ foreach ($file in $Config) {
     if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
     $leaf = Split-Path -Leaf $file
     $count = @{}
+    $dupDone = @{}
     $lineNo = 0
     foreach ($line in [IO.File]::ReadAllLines($file, [Text.Encoding]::GetEncoding(28591))) {
         $lineNo++
@@ -96,7 +97,12 @@ foreach ($file in $Config) {
         }
         $name = $m.Groups[1].Value.ToUpperInvariant()
         $count[$name] = 1 + $(if ($count.ContainsKey($name)) { $count[$name] } else { 0 })
-        if ($count[$name] -eq 2) {
+        # the config reader takes values as written: %NAME% is not expanded
+        $ref = [regex]::Match($m.Groups[2].Value, '%[A-Za-z0-9_]+%')
+        if ($ref.Success) {
+            Write-Host "  warning: $name in $leaf uses $($ref.Value), which the build does not expand - it is read as written, '$($m.Groups[2].Value)'; write the whole value out on one SET line"
+        } elseif ($count[$name] -ge 2 -and -not $dupDone.ContainsKey($name)) {
+            $dupDone[$name] = 1
             $used = [Environment]::GetEnvironmentVariable($name)
             $usedTxt = if ($used) { "'$used'" } else { 'blank' }
             Write-Host "  warning: $name is set more than once in $leaf; the build uses the last value set, $usedTxt"

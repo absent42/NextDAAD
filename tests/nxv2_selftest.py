@@ -9664,6 +9664,24 @@ def t17_sparse3_short_picture():
     expect(sps.plan_picture(z, t, height=2) is None, "2-row picture: a plan")
 
 
+@case(17, "sparse3 layout - a change below a short picture is not read")
+def t17_sparse3_change_below_picture():
+    import nxv2sparse as sps
+    for row in (8, 100, 250):
+        prev = np.zeros((320, 256), np.uint8)
+        tgt = prev.copy()
+        tgt[:, 0] = 1
+        tgt[5, row] = 7
+        plan = sps.plan_picture(prev, tgt, height=8)
+        expect(plan is not None, f"row {row}: no plan")
+        _sparse3_check_layout(sps, plan, f"row {row}")
+        out = sps.apply_picture(prev, sps.picture_bytes(plan), area=(320, 8))
+        expect(np.array_equal(out[:, :8], tgt[:, :8]), f"row {row}: picture rows")
+        expect(not out[:, 8:].any(), f"row {row}: wrote below the picture")
+    runs = list(sps._runs(np.array([1280 + 3, 1280 + 100]), 0, 255, height=8, minlen=4))
+    expect(runs == [(1280 + 3, 4)], f"runs {runs}")
+
+
 @case(17, "sparse3 layout - refusals")
 def t17_sparse3_refusals():
     import nxv2sparse as sps

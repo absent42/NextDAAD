@@ -95,7 +95,7 @@ def config_warnings(config_path, clip_nums, local_path=None, game_cfg=None):
         p = Path(f)
         if not p.is_file():
             continue
-        count = {}
+        count, dup_done = {}, set()
         text = p.read_bytes().decode("latin-1").replace("\r\n", "\n").replace("\r", "\n")
         for line_no, line in enumerate(text.split("\n"), 1):
             if not _VID_LINE.match(line):
@@ -107,7 +107,14 @@ def config_warnings(config_path, clip_nums, local_path=None, game_cfg=None):
                 continue
             name = m.group(1).upper()
             count[name] = count.get(name, 0) + 1
-            if count[name] == 2:
+            # the config reader takes values as written: %NAME% is not expanded
+            ref = re.search(r"%[A-Za-z0-9_]+%", m.group(2))
+            if ref:
+                out.append(f"warning: {name} in {p.name} uses {ref.group(0)}, which the build does "
+                           f"not expand - it is read as written, '{m.group(2)}'; write the whole "
+                           f"value out on one SET line")
+            elif count[name] >= 2 and name not in dup_done:
+                dup_done.add(name)
                 used = merged.get(name, "")
                 used = f"'{used}'" if used else "blank"
                 out.append(f"warning: {name} is set more than once in {p.name}; the build uses "

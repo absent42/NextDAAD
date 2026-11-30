@@ -165,8 +165,10 @@ with no route option gets `--direct` from the build, with a notice.
 Any explicit `WIDTHxHEIGHT` with a width of 4-320 that is a multiple
 of 4 and a height of 1-256 is also valid, and `--aspect` derives the
 height from a displayed aspect ratio, correcting for the 320-wide
-screen's non-square pixels (x1.067). Sources are centre-cropped to the
-target aspect, never distorted.
+screen's non-square pixels (x1.067), which a 256-wide shape taller than
+192 lines also takes. Sources are centre-cropped to the target aspect as
+they are displayed (a source's own non-square pixels counted), never
+distorted.
 
 Every sparse clip plays on the 320x256 Layer 2 screen (mode 1). The
 picture is centred both ways, with the clip window trimmed to it so the

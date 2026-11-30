@@ -244,7 +244,7 @@ def _patch_videnc_probes(monkeypatch, captured):
     monkeypatch.setattr(vt_preview.videnc, "probe_source_fps",
                         lambda ffmpeg, mp4, stderr=None: 25.0)
     monkeypatch.setattr(vt_preview.videnc, "compute_center_crop",
-                        lambda sw, sh, w, h: None)
+                        lambda sw, sh, w, h, sar=1: None)
     monkeypatch.setattr(vt_preview.videnc, "retime_plan",
                         lambda src_fps, target_fps, w, h, mode: (None, "no retime"))
 

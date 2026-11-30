@@ -97,7 +97,8 @@ is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 <a href="#mono-sound">Mono sound</a>). A mono source is converted to stereo for a
 stereo clip, and a stereo source is mixed down for a mono one. Sources
 are centre-cropped to the shape's width-to-height proportion and then
-scaled, never stretched to fit or padded with bars. With no shape option
+scaled, never stretched to fit or padded with bars; a source with
+non-square pixels is cropped as it is displayed. With no shape option
 at all, a clip is <code>full</code>: the source is centre-cropped to 320:256 and
 scaled to 320x256.</p>
 <p><strong>Settle the shape before anything else.</strong> Because the crop is a crop,
@@ -112,8 +113,9 @@ multiple of 4, by any height from 1 to 256, is a valid shape (<code>320x150</cod
 target displayed aspect ratio - <code>--aspect 2.35</code> gives true cinema scope,
 with the 320-wide screen's non-square pixels corrected for
 automatically. <code>--aspect</code> also takes a preset or <code>WIDTHxHEIGHT</code> name,
-meaning that shape's ratio as the Next shows it: <code>--width 256 --aspect
-16:9</code> is a 16:9 picture 256 wide. It pairs with <code>--width</code> (320 if you
+meaning that shape's ratio as the Next shows it (a 256-wide shape of 193
+lines or more is measured on the 320-wide screen it plays on): <code>--width
+256 --aspect 16:9</code> is a 16:9 picture 256 wide. It pairs with <code>--width</code> (320 if you
 leave <code>--width</code> out).</p>
 <p><strong><code>--width</code> on its own</strong> takes its height from the source's own
 displayed ratio, and the encoder says what it worked out:</p>
@@ -122,8 +124,10 @@ displayed ratio, and the encoder says what it worked out:</p>
 <p>In the build, where <code>VIDASPECT</code> (or a <code>--shape</code> or <code>--aspect</code> in
 <code>VIDOPTS</code>) sets a shape for every clip, a clip's bare <code>--width</code> takes
 its height from that shape's ratio instead, and the build says so
-(section 3). A source too tall for the width is limited to 256 lines,
-with a note that the picture is then not at the source's ratio. With
+(section 3). A source too tall for the width is limited to 192 lines at
+width 256 and 256 lines at any other width, with a note that the
+picture is then not at the source's ratio; so a bare <code>--width 256</code> is
+always 192 lines or fewer, and always uncompressed (below). With
 <code>--shape</code> beside it, <code>--width</code> is set aside, because the shape sets both
 width and height:</p>
 <pre><code>  note: --shape 16:9 sets both width and height; --width 256 is set aside
@@ -470,6 +474,10 @@ without a word. Each warning names the line and the file:</p>
 <td><code>warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'</code></td>
 <td>The same name twice in one file. Only the last one counts; remove the other.</td>
 </tr>
+<tr>
+<td><code>warning: VIDOPTS in MYGAME.CFG uses %VIDOPTS%, which the build does not expand - it is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line</code></td>
+<td>The build reads each value as written and does not expand a <code>%NAME%</code> in it, so <code>SET VIDOPTS=%VIDOPTS% --prefilter</code> does not add to an earlier <code>VIDOPTS</code>. Put all the options on one line.</td>
+</tr>
 </tbody>
 </table>
 <p>A clip whose options give neither <code>--compressed</code> nor <code>--direct</code> takes
@@ -484,6 +492,20 @@ to order: a <code>VIDOPTS_NNN</code> that sets its own <code>--shape</code> or <
 always wins, because the build leaves <code>VIDASPECT</code> out for that video. A
 bare <code>--width</code> in <code>VIDOPTS_NNN</code> keeps the global shape's ratio and takes
 its height from it.</p>
+<p>Two global settings that disagree, and an option given twice in one
+line, are named as well. <code>VIDOPTS</code> comes after <code>VIDASPECT</code> and <code>VIDFPS</code>,
+so its <code>--fps</code> or <code>--shape</code> is the one used, except that an <code>--aspect</code>
+always wins over a <code>--shape</code>; within one line the last of a repeated
+option is used. The build prints a line for each, once per build for the
+global settings and per clip for a clip's own line:</p>
+<pre><code>  note: --fps 25 in VIDOPTS replaces VIDFPS=20
+  note: --shape scope in VIDOPTS replaces VIDASPECT=16:9
+  note: VIDASPECT=2.35 replaces --shape scope in VIDOPTS
+  note: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS
+  001: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS_001
+</code></pre>
+<p>The tuner shows the same lines: the global ones above the clip list, a
+clip's own in its notes.</p>
 <p>The <code>.vid</code> beside the source is an encode cache. A clip re-encodes by
 itself when:</p>
 <ul>

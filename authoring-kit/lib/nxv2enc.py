@@ -4283,9 +4283,10 @@ def derive_free_height(width, display_aspect):
 
 
 def display_aspect(width, height):
-    """Displayed w/h of a width x height picture: 256 wide on its square-pixel
-    screen, any other width on the 320 screen."""
-    corr = PIXEL_ASPECT_CORRECTION_256 if width == 256 else PIXEL_ASPECT_CORRECTION_320
+    """Displayed w/h of a width x height picture: 256 x 1-192 on the 256 screen's
+    pixels (raw_surface auto), any other shape on the 320 screen's."""
+    corr = PIXEL_ASPECT_CORRECTION_256 if width == 256 and height <= 192 \
+        else PIXEL_ASPECT_CORRECTION_320
     return width * corr / height
 
 
@@ -4490,7 +4491,9 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
     probe_stderr = _videnc._probe_stderr(ffmpeg_path, input_path)
     src_w, src_h = _videnc.probe_dimensions(ffmpeg_path, input_path, stderr=probe_stderr)
     has_audio = _videnc.probe_has_audio(ffmpeg_path, input_path, stderr=probe_stderr)
-    crop = _videnc.compute_center_crop(src_w, src_h, width, height)
+    crop = _videnc.compute_center_crop(src_w, src_h, width, height,
+                                       _videnc.probe_sample_aspect(ffmpeg_path, input_path,
+                                                                   stderr=probe_stderr))
     from fractions import Fraction
     fps_frac = fps if isinstance(fps, Fraction) else Fraction(fps).limit_denominator(1000)
     # channels is 2 except a raw clip, which may carry 1; at 2 a mono

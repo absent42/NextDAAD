@@ -126,7 +126,10 @@ def _runs(pos, start, gap, height=SURFACE_H, minlen=1):
     low = start                                 # end of the last run
     while i < len(pos):
         a = int(pos[i])
-        end = (a // SURFACE_H + 1) * SURFACE_H if short else (a // PAGE + 1) * PAGE
+        if short and a % SURFACE_H >= height:   # a change outside the picture is not read
+            i += 1
+            continue
+        end = a - a % SURFACE_H + height if short else (a // PAGE + 1) * PAGE
         b = a + 1
         i += 1
         while i < len(pos) and pos[i] < end and pos[i] - (b - 1) <= max(gap, 1):

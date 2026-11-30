@@ -123,3 +123,12 @@ def test_replaced_source_older_reencodes_and_old_sidecars_do_not(tmp_path):
     assert _encodes(_run(tmp_path, env)) == ["encoding 001.mp4 -> 001.vid (--direct)"]
     assert clip_state(clip1, cfg, stamp)[1] is False
     assert _encodes(_run(tmp_path, env)) == []
+
+
+def test_append_idiom_is_named_not_expanded(tmp_path):
+    _kit(tmp_path, ["SET VIDOPTS=--dither 0.3", "SET VIDOPTS=%VIDOPTS% --prefilter"])
+    out = _run(tmp_path, {"VIDOPTS": "--dither 0.3"})
+    line = ("warning: VIDOPTS in CONFIG.BAT uses %VIDOPTS%, which the build does not expand - it "
+            "is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line")
+    assert out[0] == line and not [l for l in out if "more than once" in l], out
+    assert config_warnings(tmp_path / "CONFIG.BAT", {"001"}) == [line]

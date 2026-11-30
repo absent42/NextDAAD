@@ -25,7 +25,7 @@ def _notes(win):
 
 
 def _win(kit, qtbot, monkeypatch, ratio):
-    monkeypatch.setattr(vt_mainwindow, "probe_source_aspect", lambda ff, mp4: ratio)
+    monkeypatch.setattr(vt_mainwindow, "probe_source_aspect", lambda *a, **k: ratio)
     win = MainWindow(kit)
     qtbot.addWidget(win)
     win.select_clip("001")

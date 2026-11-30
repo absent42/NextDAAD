@@ -114,7 +114,8 @@ REM Frames per second for encoded cutscenes. Blank = 25 for a compressed
 REM clip; an uncompressed clip takes the fastest steady rate up to 25 that
 REM its shape keeps. Set, the rate is never changed: a clip with no route
 REM stays compressed at it, or goes uncompressed only where its shape keeps
-REM it; kept compressed, it warns where no rate would have gone uncompressed.
+REM it; kept compressed, it warns where, with no rate set, it would have
+REM gone uncompressed.
 REM A --direct clip whose shape cannot keep it is refused. Audio floor: 10.17
 REM or more, so 12.5 is available with sound (see docs\video.html).
 SET VIDFPS=

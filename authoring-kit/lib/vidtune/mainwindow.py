@@ -57,7 +57,8 @@ from .encoderun import (EncodeJob, encoder_warnings, resolve_encoder, summarize_
                         videnc_names)
 from .kitmodel import (KitConfig, clip_state, config_warnings, game_paths, list_clips,
                        parse_config, read_generation_stamp)
-from .preview import extract_source, probe_source_aspect, probe_source_seconds, sound_form
+from .preview import (extract_source, probe_banner, probe_source_aspect, probe_source_seconds,
+                      sound_form)
 from .previewpane import PreviewPane, SOURCE_PREVIEW_HINT
 from .settingsmodel import KNOBS, SHAPE_PRESETS, VidprofileUnsupported, effective_settings
 
@@ -1023,8 +1024,7 @@ class MainWindow(QMainWindow):
         self.pinned_budgets: dict = {}
         self.full_ok: dict = {}
         self.segments: dict = {}
-        self.source_seconds: dict = {}
-        self.source_aspects: dict = {}
+        self.source_banners: dict = {}
         # Settings-less clips opened on Auto (kit default) this session, and
         # the subset whose controls are untouched (not an edit, not queued).
         self._opened_fresh: set = set()
@@ -1434,27 +1434,25 @@ class MainWindow(QMainWindow):
             # currently possible (no source .mp4, no ffmpeg).
             self._load_source_preview(num3, clip, settings)
 
-    def _source_seconds(self, clip):
-        """Source length from ffmpeg's banner, cached per clip; None when
-        there is no source or no ffmpeg."""
-        if clip.num3 not in self.source_seconds:
-            seconds = None
-            if clip.mp4.is_file() and self.ffmpeg is not None \
-                    and Path(self.ffmpeg).is_file():
-                seconds = probe_source_seconds(self.ffmpeg, clip.mp4)
-            self.source_seconds[clip.num3] = seconds
-        return self.source_seconds[clip.num3]
-
-    def _source_aspect(self, clip):
-        """The source's displayed ratio, cached per source file (path, size, time)."""
+    def _source_banner(self, clip):
+        """ffmpeg's banner for a clip's source: one bounded probe per source file
+        (path, size, time); None without a source or ffmpeg."""
         try:
             st = clip.mp4.stat()
-            key = (str(clip.mp4), st.st_size, st.st_mtime_ns)
         except OSError:
             return None
-        if key not in self.source_aspects:
-            self.source_aspects[key] = probe_source_aspect(self.ffmpeg, clip.mp4)
-        return self.source_aspects[key]
+        key = (str(clip.mp4), st.st_size, st.st_mtime_ns)
+        if key not in self.source_banners:
+            self.source_banners[key] = probe_banner(self.ffmpeg, clip.mp4)
+        return self.source_banners[key]
+
+    def _source_seconds(self, clip):
+        """Source length from the shared banner; None when there is no source or no ffmpeg."""
+        return probe_source_seconds(self.ffmpeg, clip.mp4, self._source_banner(clip))
+
+    def _source_aspect(self, clip):
+        """The source's displayed ratio from the shared banner."""
+        return probe_source_aspect(self.ffmpeg, clip.mp4, self._source_banner(clip))
 
     def _load_source_preview(self, num3, clip, settings):
         """Loads a not-yet-encoded clip's SOURCE frames into the pane
