@@ -1543,11 +1543,12 @@ class MainWindow(QMainWindow):
         """Knob -> the global setting a clip's line has no option to turn off."""
         opts = settingsmodel.split_opts(self.cfg.vid_opts)
         out = {}
+        # VIDOPTS comes after VIDFPS in the vector: its --fps is the one used
         unit = settingsmodel._last_unit(opts, "--fps")
-        if self.cfg.vid_fps:
-            out["fps"] = f"VIDFPS={self.cfg.vid_fps}"
-        elif unit:
+        if unit:
             out["fps"] = f"{unit} in VIDOPTS"
+        elif self.cfg.vid_fps:
+            out["fps"] = f"VIDFPS={self.cfg.vid_fps}"
         for name, flag in (("duration", "--duration"), ("prefilter", "--prefilter"),
                            ("compressed", "--compressed")):
             unit = settingsmodel._last_unit(opts, flag)
@@ -1561,6 +1562,7 @@ class MainWindow(QMainWindow):
         try:
             dev = settingsmodel.deviations(settings, self.cfg)
             notes = ["its own " + n for n in settingsmodel.compose(self.cfg, dev)[1]]
+            notes += self._repeat_notes(dev, self._current_clip)
         except (ValueError, VidprofileUnsupported):
             return []
         notes += [f"{self.settings_panel.kit_wide[n]} is kit-wide and still applies to this "
@@ -1581,6 +1583,18 @@ class MainWindow(QMainWindow):
                     f"The panel shows {shows}")
             notes.insert(0, line + (f"; saving removes {' and '.join(gone)}." if gone else "."))
         return notes
+
+    def _repeat_notes(self, dev, num3):
+        """The build's lines for an option repeated in the saved line, while the panel
+        means the same (a save writes each option once)."""
+        if num3 not in self.cfg.per_clip:
+            return []
+        if not settingsmodel.same_meaning(settingsmodel.clip_args(
+                settingsmodel.compose(self.cfg, dev)[0]),
+                settingsmodel.build_arg_vector(self.cfg, num3)):
+            return []
+        return settingsmodel.repeats(settingsmodel.split_opts(self.cfg.per_clip[num3]),
+                                     f"VIDOPTS_{num3}")
 
     def _shape_notes(self, settings, dev, num3):
         """The build's 256-wide notice and the encoder's lines for a clip's --width,

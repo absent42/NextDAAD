@@ -302,6 +302,32 @@ function Get-LastUnit([string[]]$argList, [string]$flag) {
     }
     return $u
 }
+# An option given more than once in one line: the encoder uses the last; the earlier
+# ones that differ are named. vidtune's settingsmodel.repeats mirrors this.
+function Get-Repeats([string[]]$argList, [string]$where) {
+    $units = [ordered]@{}
+    for ($i = 0; $i -lt $argList.Count; $i++) {
+        $t = $argList[$i]
+        $n = Get-OptName $t
+        if (-not $n.StartsWith('--') -or $deltaOnly.Keys -ccontains $n) { continue }
+        if ($n -cne $t) { $unit = $t; $key = $t.Substring($n.Length + 1) }
+        elseif (($i + 1) -lt $argList.Count -and -not $argList[$i + 1].StartsWith('--')) { $unit = "$t $($argList[$i + 1])"; $key = $argList[$i + 1] }
+        else { $unit = $t; $key = $null }
+        if (-not $units.Contains($n)) { $units[$n] = [Collections.Generic.List[object]]::new() }
+        $units[$n].Add(@($unit, $key))
+    }
+    $notes = [Collections.Generic.List[string]]::new()
+    foreach ($n in $units.Keys) {
+        $list = $units[$n]
+        $last = $list[$list.Count - 1]
+        $earlier = [Collections.Generic.List[string]]::new()
+        for ($j = 0; $j -lt $list.Count - 1; $j++) {
+            if ($list[$j][1] -cne $last[1] -and -not $earlier.Contains($list[$j][0])) { $earlier.Add($list[$j][0]) }
+        }
+        if ($earlier.Count) { $notes.Add("$($last[0]) replaces the earlier $($earlier -join ', ') in $where") }
+    }
+    return @($notes)
+}
 function Set-AsideGlobal([string[]]$glob, [string[]]$per, [string]$vidFps = '') {
     $notes = [Collections.Generic.List[string]]::new()
     $shape = Get-LastValue $per '--shape'
@@ -442,6 +468,30 @@ if ($env:VIDFPS) {
 $globalOpts = @()
 if ($env:VIDOPTS) { $globalOpts = @($env:VIDOPTS -split '\s+' | Where-Object { $_ }) }
 
+# VIDASPECT or VIDFPS against VIDOPTS (--aspect wins over --shape, else VIDOPTS, later, is
+# used), and an option repeated in VIDOPTS; vidtune's settingsmodel.global_conflicts mirrors.
+$vaGlobal = if ($env:VIDASPECT) { "VIDASPECT=$env:VIDASPECT" } else { "VIDPROFILE=$env:VIDPROFILE" }
+if ($shapeArgs.Count -and $shapeArgs[0] -ceq '--shape') {
+    if (Test-Opt $globalOpts '--aspect') {
+        Write-Host "  note: $(Get-LastUnit $globalOpts '--aspect') in VIDOPTS replaces $vaGlobal"
+    } elseif ((Test-Opt $globalOpts '--shape') -and (Get-LastValue $globalOpts '--shape') -cne $shapeArgs[1]) {
+        Write-Host "  note: $(Get-LastUnit $globalOpts '--shape') in VIDOPTS replaces $vaGlobal"
+    }
+} elseif ($shapeArgs.Count) {
+    if (Test-Opt $globalOpts '--aspect') {
+        if ((Get-LastValue $globalOpts '--aspect') -cne $shapeArgs[1]) {
+            Write-Host "  note: $(Get-LastUnit $globalOpts '--aspect') in VIDOPTS replaces $vaGlobal"
+        }
+    } elseif (Test-Opt $globalOpts '--shape') {
+        Write-Host "  note: $vaGlobal replaces $(Get-LastUnit $globalOpts '--shape') in VIDOPTS"
+    }
+}
+if ($fpsArgs.Count -and (Test-Opt $globalOpts '--fps') -and (Get-LastValue $globalOpts '--fps') -cne $fpsArgs[1]) {
+    $fpsFrom = if ($env:VIDFPS) { "VIDFPS=$env:VIDFPS" } else { "the rate of VIDPROFILE=$env:VIDPROFILE" }
+    Write-Host "  note: $(Get-LastUnit $globalOpts '--fps') in VIDOPTS replaces $fpsFrom"
+}
+foreach ($note in (Get-Repeats $globalOpts 'VIDOPTS')) { Write-Host "  note: $note" }
+
 # Build each source's effective argument vector (used both to decide
 # whether the cache is stale and, unchanged, to invoke the encoder) and
 # check it against the mtime + sidecar-hash cache.
@@ -519,6 +569,7 @@ foreach ($clip in $sources) {
             Src = $clip; Vid = $vid; Sidecar = $sidecar
             Args = $videoArgs; Hash = $hash; PerRaw = $perRaw; Num3 = $num3; SrcStamp = $srcStamp
             Dropped = $conv.Dropped; Shape256 = $conv.Shape256; Aside = @($shapeNotes + $aside.Notes)
+            Repeats = @(Get-Repeats $perOpts "VIDOPTS_$num3")
         }
     }
 }
@@ -579,6 +630,7 @@ foreach ($item in $plan) {
         Write-Host "  $($item.Num3): applying VIDOPTS_$($item.Num3)=$($item.PerRaw)"
     }
     foreach ($note in $item.Aside) { Write-Host "  $($item.Num3): its own $note" }
+    foreach ($note in $item.Repeats) { Write-Host "  $($item.Num3): $note" }
     if ($item.Dropped.Count) {
         Write-Host "  $($item.Num3): dropped $($item.Dropped -join ' ') - options of the old compressed format, which the encoder no longer takes; remove them from VIDOPTS / VIDOPTS_$($item.Num3)"
     }

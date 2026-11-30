@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .settingsmodel import build_arg_vector
+from .settingsmodel import build_arg_vector, global_conflicts
 
 _SET_RE = re.compile(r'^\s*set\s+"?([A-Za-z0-9_]+)=(.*?)"?\s*$', re.IGNORECASE)
 
@@ -128,6 +128,8 @@ def config_warnings(config_path, clip_nums, local_path=None, game_cfg=None):
     if aspect and profile:
         out.append(f"note: VIDPROFILE={profile} is set aside: VIDASPECT={aspect} sets the shape; "
                    f"remove VIDPROFILE (deprecated)")
+    out += ["note: " + n for n in global_conflicts(aspect, merged.get("VIDFPS", ""),
+                                                   merged.get("VIDOPTS", ""))]
     return out
 
 

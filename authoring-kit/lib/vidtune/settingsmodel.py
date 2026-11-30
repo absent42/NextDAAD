@@ -237,6 +237,63 @@ def set_aside(glob, per, vid_fps=""):
     return glob, notes
 
 
+def repeats(tokens, where):
+    """Notes for an option given more than once in one line (video.ps1 Get-Repeats):
+    the encoder uses the last; the earlier ones that differ are named."""
+    units, order = {}, []
+    for i, t in enumerate(tokens):
+        n = _name(t)
+        if not n.startswith("--") or n in DELTA_ONLY:
+            continue
+        if n != t:
+            unit, key = t, t[len(n) + 1:]
+        elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+            unit, key = f"{t} {tokens[i + 1]}", tokens[i + 1]
+        else:
+            unit, key = t, None
+        if n not in units:
+            units[n] = []
+            order.append(n)
+        units[n].append((unit, key))
+    notes = []
+    for n in order:
+        last = units[n][-1]
+        earlier = []
+        for unit, key in units[n][:-1]:
+            if key != last[1] and unit not in earlier:
+                earlier.append(unit)
+        if earlier:
+            notes.append(f"{last[0]} replaces the earlier {', '.join(earlier)} in {where}")
+    return notes
+
+
+def global_conflicts(vid_aspect, vid_fps, vid_opts):
+    """The build's notes for VIDASPECT or VIDFPS against VIDOPTS, and for an option
+    repeated in VIDOPTS (video.ps1, before the clip loop). --aspect wins over
+    --shape whatever the order; otherwise the later (VIDOPTS) one is used."""
+    opts = split_opts(vid_opts)
+    notes = []
+    try:
+        shape = _shape_args(vid_aspect) if vid_aspect else []
+    except ValueError:
+        shape = []
+    va = f"VIDASPECT={vid_aspect}"
+    if shape and shape[0] == "--shape":
+        if _has(opts, "--aspect"):
+            notes.append(f"{_last_unit(opts, '--aspect')} in VIDOPTS replaces {va}")
+        elif _has(opts, "--shape") and _last_value(opts, "--shape") != shape[1]:
+            notes.append(f"{_last_unit(opts, '--shape')} in VIDOPTS replaces {va}")
+    elif shape:
+        if _has(opts, "--aspect"):
+            if _last_value(opts, "--aspect") != shape[1]:
+                notes.append(f"{_last_unit(opts, '--aspect')} in VIDOPTS replaces {va}")
+        elif _has(opts, "--shape"):
+            notes.append(f"{va} replaces {_last_unit(opts, '--shape')} in VIDOPTS")
+    if vid_fps and _has(opts, "--fps") and _last_value(opts, "--fps") != vid_fps:
+        notes.append(f"{_last_unit(opts, '--fps')} in VIDOPTS replaces VIDFPS={vid_fps}")
+    return notes + repeats(opts, "VIDOPTS")
+
+
 def on_256_screen(shape):
     """True for a shape the encoder places on the 256-wide screen."""
     if shape in ("classic", "classic-wide"):
