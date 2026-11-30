@@ -920,7 +920,9 @@ def t8_cli_end_to_end():
         expect(proc.returncode == 0, f"videnc.py CLI failed:\n{proc.stderr.decode('utf-8', 'replace')}")
         expect(out.exists(), "CLI did not produce an output file")
         hdr = enc.unpack_header(out.read_bytes()[:enc.HEADER_SIZE])
-        expect(hdr["width"] == 256 and hdr["height"] == 192, f"CLI --shape classic -> {hdr['width']}x{hdr['height']}")
+        # all-full: 256 wide, centred on the 320 surface
+        expect(hdr["width"] == 320 and hdr["raw_width"] == 256 and hdr["height"] == 192,
+               f"CLI --shape classic -> {hdr['raw_width']}x{hdr['height']} on {hdr['width']}")
         issues = dec.validate(out)
         expect(issues == [], f"CLI output failed validate(): {issues}")
 
@@ -5121,38 +5123,45 @@ def _raw_pick(w, h, fps):
     return form, chk["utilization"]
 
 
-@case(11, "direct kit routes - every --direct preset passes the raw gate at its shape and rate, "
+def _allfull_pick(w, h, fps):
+    """The form allfull_pick_sound auto gives, or None when refused."""
+    try:
+        return _quiet(enc.allfull_pick_sound, w, h, fps)[0][0]
+    except SystemExit:
+        return None
+
+
+@case(11, "direct kit routes - every --direct preset passes the all-full gate at its shape and rate, "
           "the target shapes are routes or REFUSED_TARGETS, manual/video.md sections 4 and 6 quote them")
 def t11_direct_routes():
     import re as _re
     from vidtune import presets
     from vidtune.settingsmodel import KNOBS
     kit_fps = float(next(k.default for k in KNOBS if k.name == "fps"))
-    routes = {}
+    routes, raw_forms = {}, {}
     for r in presets.all_routes():
         if not r.values.get("direct"):
             continue
         shape = r.values["shape"]
         w, h = enc.PRESETS[shape] if shape in enc.PRESETS else tuple(map(int, shape.lower().split("x")))
-        fps = float(r.values.get("fps") or kit_fps)
-        sw, _ = enc.raw_surface(w, h)
-        (form, chk), _out = _quiet(enc.raw_pick_sound, w, h, sw, fps)   # a refusal fails here
+        if r.values.get("fps"):
+            fps = float(r.values["fps"])
+            (form, _st), _out = _quiet(enc.allfull_pick_sound, w, h, fps)   # a refusal fails here
+        else:
+            best = enc.uncompressed_best_fit(w, h, kit_fps)                  # no fps: the best fit
+            expect(best is not None, f"route {r.key}: no all-full rate up to {kit_fps:g}")
+            fps, form = best
         routes[r.key] = (shape, w, h, fps, form)
+        raw_forms[(w, h, fps)] = (_raw_pick(w, h, fps) or (form,))[0]
         expect("direct_sound" not in r.values, f"route {r.key} forces a sound form")
-        expect(("mono" in r.blurb.lower()) == (form == "mono"),
-               f"route {r.key} plays {form}; its blurb must say mono exactly when it is: {r.blurb!r}")
-        print(f"    {r.key}: {w}x{h}@{fps:g} {form} util {chk['utilization']:.4f}")
+        print(f"    {r.key}: {w}x{h}@{fps:g} {form}")
     # the preset rule: a target that is admitted gets its route, at its rate
     refused = {tuple(map(int, s.split("x"))) + (float(f),): u for s, f, u in presets.REFUSED_TARGETS}
     want = {}
     for (w, h, fps), key in RAW_TARGET_ROUTES.items():
-        rate = fps if _raw_pick(w, h, fps) else None
+        rate = fps if _allfull_pick(w, h, fps) else None
         if rate is None:
             expect((w, h, fps) in refused, f"{w}x{h}@{fps:g} is refused but not in REFUSED_TARGETS")
-            for form, u in refused[(w, h, fps)].items():
-                got = enc.raw_supply_check(w, h, enc.raw_surface(w, h)[0], fps, form)["utilization"]
-                expect(u > 1.0 and abs(u - got) < 5e-5,
-                       f"REFUSED_TARGETS {w}x{h}@{fps:g} {form} {u} vs gate {got:.4f}")
         else:
             expect((w, h, fps) not in refused, f"{w}x{h}@{fps:g} plays but is in REFUSED_TARGETS")
             want[key] = (w, h, rate)
@@ -5176,16 +5185,15 @@ def t11_direct_routes():
     for (w, h, f) in refused:
         expect(f"{w}x{h}" in sec4, f"manual/video.md section 4 never names refused {w}x{h}")
     # section 6's card-space table: the same shapes, bytes per frame (sound in the form the
-    # gate picks + pixel sectors; palette sectors not counted) and MB/s
+    # raw gate picks, as the manual states it + pixel sectors; palette sectors not counted) and MB/s
     rows = _re.findall(r"^\| \d \| (\d+)x(\d+) at ([\d.]+) fps \| ([\d,]+) bytes \| "
                        r"about ([\d.]+) MB per second \|$", doc, _re.M)
     expect({(int(w), int(h), float(f)) for w, h, f, _b, _mb in rows}
            == {(w, h, f) for _s, w, h, f, _fm in routes.values()},
            f"manual/video.md card-space rows {rows} do not match the direct routes")
-    forms = {(w, h, f): fm for _s, w, h, f, fm in routes.values()}
     for w, h, f, nb, mb in rows:
         w, h, f = int(w), int(h), float(f)
-        snd = enc.audio_layout(f, 2 if forms[(w, h, f)] == "stereo" else 1, raw=True)[3]
+        snd = enc.audio_layout(f, 2 if raw_forms[(w, h, f)] == "stereo" else 1, raw=True)[3]
         frame = snd + enc.raw_layout(w, h, enc.raw_surface(w, h)[0])["sectors"] * 512
         expect(f"{frame:,}" == nb and f"{frame * f / 1e6:.2f}" == mb,
                f"{w}x{h}@{f:g}: {frame:,} B x {f:g} = {frame * f / 1e6:.3f} MB/s, doc says {nb} / {mb}")
@@ -5194,7 +5202,7 @@ def t11_direct_routes():
 
 def _raw_limit_figures(doc):
     """The 25 fps tallest heights and the 'every shape at 16.67 and 12.5'
-    claims, wherever the manual pages and the --direct help state them."""
+    claims, wherever the manual pages state them; the --direct help's rates."""
     import re as _re
     import videnc as vv
 
@@ -5231,13 +5239,13 @@ def _raw_limit_figures(doc):
     v = list(map(int, m.groups()))
     for (w, h), form in zip(zip(v[::2], v[1::2]), ("stereo",) * 3 + ("mono",) * 3):
         expect(h == tall(w, form), f"reference/video-delivery.md: {w}x{h} {form}, gate {tall(w, form)}")
+    # the --direct help quotes the all-full rates, not the raw gate's
     help_text = flat(_quiet_help(vv))
-    m = _re.search(r"at 25 fps up to (\d+)x(\d+), (\d+)x(\d+) or (\d+)x(\d+) stereo "
-                   r"\((\d+)x(\d+), (\d+)x(\d+) or (\d+)x(\d+) mono\)", help_text)
-    expect(m, "videnc --direct help: the 25 fps limits are missing or reworded")
-    v = list(map(int, m.groups()))
-    for (w, h), form in zip(zip(v[::2], v[1::2]), ("stereo",) * 3 + ("mono",) * 3):
-        expect(h == tall(w, form), f"videnc --direct help: {w}x{h} {form}, gate {tall(w, form)}")
+    m = _re.search(r"\(320x256: ([\d.]+) stereo, ([\d.]+) mono; 320x192 and smaller at 25\)", help_text)
+    expect(m and (float(m.group(1)), float(m.group(2)))
+           == tuple(enc.uncompressed_best_fit(320, 256, 25, f)[0] for f in ("stereo", "mono"))
+           and enc.uncompressed_best_fit(320, 192, 25, "stereo") == (25.0, "stereo"),
+           f"videnc --direct help: the all-full rates are missing or wrong: {m and m.groups()}")
 
 
 def _quiet_help(vv):
@@ -5453,6 +5461,7 @@ def t13_amplitude_threading_e2e():
                 return out.read_bytes()
 
             # raw layout: the amplitude reaches _encode_raw's sites too
+            enc.DIRECT_LAYOUT = "raw"
             raw_amp = run("r_amp.vid", direct=True, dither=AMP)
             raw_def = run("r_def.vid", direct=True)
             expect(raw_amp[12] == 0x13 and raw_def == run("r_def2.vid", direct=True),
@@ -9044,6 +9053,7 @@ def t16_raw_encode_threads_options():
     real_extract, real_layout = enc._extract_source, enc.DIRECT_LAYOUT
     try:
         enc._extract_source = fake_extract
+        enc.DIRECT_LAYOUT = "raw"
         with tempfile.TemporaryDirectory() as td:
             def run(name, **kw):
                 return _quiet(enc.encode, "dummy.mp4", str(Path(td) / name), shape=(320, 192),
@@ -9109,7 +9119,7 @@ def _cut_encode(w, h, cuts, n=6):
     real_x, real_c = enc._extract_source, enc.detect_scene_cuts
     enc._extract_source, enc.detect_scene_cuts = fake, (lambda chg: list(cuts))
     try:
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory() as td, _direct_layout("raw"):
             def run(name, **kw):
                 del calls[:]
                 p = Path(td) / name
@@ -9207,7 +9217,7 @@ def t16_direct_cli_writes_raw():
     src = _raw_demo_src()
 
     def run(*args):
-        return subprocess.run([sys.executable, str(LIB / "videnc.py"), str(src), *args,
+        return subprocess.run([sys.executable, str(ROOT / "tests" / "videnc_raw_direct.py"), str(src), *args,
                                "--start", "00:00:00", "--ffmpeg", str(FFMPEG)],
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
@@ -10012,6 +10022,16 @@ def _layout(name):
         enc.COMPRESSED_LAYOUT = saved
 
 
+@contextlib.contextmanager
+def _direct_layout(name):
+    saved = enc.DIRECT_LAYOUT
+    enc.DIRECT_LAYOUT = name
+    try:
+        yield
+    finally:
+        enc.DIRECT_LAYOUT = saved
+
+
 def _blocky(n, seed, w=320, h=256, same=False):
     """n frames of 8 x 8 random blocks (one frame repeated when same)."""
     rng = np.random.default_rng(seed)
@@ -10509,13 +10529,14 @@ _ROUTE_STILL = dict(n=10, same=True)       # sparse plan above _BF
 
 
 @contextlib.contextmanager
-def _route_run(n=14, cut_every=None, same=False, seed=4):
+def _route_run(n=14, cut_every=None, same=False, seed=4, cuts=None):
     """videnc.main over a synthetic 320x256 clip (no ffmpeg); yields
     run(name, extra) -> (rc, stdout, out path, report dict, calls)."""
     import json
     import videnc
     frames = _blocky(n, seed, same=same)
-    cuts = [] if cut_every is None else list(range(cut_every, n, cut_every))
+    if cuts is None:
+        cuts = [] if cut_every is None else list(range(cut_every, n, cut_every))
     calls = dict(extract=[], timeline=0)
     rng = np.random.default_rng(1)
 
@@ -10636,6 +10657,235 @@ def t18_allfull_kw():
     base = enc.allfull_fastest(320, 256, 25, "stereo")
     tf = enc.allfull_fastest(320, 256, 25, "stereo", transport_factor=1.05)
     expect(tf is not None and tf < base, f"transport_factor 1.05 {tf}, 1.00 {base}")
+
+
+@contextlib.contextmanager
+def _allfull_clip(w, h, n=8, cuts=(3,)):
+    """A synthetic stereo clip (scenes cut at cuts) written all-full and raw
+    (_encode_raw, 320 surface) at 25 fps; yields (ex, timeline, all-full bytes,
+    raw bytes, report, stdout)."""
+    ex = _synthetic_ex(n, w, h)
+    real = enc.detect_scene_cuts
+    enc.detect_scene_cuts = lambda chg: list(cuts)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            a, r = Path(td) / "a.vid", Path(td) / "r.vid"
+            scene_of, pals, _ = enc.sparse_scenes(ex)
+            tl = enc.sparse_timeline(ex["orig"], scene_of, "stereo", palettes=pals, fps=25.0,
+                                     all_full=True)
+            rep, text = _quiet(enc._encode_sparse, ex, w, h, 25.0, a, sound="stereo", all_full=True)
+            _quiet(enc._encode_raw, ex, w, h, 25.0, r, surface="320", gate=False)
+            yield ex, tl, a.read_bytes(), r.read_bytes(), rep, text
+    finally:
+        enc.detect_scene_cuts = real
+
+
+def _raw_frames(buf, w, h, n):
+    """(palette sector or None, pixel bytes) of each frame of a raw 320-surface clip."""
+    hdr = enc.unpack_header(buf)
+    apad = enc.audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    sectors = enc.raw_layout(w, h, 320)["sectors"]
+    pos, out = 512, []
+    for _ in range(n):
+        tag = buf[pos + apad - 1]
+        pos += apad
+        pal = buf[pos:pos + 512] if tag else None
+        pos += 512 if tag else 0
+        out.append((pal, buf[pos:pos + w * h]))
+        pos += sectors * 512
+    expect(pos == len(buf), f"raw walk ends at {pos}, file {len(buf)}")
+    return out
+
+
+def _sections(buf):
+    """(kind, palette sector or None, picture bytes) of each section of a sparse clip."""
+    hdr = enc.unpack_header(buf)
+    apad = enc.audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    pos, out = 512, []
+    for _ in range(hdr["frame_count"] + 1):
+        count, kind = buf[pos + apad - 2], buf[pos + apad - 1]
+        pos += apad
+        pal = buf[pos:pos + 512] if kind == 1 else None
+        out.append((kind, pal, buf[pos + (512 if kind == 1 else 0):pos + 512 * count]))
+        pos += 512 * count
+    expect(pos == len(buf), f"section walk ends at {pos}, file {len(buf)}")
+    return out
+
+
+@case(18, "allfull - pixels equal raw")
+def t18_allfull_pixels():
+    for w, h in ((320, 192), (256, 192)):
+        with _allfull_clip(w, h) as (ex, tl, buf, raw, _rep, _text):
+            frames = _raw_frames(raw, w, h, ex["nframes"])
+            secs = _sections(buf)
+            shown = 0
+            for (kind, pal, pic), s in zip(secs[1:], tl.sections[1:]):
+                if kind == 3:
+                    continue
+                shown += 1
+                rpal, rpix = frames[s.src]
+                expect(pic[:w * h] == rpix, f"{w}x{h} frame {s.src}: pixels differ from raw")
+                expect(kind == 0 or pal == rpal, f"{w}x{h} frame {s.src}: palette differs from raw")
+            expect(shown == ex["nframes"], f"{w}x{h}: {shown} pictures of {ex['nframes']}")
+
+
+@case(18, "allfull - kinds")
+def t18_allfull_kinds():
+    for w, h in ((320, 192), (256, 192)):
+        with _allfull_clip(w, h, n=8, cuts=(3, 6)) as (ex, tl, buf, _raw, _rep, _text):
+            kinds = [k for k, _p, _x in _sections(buf)]
+            expect(kinds == [3, 1, 0, 0, 1, 0, 0, 1, 0] == [s.kind for s in tl.sections],
+                   f"{w}x{h}: kinds {kinds}")
+            hdr = enc.unpack_header(buf)
+            expect(buf[12] == 0x73 and buf[6] == 1 and hdr["raw_width"] == w and hdr["height"] == h
+                   and hdr["frame_count"] == ex["nframes"], f"{w}x{h}: header {hdr}")
+
+
+@case(18, "allfull - decodes")
+def t18_allfull_decodes():
+    for w, h in ((320, 192), (256, 192)):
+        with tempfile.TemporaryDirectory() as td, _allfull_clip(w, h) as (ex, tl, buf, _r, _rep, _t):
+            got = list(dec._iter_sparse_frames(buf, enc.unpack_header(buf)))
+            expect(len(got) == len(tl.sections), f"{w}x{h}: {len(got)} sections")
+            for i, ((_pal, pic, sw, _start, _used), s) in enumerate(zip(got, tl.sections)):
+                if sw:
+                    expect(np.array_equal(pic.reshape(w, h), s.idx.T), f"{w}x{h} section {i} differs")
+            p = Path(td) / "a.vid"
+            p.write_bytes(buf)
+            expect(dec.validate(p) == [], f"{w}x{h}: validate {dec.validate(p)}")
+
+
+@case(18, "allfull - steady timeline agrees with the price")
+def t18_allfull_steady_agrees():
+    n = 40
+    frames = _blocky(n, 5, same=True)
+    pal = {0: enc.scene_palette(frames, 0, n)}
+    for kw in ({}, {"stall_budget": "measured"}, {"transport_factor": 1.03}):
+        tl = enc.sparse_timeline(frames, [0] * n, "stereo", palettes=pal, fps=18.92, all_full=True, **kw)
+        st = enc.allfull_steady(320, 256, 18.92, "stereo", n=n, **kw)
+        P = tl.period_t
+        worst = max((s.end - (s.src + 1) * P) / P for s in tl.sections if s.kind != 3)
+        expect(tl.late == st["late"] and tl.left_out == st["left_out"] == 0
+               and abs(worst - st["worst_end"]) < 1e-9 and (tl.late == 0) == ("transport_factor" not in kw),
+               f"{kw}: timeline late {tl.late} out {tl.left_out} worst {worst}, price {st}")
+
+
+def _allfull_lines(text, head="note:"):
+    return [l.strip() for l in text.splitlines() if l.strip().startswith(head)]
+
+
+@case(18, "allfull - author rate")
+def t18_allfull_author_rate():
+    with _route_run(n=6) as run:
+        rc, text, out, r, calls = run("a", ["--direct", "--shape", "320x240", "--fps", "16.67"])
+        hdr = out.read_bytes()[:512]
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 16.67 and hdr[12] == 0x73
+               and hdr[8] == 167 and calls["extract"] == [(320, 240, 16.67, 2)],
+               f"320x240 at 16.67: {r['mode']} {r['fps']} {calls}:\n{text}")
+        msg = _exit_text(run, "b", ["--direct", "--fps", "25"])
+        expect(msg.startswith("error: the uncompressed route cannot keep 320x256 on time at 25 fps "
+                              "with stereo or mono sound. 320x256 plays at up to ")
+               and "the tallest picture 320 wide at 25 fps is 320x" in msg
+               and msg.endswith("Use a lower --fps or a smaller shape."), f"320x256 at 25: {msg!r}")
+        # stereo s 767 at 20.37: 1534 sound bytes leave 2 pad bytes
+        msg = _exit_text(run, "c", ["--direct", "--shape", "320x192", "--fps", "20.37",
+                                    "--direct-sound", "stereo"])
+        expect(msg == "error: the uncompressed route cannot carry stereo sound at 20.37 fps: a "
+                      "frame's sound leaves no room for its pad bytes. The nearest rates that can "
+                      "are 20.4 and 20.35 fps.", f"pad rule: {msg!r}")
+
+
+@case(18, "allfull - no fps")
+def t18_allfull_no_fps():
+    with _route_run(n=6) as run:
+        rc, text, out, r, calls = run("a", ["--direct"])
+        hdr = out.read_bytes()[:512]
+        note = ("note: uncompressed: 18.92 frames a second, the fastest rate up to 25 at which "
+                "320x256 keeps up")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 18.92 and hdr[9] == 2
+               and hdr[8] == 189 and calls["extract"] == [(320, 256, 18.92, 2)]
+               and note in _allfull_lines(text), f"no fps: {r['mode']} {r['fps']} {calls}:\n{text}")
+        start = [l for l in text.splitlines() if l.startswith("encoding ")]
+        expect(len(start) == 1 and "@ 18.92 fps" in start[0], f"start line {start}")
+
+
+@case(18, "allfull - consecutive cuts")
+def t18_allfull_cuts():
+    # one-frame scenes from frame 4: at 18.92 the palette waits leave out the eighth
+    with _route_run(n=14, cuts=list(range(4, 14))) as run:
+        rc, text, out, r, _calls = run("a", ["--direct"])
+        kinds = [k for k, _p, _x in _sections(out.read_bytes())]
+        left = kinds.count(3) - 1
+        notes = [l for l in _allfull_lines(text) if l.endswith(enc.ROUTE_NOTE_CUTS)]
+        expect(rc == 0 and left > 0 and left == r["sparse_left_out"]
+               and notes == [f"note: uncompressed leaves out {left}{enc.ROUTE_NOTE_CUTS}"]
+               and 2 not in kinds, f"kinds {kinds}, notes {notes}:\n{text}")
+        rc, text, out, r, _calls = run("b", ["--direct", "--shape", "320x192"])
+        expect(rc == 0 and r["sparse_left_out"] == 0
+               and not [l for l in _allfull_lines(text) if l.endswith(enc.ROUTE_NOTE_CUTS)],
+               f"320x192 at 25 plays every cut:\n{text}")
+
+
+@case(18, "allfull - cadence note")
+def t18_allfull_cadence():
+    want = ("note: this clip plays at 18.92 frames a second; at 25, 16.67 and 12.5 frames a second "
+            "nearly every frame shows for the same time, so steady motion is smoothest at those rates.")
+    expect(enc.cadence_note(18.92) == want, f"line {enc.cadence_note(18.92)!r}")
+    with _route_run(n=6) as run:
+        for extra, advised in ((["--direct"], True), (["--direct", "--shape", "320x192", "--fps", "25"], False),
+                               (["--direct", "--fps", "16.67"], False)):
+            rc, text, _out, _r, _calls = run("a", extra)
+            notes = [l for l in _allfull_lines(text) if l.startswith("note: this clip plays at")]
+            expect(rc == 0 and notes == ([want] if advised else []), f"{extra}: {notes}:\n{text}")
+
+
+@case(18, "allfull - surface option")
+def t18_allfull_surface():
+    with _route_run(n=6) as run:
+        msg = _exit_text(run, "a", ["--direct", "--shape", "256x192", "--direct-surface", "256"])
+        expect(msg == "error: --direct-surface 256: uncompressed clips play on the 320 wide screen; "
+                      "a 256 wide picture sits in its middle", f"256: {msg!r}")
+        for name, opt in (("b", "320"), ("c", "auto")):
+            rc, text, out, r, _calls = run(name, ["--direct", "--shape", "256x192", "--direct-surface", opt])
+            hdr = out.read_bytes()[:512]
+            expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 25.0 and hdr[12] == 0x73
+                   and hdr[6] == 1 and int.from_bytes(hdr[23:25], "little") == 256,
+                   f"--direct-surface {opt}: {r['mode']} flags {hdr[12]:#x} code {hdr[6]}:\n{text}")
+
+
+@case(18, "allfull - report")
+def t18_allfull_report():
+    with _route_run(n=6) as run:
+        rc, _text, _out, r, _calls = run("a", ["--direct", "--direct-sound", "mono"])
+        expect(rc == 0 and r["mode"] == "allfull" and r["route"] == "allfull" and r["fps"] == 20.27
+               and r["sparse_sound"] == "mono" and r["sparse_late"] == 0 and r["sparse_left_out"] == 0
+               and r["sparse_on_time"] == 1.0 and r["sparse_avg_fps"] == 20.27
+               and {"sparse_direct", "sparse_copper", "sparse_next_window", "sparse_screen_waits",
+                    "sparse_palette_waits"} <= set(r)
+               and r["sparse_direct"] + r["sparse_copper"] + r["sparse_next_window"] == 6,
+               f"report {r}")
+    with _allfull_clip(320, 192) as (_ex, tl, _b, _r, rep, _t):
+        expect(rep.sparse_late == tl.late and rep.mode == "allfull", f"report {rep.mode} late {rep.sparse_late}")
+    with tempfile.TemporaryDirectory() as td:
+        ex = _synthetic_ex(6, 320, 256)
+        rep, _ = _quiet(enc._encode_sparse, ex, 320, 256, 25.0, Path(td) / "s.vid", sound="stereo")
+        expect(rep.mode == "sparse" and rep.sparse_late > 0, f"sparse report late {rep.sparse_late}")
+
+
+@case(18, "videnc - raw wrapper")
+def t18_videnc_raw_wrapper():
+    import subprocess
+    src = _raw_demo_src()
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "r.vid"
+        r = subprocess.run([sys.executable, str(ROOT / "tests" / "videnc_raw_direct.py"), str(src),
+                            str(out), "--direct", "--shape", "256x192", "--fps", "25",
+                            "--start", "00:00:00", "--duration", "0.4", "--ffmpeg", str(FFMPEG)],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        text = r.stdout.decode("utf-8", "replace")
+        expect(r.returncode == 0, f"videnc_raw_direct failed:\n{text}")
+        h = out.read_bytes()[:512]
+        expect(h[12] == 0x13 and h[6] == 0, f"flags {h[12]:#x} code {h[6]}")
 
 
 @case(18, "route - best fit")

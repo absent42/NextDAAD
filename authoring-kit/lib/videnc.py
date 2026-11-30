@@ -18,9 +18,10 @@ FREE height for a given width from a target displayed aspect ratio
 (e.g. --width 320 --aspect 2.35 for true cinema scope), correcting for
 Layer 2 mode-1's non-square pixels (nxv2enc.derive_free_height's own
 docstring has the exact math). --fps is independent of shape - default
-25. With --direct (the raw layout) an explicit WIDTHxHEIGHT may also be
-any width 4-320 in steps of 4 and any height 1-256, placed on the 320
-surface unless it is 256x1-192 (nxv2enc.raw_surface).
+25; with --direct and no --fps, the fastest rate up to 25 the shape keeps
+on time (nxv2enc.uncompressed_best_fit). With --direct an explicit
+WIDTHxHEIGHT may also be any width 4-320 in steps of 4 and any height
+1-256, centred on the 320 surface.
 
 Audio: full rate always, stereo 15625 Hz, chosen so the CTC time
 constant divides cleanly on every video mode (nxv2enc.RATE_STEREO). A
@@ -354,8 +355,9 @@ def build_parser():
                           "target displayed aspect ratio (w/h, e.g. "
                           "2.35 for cinema scope) - see nxv2enc."
                           "derive_free_height; overrides --shape")
-    ap.add_argument("--fps", type=float, default=25.0,
-                     help="frames per second (default: 25)")
+    ap.add_argument("--fps", type=float, default=None,
+                     help="frames per second (default: 25; with --direct, the "
+                          "fastest rate up to 25 at which the shape keeps up)")
     ap.add_argument("--retime", choices=list(RETIME_MODES),
                      default=RETIME_MODE_DEFAULT,
                      help="how to resample the source in TIME when its "
@@ -441,24 +443,19 @@ def build_parser():
                           f"REFUSED by the same gate as ever, never quietly "
                           f"shipped")
     ap.add_argument("--direct", action="store_true",
-                     help="raw direct preset: every frame stored "
-                          "uncompressed (sound, a palette on each scene's "
-                          "first frame, pixels) and read straight from "
-                          "the card to the screen, no ring. --shape WxH "
-                          "may be any width 4-320 in steps of 4 and any "
-                          "height 1-256; anything but 256x1-192 sits on "
-                          "the 320 surface. Gated by the KS3 bench's "
-                          "timing of a frame without a palette "
-                          "(nxv2enc.raw_supply_check) and by the clip's "
-                          "scene cuts (nxv2enc.raw_debt_check); at 25 "
-                          "fps up to 320x195, 280x224 or 256x244 stereo "
-                          "(320x208, 280x237 or 256x256 mono), "
-                          "warning over 0.90. The kit presets: 256x192, "
-                          "320x160 and 280x224 at 25 fps; "
-                          "320x240, 320x192 and 256x240 at 16.67. "
-                          "The gate is unconditional - over 1.00 refuses "
-                          "and names the tallest picture that plays, "
-                          "with no slow-playback override")
+                     help="uncompressed route: every frame stored as a "
+                          "full picture (a palette on each scene's first "
+                          "picture) and shown tear-free through a third "
+                          "screen (80K more memory while it plays). "
+                          "--shape WxH may be any width 4-320 in steps of "
+                          "4 and any height 1-256, centred on the 320 wide "
+                          "screen. Without --fps: the fastest steady rate "
+                          "up to 25 at which the shape keeps up (320x256: "
+                          "18.92 stereo, 20.27 mono; 320x192 and smaller "
+                          "at 25). With --fps: that rate, refused when the "
+                          "shape cannot keep up at it, naming the rates "
+                          "and the tallest picture that can. A frame at "
+                          "back-to-back scene cuts may be left out")
     ap.add_argument("--compressed", action="store_true",
                      help="compressed route (sparse, full screen, variable "
                           "frame rate), carried out even when it plays fewer "
@@ -481,8 +478,9 @@ def build_parser():
     ap.add_argument("--direct-surface", dest="direct_surface",
                      choices=("auto", "256", "320"), default=None,
                      help="Layer 2 surface of a --direct picture (default: "
-                          "auto - 256 for 256x1-192, else 320). Only "
-                          "with --direct")
+                          "auto). Uncompressed clips play on the 320 wide "
+                          "screen, so auto and 320 are the same and 256 is "
+                          "refused. Only with --direct")
     ap.add_argument("--direct-sound", dest="direct_sound",
                      choices=("auto", "stereo", "mono"), default=None,
                      help="sound of the clip (default: auto). With "
@@ -599,9 +597,12 @@ def main(argv):
         raise SystemExit(f"error: {', '.join(given)} needs --direct")
     if args.sparse_hold is not None and not sparse:
         raise SystemExit("error: --sparse-hold applies only without --direct")
-    if given and nxv2enc.DIRECT_LAYOUT != "raw":
+    if given and nxv2enc.DIRECT_LAYOUT == "old":
         raise SystemExit(f"error: {', '.join(given)}: raw layout only; the old "
                          f"direct layout takes none of these options")
+    allfull = args.direct and nxv2enc.DIRECT_LAYOUT == "allfull"
+    if allfull and args.direct_surface == "256":
+        raise SystemExit(nxv2enc.ALLFULL_SURFACE_REFUSAL)
 
     input_path = Path(args.input)
     if not input_path.exists():
@@ -663,7 +664,7 @@ def main(argv):
     else:
         shape = args.shape   # a preset name, or None (default: "full")
 
-    raw_direct = args.direct and nxv2enc.DIRECT_LAYOUT == "raw"
+    raw_direct = args.direct and nxv2enc.DIRECT_LAYOUT in ("raw", "allfull")
     if raw_direct and isinstance(shape, tuple):
         width, height = shape
         nxv2enc.raw_surface(width, height, args.direct_surface or "auto")
@@ -693,11 +694,17 @@ def main(argv):
         print(f"  source {src_w}x{src_h} aspect already matches "
               f"{width}x{height} - no crop, straight scale")
 
-    label = ("raw direct" if raw_direct else "stereo" if not sparse
+    label = ("uncompressed" if allfull else "raw direct" if raw_direct else "stereo" if not sparse
              else "sparse" if route == "compressed" else "uncompressed")
     why = (f" - {route} route: {_route_why(args, route, explicit, fallback)}"
            if sparse or raw_direct else "")
-    print(f"encoding {width}x{height} @ {args.fps} fps ({label}) -> {args.output}{why}")
+    rate = 25.0 if args.fps is None else args.fps
+    if allfull and args.fps is None:
+        kw = {k: v for k, v in (("transport_factor", args.direct_transport_factor),
+                                ("stall_budget", args.stall_budget)) if v not in (None, "off")}
+        best = nxv2enc.uncompressed_best_fit(width, height, 25, args.direct_sound or "auto", **kw)
+        rate = best[0] if best else rate
+    print(f"encoding {width}x{height} @ {rate:g} fps ({label}) -> {args.output}{why}")
     report = nxv2enc.encode(
         str(input_path), args.output, shape=(width, height), fps=args.fps,
         quality_profile="max", report_path=args.report,
@@ -717,7 +724,10 @@ def main(argv):
         route=route if sparse else None, fallback=fallback)
 
     stream_line = ""
-    if report.mode == "sparse":
+    if report.mode == "allfull":
+        stream_line = (f", uncompressed {report.sparse_sound}, {report.fps:g} fps, "
+                       f"{report.sparse_left_out} frames left out")
+    elif report.mode == "sparse":
         stream_line = (f", sparse {report.sparse_sound}, {report.sparse_avg_fps:.1f} fps "
                        f"average, {report.sparse_on_time:.0%} on time")
     elif report.mode == "raw":

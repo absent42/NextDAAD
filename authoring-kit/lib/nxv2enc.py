@@ -101,8 +101,9 @@ RAW_W_STEP = 4               # raw width on the 320 surface: multiple of 4
 RAW_TAG_PIXELS = 0           # raw frame tag (last sound byte): pixels follow
 RAW_TAG_PALETTE = 1          # a palette sector follows, then the pixels
 
-# "raw" writes the raw layout, "old" the SP15 direct layout (test scripts).
-DIRECT_LAYOUT = "raw"
+# "allfull" writes a sparse clip of full pictures only; "raw" the raw layout and
+# "old" the SP15 direct layout (test scripts).
+DIRECT_LAYOUT = "allfull"
 # The compressed route (direct=False): "sparse" (_encode_sparse); "delta" is
 # the old delta writer, set by test scripts only.
 COMPRESSED_LAYOUT = "sparse"
@@ -1340,11 +1341,11 @@ def raw_cut_sound(flags, width, height, surface, fps, want, form, **kw):
     raise RawCutRefusal(_raw_cut_text("refuse", debt, *args, form, forms, **kw))
 
 
-def uncompressed_best_fit(width, height, fps, sound="auto"):
+def uncompressed_best_fit(width, height, fps, sound="auto", **kw):
     """(rate, form) of the uncompressed route for this shape: the all-full rate
     (allfull_fastest) up to fps in sound. auto: at fps itself stereo, else mono;
     below fps the fastest stereo rate, else the fastest mono. None when nothing
-    fits or the player refuses the shape."""
+    fits or the player refuses the shape. kw: transport_factor, stall_budget."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     try:
@@ -1352,7 +1353,7 @@ def uncompressed_best_fit(width, height, fps, sound="auto"):
     except SystemExit:
         return None
     forms = ("stereo", "mono") if sound == "auto" else (sound,)
-    rates = {f: allfull_fastest(width, height, fps, f) for f in forms}
+    rates = {f: allfull_fastest(width, height, fps, f, **kw) for f in forms}
     if sound == "auto":
         for form in forms:
             if rates[form] == float(fps):
@@ -1368,8 +1369,9 @@ def cadence_note(fps):
     if min(abs(float(fps) - r) for r in RAW_RATES) < 0.005:
         return None
     rates = ", ".join(f"{r:g}" for r in RAW_RATES[:-1]) + f" and {RAW_RATES[-1]:g}"
-    return (f"note: this clip plays at {float(fps):.2f} frames a second; {rates} frames a second "
-            f"show every frame for the same time, so steady motion is smoothest at those rates.")
+    return (f"note: this clip plays at {float(fps):.2f} frames a second; at {rates} frames a "
+            f"second nearly every frame shows for the same time, so steady motion is smoothest "
+            f"at those rates.")
 
 
 # ---------------------------------------------------------------------
@@ -4225,9 +4227,10 @@ class BuildReport:
     sparse_next_window: int = 0         # switches by copper a window later (same window)
     sparse_screen_waits: int = 0        # pictures that waited for the previous switch
     sparse_palette_waits: int = 0       # paints that waited for a palette switch
+    sparse_late: int = 0                # pictures painted past their due point, every picture
     # Route choice (encode route=): written route, whether the encoder changed
     # the resolved route, the uncompressed best-fit rate it compared with.
-    route: str = ""                     # "sparse" or "raw"
+    route: str = ""                     # "sparse", "allfull" or "raw"
     route_fallback: bool = False
     uncompressed_fps: float = None
 
@@ -4237,7 +4240,7 @@ def _sparse_report_keys(report):
     return {k: getattr(report, k) for k in (
         "sparse_avg_fps", "sparse_on_time", "sparse_left_out", "sparse_forced_full",
         "sparse_worst_late", "sparse_sound", "sparse_hold", "sparse_direct", "sparse_copper",
-        "sparse_next_window", "sparse_screen_waits", "sparse_palette_waits",
+        "sparse_next_window", "sparse_screen_waits", "sparse_palette_waits", "sparse_late",
         "route", "route_fallback", "uncompressed_fps")}
 
 
@@ -5688,6 +5691,8 @@ class SparseTimeline:
     next_window: int = 0
     screen_waits: int = 0       # pictures that waited for the previous switch
     palette_waits: int = 0      # paints that waited for a palette switch
+    late: int = 0               # pictures painted past their due point, every picture
+    all_full: bool = False      # full pictures only (kinds 1 and 0)
 
 
 def sparse_scenes(ex, dither_amp=None, dither_mode=None):
@@ -5872,10 +5877,15 @@ def allfull_pick_sound(width, height, fps, want="auto", **kw):
 
 def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, palettes=None,
                     dither_mode=None, fps=25.0, costs=None, palette_wait=True,
-                    raster=nxv2switch.BENCH, leave_rule="return"):
+                    raster=nxv2switch.BENCH, leave_rule="return", all_full=False, **kw):
     """Walk a clip as the player plays it on three screens. frames_rgb
     (N, H, W, 3); scene_of one non-decreasing scene id a frame; palettes one
-    (256, 3) a scene; costs overrides SPARSE_K entries.
+    (256, 3) a scene; costs overrides SPARSE_K entries; kw (transport_factor,
+    stall_budget) reach the clock's full picture price.
+
+    all_full: every picture full, kind 1 when the previous shown picture's
+    scene differs, else kind 0, quantised with no hold reference; on_time
+    then counts every picture.
 
     Section 0 is sound only (kind 3, silent). Frame k belongs to section
     k + 1, released at kP, due at D = (k + 1)P. Picture j is painted over
@@ -5903,7 +5913,8 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
             at = np.flatnonzero(scene_of == s)
             palettes[int(s)] = scene_palette(frames_rgb, int(at[0]), int(at[-1]) + 1,
                                              amplitude=amp, mode=mode)
-    clock = SparseClock(w, h, fps, form, costs=costs, palette_wait=palette_wait, raster=raster)
+    clock = SparseClock(w, h, fps, form, costs=costs, palette_wait=palette_wait, raster=raster,
+                        **kw)
     k_, c = clock.k, clock.c
     _sparse_guarantee(c, form, raster.lines * raster.line_t)
     P, bound = clock.P, (1.0 - SPARSE_LATE_MARGIN) * clock.P + _SPARSE_EPS
@@ -5921,13 +5932,13 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
         under = info[slot]
         last = info[(j - 1) % nscr] if j else None
         ref = under if hold == "hidden" else last
-        prev = ref[1] if ref is not None and ref[0] == sc else None
+        prev = ref[1] if ref is not None and ref[0] == sc and not all_full else None
         idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
                                     hysteresis_eps=HYSTERESIS_EPS if prev is not None else None)
         tgt = sp.to_memory(idx.T, w, h, base=screens[slot])
         forced = under is None or under[0] != sc
         new_pal = last is None or last[0] != sc
-        if forced:
+        if forced or all_full:
             kind = sp.KIND_FULL_PAL if new_pal else sp.KIND_FULL
             work = c["full"][new_pal]
             picture = None
@@ -5961,9 +5972,10 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
         screens[slot] = tgt
         info[slot] = (sc, idx)
         j += 1
-    tl = SparseTimeline(sections, form, hold, float(fps), P, n)
+    tl = SparseTimeline(sections, form, hold, float(fps), P, n, all_full=all_full)
     pics = [s for s in sections if s.kind != sp.KIND_NONE]
-    timed = [s for s in pics if not s.forced]
+    timed = pics if all_full else [s for s in pics if not s.forced]
+    tl.late = sum(not s.on_time for s in pics)
     tl.shown = len(pics)
     tl.on_time = sum(s.on_time for s in timed) / len(timed) if timed else 1.0
     tl.avg_fps = float(fps) * len(pics) / n if n else 0.0
@@ -6008,28 +6020,33 @@ def sparse_messages(tl, mono_from=None):
 
 def _encode_sparse(ex, width, height, fps_val, out_path, *, sound, hold="hidden",
                    report_path=None, dither_amp=None, dither_mode=None, scenes=None,
-                   timeline=None, mono_from=None, route_info=None):
+                   timeline=None, mono_from=None, route_info=None, all_full=False, **kw):
     """Sparse encode of an extracted clip in one sound form (ex from
     _extract_source(raw=True) with that form's channels). sound "stereo" or
     "mono"; scenes and timeline are reused when given; mono_from is the
     stereo timeline auto sound turned down, for the message; route_info as
-    _encode_raw's."""
+    _encode_raw's. all_full (or an all-full timeline): full pictures only,
+    any width 4-320 centred on the 320 surface, mode "allfull"; kw
+    (transport_factor, stall_budget) as sparse_timeline's."""
     if sound not in RAW_K:
         raise ValueError(f"sound must be stereo or mono, got {sound!r}")
     channels = 2 if sound == "stereo" else 1
     if ex["channels"] != channels:
         raise ValueError(f"ex carries {ex['channels']} channel(s), {sound} needs {channels}")
-    sw, _ = raw_surface(width, height, "auto")
+    all_full = timeline.all_full if timeline is not None else all_full
+    sw, _ = raw_surface(width, height, "320" if all_full else "auto")
     if sw != 320:
         raise ValueError(f"a sparse clip needs the 320 surface; {width}x{height} sits on {sw}")
     geo = raw_layout(width, height, 320)
     scene_of, pals, cuts = scenes or sparse_scenes(ex, dither_amp, dither_mode)
     tl = timeline or sparse_timeline(ex["orig"], scene_of, sound, dither_amp, hold, palettes=pals,
-                                     dither_mode=dither_mode, fps=fps_val)
+                                     dither_mode=dither_mode, fps=fps_val, all_full=all_full, **kw)
+    mode = "allfull" if all_full else "sparse"
     secs = sparse_sections(tl, ex["audio_bytes"], ex["abytes_real"], ex["abytes_pad"])
     n = tl.frames
     total = HEADER_SIZE + sum(len(s) for s in secs)
-    total_size_check(total, n, "sparse", width, height, fps_val, channels)
+    total_size_check(total, n, "uncompressed" if all_full else "sparse", width, height, fps_val,
+                     channels)
     header = pack_header(
         width=320, height=height, fps=fps_val, channels=channels, arate=ex["rate"],
         frame_count=n, audio_bytes_per_frame=ex["abytes_real"],
@@ -6039,14 +6056,14 @@ def _encode_sparse(ex, width, height, fps_val, out_path, *, sound, hold="hidden"
         f.write(header)
         for s in secs:
             f.write(s)
-    for line in sparse_messages(tl, mono_from):
+    for line in ([] if all_full else sparse_messages(tl, mono_from)):
         print(f"  {line}")
     pics = [s for s in tl.sections if s.kind != nxv2sparse.KIND_NONE]
     ps = np.array([s.psnr for s in pics])
     hist = {"sparse": sum(s.kind == nxv2sparse.KIND_SPARSE for s in pics),
             "full": sum(s.kind != nxv2sparse.KIND_SPARSE for s in pics), "left_out": tl.left_out}
     report = BuildReport(
-        mode="sparse", shape=(width, height), fps=fps_val, frames=n,
+        mode=mode, shape=(width, height), fps=fps_val, frames=n,
         mean_psnr=float(ps.mean()) if len(ps) else 0.0,
         worst_psnr=float(ps.min()) if len(ps) else 0.0,
         total_bytes=total, seconds_per_mb=(n / fps_val) / (total / (1024 * 1024)),
@@ -6055,7 +6072,8 @@ def _encode_sparse(ex, width, height, fps_val, out_path, *, sound, hold="hidden"
         sparse_forced_full=tl.forced_full, sparse_worst_late=tl.worst_late,
         sparse_sound=sound, sparse_hold=hold, sparse_direct=tl.direct, sparse_copper=tl.copper,
         sparse_next_window=tl.next_window, sparse_screen_waits=tl.screen_waits,
-        sparse_palette_waits=tl.palette_waits, **{"route": "sparse", **(route_info or {})})
+        sparse_palette_waits=tl.palette_waits, sparse_late=tl.late,
+        **{"route": mode, **(route_info or {})})
     if report_path:
         import dataclasses
         import json
@@ -6097,6 +6115,8 @@ ROUTE_NOTE_NONE = "; encoding compressed."
 ROUTE_NOTES = (ROUTE_NOTE_RAW, ROUTE_NOTE_KEPT, ROUTE_NOTE_SPARSE, ROUTE_NOTE_NONE)
 # Mid-line phrase of the automatic route's mono retry note (route_mono_note).
 ROUTE_NOTE_MONO = "; encoding mono sound at "
+# Ending of the all-full note on frames left out at back-to-back scene cuts.
+ROUTE_NOTE_CUTS = " frames where scene cuts come on consecutive frames."
 
 
 def route_none_note(shape_txt, fps_val):
@@ -6219,6 +6239,67 @@ def _encode_raw_route(src_path, out_path, width, height, fps_val, *, start, dura
     if advice:
         print(f"  {advice}")
     return report
+
+
+ALLFULL_SURFACE_REFUSAL = ("error: --direct-surface 256: uncompressed clips play on the 320 wide "
+                           "screen; a 256 wide picture sits in its middle")
+
+
+def _encode_allfull_route(src_path, out_path, width, height, fps, *, start, duration, ffmpeg,
+                          dither_amp, dither_mode, retime, prefilter, direct_sound="auto",
+                          direct_transport_factor=None, stall_budget="off", report_path=None,
+                          route_info=None, explicit=True):
+    """The uncompressed route, written all-full on the 320 surface. fps None:
+    uncompressed_best_fit up to 25; else allfull_pick_sound at fps, refused
+    before extraction. explicit False (an automatic choice whose caller names
+    the rate): no rate or sound note."""
+    raw_surface(width, height, "320")
+    kw = {}
+    if direct_transport_factor is not None:
+        kw["transport_factor"] = float(direct_transport_factor)
+    if stall_budget != "off":
+        kw["stall_budget"] = stall_budget
+    if explicit and "transport_factor" in kw:
+        print(f"  note: --direct-transport-factor {kw['transport_factor']:g} scales the "
+              f"uncompressed timing's per-byte term for this encode")
+    if fps is None:
+        best = uncompressed_best_fit(width, height, 25, direct_sound, **kw)
+        if best is None:
+            label = "stereo or mono" if direct_sound == "auto" else direct_sound
+            raise SystemExit(f"error: the uncompressed route cannot keep {width}x{height} on time "
+                             f"at any rate up to 25 fps with {label} sound{_raw_factor_txt(kw)}. "
+                             f"Use a smaller shape.")
+        fps_val, form = best
+        if explicit:
+            print(f"  note: uncompressed: {fps_val:g} frames a second, the fastest rate up to 25 "
+                  f"at which {width}x{height} keeps up")
+            if form == "mono" and direct_sound == "auto":
+                print(f"  note: stereo sound does not keep {width}x{height} on time at "
+                      f"{fps_val:g} fps; encoding mono sound. --direct-sound stereo forces stereo.")
+    else:
+        fps_val = float(fps)
+        if explicit:
+            form, _st = allfull_pick_sound(width, height, fps_val, direct_sound, **kw)
+        else:
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                form, _st = allfull_pick_sound(width, height, fps_val, direct_sound, **kw)
+    ex = _extract_source(src_path, width, height, fps_val, start, duration, ffmpeg, dither_amp,
+                         dither_mode=dither_mode, retime=retime, prefilter=prefilter, raw=True,
+                         channels=2 if form == "stereo" else 1)
+    scenes = sparse_scenes(ex, dither_amp, dither_mode)
+    tl = sparse_timeline(ex["orig"], scenes[0], form, dither_amp, palettes=scenes[1],
+                         dither_mode=dither_mode, fps=fps_val, all_full=True, **kw)
+    if tl.left_out:
+        print(f"  note: uncompressed leaves out {tl.left_out}{ROUTE_NOTE_CUTS}")
+    advice = cadence_note(fps_val)
+    if advice:
+        print(f"  {advice}")
+    return _encode_sparse(ex, width, height, fps_val, out_path, sound=form,
+                          report_path=report_path, dither_amp=dither_amp, dither_mode=dither_mode,
+                          scenes=scenes, timeline=tl,
+                          route_info={"route": "allfull", **(route_info or {})})
 
 
 def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration, ffmpeg,
@@ -6646,7 +6727,11 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     KNOB block for the parameterisation and the cap's derivation. A
     non-zero value prints tile_slack_line().
 
-    direct (--direct): DIRECT_LAYOUT "raw" (the default) writes the raw
+    direct (--direct): DIRECT_LAYOUT "allfull" (the default) writes a sparse
+    clip of full pictures only through _encode_allfull_route: any width 4-320
+    in steps of 4, height 1-256, centred on the 320 surface; fps None takes
+    uncompressed_best_fit up to 25, a given fps is held to allfull_pick_sound.
+    DIRECT_LAYOUT "raw" (test scripts) writes the raw
     layout through _encode_raw(gate=True): shape is any raw_surface shape,
     the sound form is chosen by raw_pick_sound before extraction, and the
     clip's scene cuts are judged by raw_cut_sound (auto stereo falls to
@@ -6657,9 +6742,9 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
 
     direct_surface (--direct-surface, "auto"/"256"/"320"), direct_sound
     (--direct-sound, "auto"/"stereo"/"mono") and stall_budget
-    (--stall-budget, "off"/"measured"): raw layout only, see raw_surface,
-    raw_pick_sound and raw_frame_t. A non-default value without direct is
-    a ValueError.
+    (--stall-budget, "off"/"measured"): all-full and raw layouts, see
+    raw_surface, raw_pick_sound and raw_frame_t; all-full refuses surface
+    "256". A non-default value without direct is a ValueError.
 
     direct_transport_factor (--direct-transport-factor): the EXPERT
     OVERRIDE for the direct gate's per-byte transport factor - None
@@ -6698,7 +6783,7 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     if (direct_surface, stall_budget) != ("auto", "off") or (direct_sound != "auto" and not sparse):
         if not direct:
             raise ValueError("direct_surface, direct_sound and stall_budget need direct=True")
-        if DIRECT_LAYOUT != "raw":
+        if DIRECT_LAYOUT == "old":
             raise ValueError("direct_surface, direct_sound and stall_budget are raw layout "
                              "options; the old direct layout takes none of them")
     if sparse_hold not in SPARSE_HOLDS:
@@ -6719,11 +6804,25 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
                                     ffmpeg, dither, dither_mode, retime, prefilter, direct_sound,
                                     sparse_hold, direct_transport_factor, route, fallback)
 
-    raw_direct = direct and DIRECT_LAYOUT == "raw"
+    raw_direct = direct and DIRECT_LAYOUT in ("raw", "allfull")
     if raw_direct and shape is not None and not isinstance(shape, str):
         width, height = int(shape[0]), int(shape[1])    # raw_surface checks it below
     else:
         width, height = resolve_shape(shape)
+    if direct and DIRECT_LAYOUT == "allfull":
+        if str(direct_surface) == "256":
+            raise SystemExit(ALLFULL_SURFACE_REFUSAL)
+        raw_surface(width, height, direct_surface)
+        if tile_slack is not None and float(tile_slack):
+            print("  note: --tile-slack has no effect with --direct - the "
+                  "direct-serve preset repaints every frame in full and "
+                  "runs no tile schedule")
+        return _encode_allfull_route(src_path, out_path, width, height, fps, start=start,
+                                     duration=duration, ffmpeg=ffmpeg, dither_amp=_dither_amp(dither),
+                                     dither_mode=_dither_mode(dither_mode), retime=retime,
+                                     prefilter=prefilter, direct_sound=direct_sound,
+                                     direct_transport_factor=direct_transport_factor,
+                                     stall_budget=stall_budget, report_path=report_path)
     fps_val = 25.0 if fps is None else float(fps)
     dither_amp = _dither_amp(dither)   # validate once, up front
     dmode = _dither_mode(dither_mode)

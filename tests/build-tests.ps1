@@ -5720,7 +5720,8 @@ if ($VidRaw) {
     $v2RawDir = Join-Path $root 'tests\out\vidraw'
     New-Item -ItemType Directory -Force $v2Dir, $v2RawDir, (Join-Path $v2Dir 'bad') | Out-Null
     $v2Ff = "$root\tools\ffmpeg\bin\ffmpeg.exe"
-    $v2Enc = "$root\authoring-kit\lib\videnc.py"
+    # videnc with the raw direct layout (the kit's --direct writes all-full)
+    $v2Enc = "$root\tests\videnc_raw_direct.py"
     $v2Demo = Join-Path $root 'tools\demo-files'
     function Get-V2Key([string]$Text) {
         [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(
