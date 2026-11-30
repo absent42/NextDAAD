@@ -214,6 +214,71 @@ function Convert-RetiredArgs([string[]]$argList) {
     return [PSCustomObject]@{ Args = @($kept); Dropped = @($dropped); Shape256 = $shape256; Conflict = $conflict }
 }
 
+# A clip's own options win over the global ones; vidtune's settingsmodel.set_aside
+# mirrors this. Set aside only on a conflict, so a vector without one is unchanged.
+$routeOpts = @{ '--direct' = 0; '--compressed' = 0; '--sparse-hold' = 1 }
+$directOnly = @{ '--direct-surface' = 1; '--stall-budget' = 1 }
+function Remove-Units([string[]]$argList, [hashtable]$table) {
+    $kept = [Collections.Generic.List[string]]::new()
+    $gone = [Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt $argList.Count; $i++) {
+        $t = $argList[$i]
+        if ($table.Keys -ccontains $t) {
+            $unit = $t
+            if ($table[$t] -and ($i + 1) -lt $argList.Count -and -not $argList[$i + 1].StartsWith('--')) {
+                $i++
+                $unit = "$t $($argList[$i])"
+            }
+            $gone.Add($unit)
+        } else {
+            $kept.Add($t)
+        }
+    }
+    return [PSCustomObject]@{ Args = @($kept); Gone = @($gone) }
+}
+function Get-LastValue([string[]]$argList, [string]$flag) {
+    $v = $null
+    for ($i = 0; $i -lt $argList.Count - 1; $i++) { if ($argList[$i] -ceq $flag) { $v = $argList[$i + 1] } }
+    return $v
+}
+function Set-AsideGlobal([string[]]$glob, [string[]]$per) {
+    $notes = [Collections.Generic.List[string]]::new()
+    $shape = Get-LastValue $per '--shape'
+    if ($shape -and -not ($per -ccontains '--aspect') -and ($glob -ccontains '--aspect')) {
+        $r = Remove-Units $glob @{ '--aspect' = 1; '--width' = 1 }
+        $glob = $r.Args
+        $notes.Add("--shape $shape replaces the global $($r.Gone -join ' ')")
+    }
+    # the clip's route: --direct, --compressed, --sparse-hold, else a 256-wide shape (uncompressed only)
+    $own = $null; $ownUnit = $null
+    if ($per -ccontains '--direct') { $own = 'uncompressed'; $ownUnit = '--direct' }
+    elseif ($per -ccontains '--compressed') { $own = 'compressed'; $ownUnit = '--compressed' }
+    elseif ($per -ccontains '--sparse-hold') {
+        $own = 'compressed'; $v = Get-LastValue $per '--sparse-hold'
+        $ownUnit = if ($v) { "--sparse-hold $v" } else { '--sparse-hold' }
+    } elseif (-not ($per -ccontains '--aspect') -and ($shape -cmatch '^(classic|classic-wide)$' -or
+              ($shape -cmatch '^256x(\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le 192))) {
+        $own = 'uncompressed'; $ownUnit = "--shape $shape"
+    }
+    if ($own) {
+        $clash = $false
+        foreach ($t in $glob) {
+            if ($routeOpts.Keys -ccontains $t) {
+                $named = if ($t -ceq '--direct') { 'uncompressed' } else { 'compressed' }
+                if ($named -ne $own) { $clash = $true }
+            }
+        }
+        if ($clash) {
+            $table = $routeOpts.Clone()
+            if ($own -eq 'compressed') { foreach ($k in $directOnly.Keys) { $table[$k] = $directOnly[$k] } }
+            $r = Remove-Units $glob $table
+            $glob = $r.Args
+            $notes.Add("$ownUnit replaces the global $($r.Gone -join ' ')")
+        }
+    }
+    return [PSCustomObject]@{ Args = @($glob); Notes = @($notes) }
+}
+
 function Get-ArgHash([string[]]$argList) {
     $joined = ((@($encoderGeneration) + $argList) -join ' ')
     $md5 = [System.Security.Cryptography.MD5]::Create()
@@ -324,7 +389,8 @@ foreach ($clip in $sources) {
     # shape args here rather than relying on argument order.
     $perHasShape = ($perOpts -contains '--shape') -or ($perOpts -contains '--width') -or ($perOpts -contains '--aspect')
     $effShapeArgs = if ($perHasShape) { @() } else { $shapeArgs }
-    $conv = Convert-RetiredArgs @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)
+    $aside = Set-AsideGlobal @($effShapeArgs + $fpsArgs + $globalOpts) $perOpts
+    $conv = Convert-RetiredArgs @(@($aside.Args) + $perOpts)
     if ($conv.Conflict) {
         Write-Host "ERROR: ${num3}: $($conv.Conflict) - remove it from VIDOPTS / VIDOPTS_$num3, or choose a 320-wide shape"
         exit 1
@@ -347,7 +413,7 @@ foreach ($clip in $sources) {
         $plan += [PSCustomObject]@{
             Src = $clip; Vid = $vid; Sidecar = $sidecar
             Args = $videoArgs; Hash = $hash; PerRaw = $perRaw; Num3 = $num3
-            Dropped = $conv.Dropped; Shape256 = $conv.Shape256
+            Dropped = $conv.Dropped; Shape256 = $conv.Shape256; Aside = $aside.Notes
         }
     }
 }
@@ -407,6 +473,7 @@ foreach ($item in $plan) {
     if ($item.PerRaw) {
         Write-Host "  $($item.Num3): applying VIDOPTS_$($item.Num3)=$($item.PerRaw)"
     }
+    foreach ($note in $item.Aside) { Write-Host "  $($item.Num3): its own $note" }
     if ($item.Dropped.Count) {
         Write-Host "  $($item.Num3): dropped $($item.Dropped -join ' ') - options of the old compressed format, which the encoder no longer takes; remove them from VIDOPTS / VIDOPTS_$($item.Num3)"
     }

@@ -78,8 +78,7 @@ ROUTES = (
           {"direct": True, "shape": "320x240", "fps": "16.67"},
           (Route("action-169", "Full-screen action, 16:9 source",
                  "the same footage from a 16:9 source at its own shape, "
-                 "320x192, which plays at the full 25 fps - at the edge of "
-                 "what the card delivers",
+                 "320x192, which plays at the full 25 fps in stereo",
                  {"direct": True, "shape": "16:9", "fps": "25"}),
            Route("action-narrow", "Full-screen action, narrower",
                  "256x240: the same height, narrower than the screen with "
@@ -90,7 +89,7 @@ ROUTES = (
     # stamp compressed, an explicit route the encoder never swaps.
     Route("quiet", "Quiet scene",
           "held shots, slow zooms and pans, talking heads, title cards - "
-          "full screen at 25 fps, compressed",
+          "full screen at up to 25 fps, compressed",
           {"compressed": True},
           (Route("quiet-motion", "Quiet scene, continuous motion",
                  "a zoom or pan that never stops - full screen with no "
@@ -101,7 +100,7 @@ ROUTES = (
           "a long scene mixing still and busy shots, too big to store "
           "uncompressed - full screen, no dither and mono sound for the "
           "most frames on time; busy whole-screen movement still drops "
-          "to 20 to 22 frames a second",
+          "below 25 frames a second",
           {"compressed": True, "dither": "0", "direct_sound": "mono"}),
 )
 
@@ -276,6 +275,11 @@ def apply_route(settings, kit_base, route):
     if "shape" in route.values:
         for alias in _SHAPE_ALIASES:
             out[alias] = None
+    # a route stamped over a kit-wide one of the other kind replaces it
+    if route.values.get("direct"):
+        out["compressed"], out["sparse_hold"] = False, "hidden"
+    if route.values.get("compressed"):
+        out["direct"] = False
     out.update(route.values)
     return out
 

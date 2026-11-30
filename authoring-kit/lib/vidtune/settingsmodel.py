@@ -101,16 +101,16 @@ def _shape_args(vid_aspect):
         f"(e.g. 320x150), or a decimal aspect ratio (e.g. 2.35 or 2,35)")
 
 
-def drop_delta_only(tokens):
-    """(tokens without DELTA_ONLY options, dropped units as text). A value
-    is the next token unless it starts with "--"."""
+def _drop(tokens, table):
+    """(tokens without the options in table, dropped units as text). A value
+    (table 1) is the next token unless it starts with "--"."""
     kept, dropped = [], []
     i = 0
     while i < len(tokens):
         t = tokens[i]
-        if t in DELTA_ONLY:
+        if t in table:
             unit = [t]
-            if DELTA_ONLY[t] and i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+            if table[t] and i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
                 unit.append(tokens[i + 1])
             dropped.append(" ".join(unit))
             i += len(unit)
@@ -118,6 +118,57 @@ def drop_delta_only(tokens):
         kept.append(t)
         i += 1
     return kept, dropped
+
+
+def drop_delta_only(tokens):
+    """(tokens without DELTA_ONLY options, dropped units as text)."""
+    return _drop(tokens, DELTA_ONLY)
+
+
+# The clip's own options win over the global ones (video.ps1 Set-AsideGlobal).
+ROUTE_OPTS = {"--direct": 0, "--compressed": 0, "--sparse-hold": 1}
+DIRECT_ONLY = {"--direct-surface": 1, "--stall-budget": 1}
+
+
+def _last_value(tokens, flag):
+    vals = [tokens[i + 1] for i, t in enumerate(tokens[:-1]) if t == flag]
+    return vals[-1] if vals else None
+
+
+def _own_route(per):
+    """(route, the clip's option that names it), or None when it names none."""
+    if "--direct" in per:
+        return "uncompressed", "--direct"
+    if "--compressed" in per:
+        return "compressed", "--compressed"
+    if "--sparse-hold" in per:
+        value = _last_value(per, "--sparse-hold")
+        return "compressed", "--sparse-hold" + (f" {value}" if value else "")
+    shape = _last_value(per, "--shape")
+    if "--aspect" not in per and on_256_screen(shape):
+        return "uncompressed", f"--shape {shape}"
+    return None
+
+
+def set_aside(glob, per):
+    """(global tokens without those the clip's own overrule, notes). Set aside
+    only on a conflict, so a vector without one is unchanged: a global --aspect
+    against the clip's --shape; a global route against the clip's route (a
+    256-wide shape is uncompressed), with direct-only options for compressed."""
+    notes = []
+    shape = _last_value(per, "--shape")
+    if shape and "--aspect" not in per and "--aspect" in glob:
+        glob, gone = _drop(glob, {"--aspect": 1, "--width": 1})
+        notes.append(f"--shape {shape} replaces the global {' '.join(gone)}")
+    own = _own_route(per)
+    if own:
+        named = {"uncompressed" if t == "--direct" else "compressed"
+                 for t in glob if t in ROUTE_OPTS}
+        if named - {own[0]}:
+            table = dict(ROUTE_OPTS, **(DIRECT_ONLY if own[0] == "compressed" else {}))
+            glob, gone = _drop(glob, table)
+            notes.append(f"{own[1]} replaces the global {' '.join(gone)}")
+    return glob, notes
 
 
 def on_256_screen(shape):
@@ -207,21 +258,32 @@ def clip_args(cfg, tokens):
     return normalize_args(tokens) + route_args(cfg)
 
 
-def _raw_vector(cfg, num3):
-    if cfg.vidprofile and not cfg.vid_aspect:
-        raise VidprofileUnsupported(
-            "VIDPROFILE is deprecated and not supported by vidtune - "
-            "set VIDASPECT in CONFIG.BAT instead")
-    per = split_opts(cfg.per_clip.get(num3, ""))
+def compose(cfg, per):
+    """(global then per-clip tokens as video.ps1 joins them, set-aside notes)."""
     per_has_shape = any(t in ("--shape", "--width", "--aspect") for t in per)
     shape = [] if (per_has_shape or not cfg.vid_aspect) \
         else _shape_args(cfg.vid_aspect)
     fps = ["--fps", cfg.vid_fps] if cfg.vid_fps else []
-    return shape + fps + split_opts(cfg.vid_opts) + per
+    glob, notes = set_aside(shape + fps + split_opts(cfg.vid_opts), per)
+    return glob + per, notes
+
+
+def _raw_vector(cfg, num3, notes=False):
+    if cfg.vidprofile and not cfg.vid_aspect:
+        raise VidprofileUnsupported(
+            "VIDPROFILE is deprecated and not supported by vidtune - "
+            "set VIDASPECT in CONFIG.BAT instead")
+    out = compose(cfg, split_opts(cfg.per_clip.get(num3, "")))
+    return out[1] if notes else out[0]
 
 
 def build_arg_vector(cfg, num3):
     return clip_args(cfg, _raw_vector(cfg, num3))
+
+
+def set_aside_options(cfg, num3):
+    """The build's "NNN: its own ..." notes for this clip, without the prefix."""
+    return _raw_vector(cfg, num3, notes=True)
 
 
 def retired_options(cfg, num3):
@@ -268,9 +330,9 @@ def parse_opts(tokens):
     return known, extra
 
 
-def _kit_base(cfg):
+def _kit_base(cfg, opts=None):
     """Settings dict for 'kit defaults': encoder defaults + VIDASPECT/
-    VIDFPS/VIDOPTS (per-clip NOT applied)."""
+    VIDFPS/VIDOPTS (per-clip NOT applied); opts: VIDOPTS tokens instead."""
     s = {k.name: k.default for k in KNOBS}
     s["extra"] = []
     if cfg.vid_aspect:
@@ -281,15 +343,17 @@ def _kit_base(cfg):
             s["aspect"] = sh[1]
     if cfg.vid_fps:
         s["fps"] = cfg.vid_fps
-    known, extra = parse_opts(drop_delta_only(split_opts(cfg.vid_opts))[0])
+    opts = split_opts(cfg.vid_opts) if opts is None else opts
+    known, extra = parse_opts(drop_delta_only(opts)[0])
     s.update(known)
     s["extra"] = extra
     return s
 
 
 def effective_settings(cfg, num3):
-    s = _kit_base(cfg)
-    known, extra = parse_opts(drop_delta_only(split_opts(cfg.per_clip.get(num3, "")))[0])
+    per = split_opts(cfg.per_clip.get(num3, ""))
+    s = _kit_base(cfg, set_aside(split_opts(cfg.vid_opts), per)[0])
+    known, extra = parse_opts(drop_delta_only(per)[0])
     s.update(known)
     s["extra"] = s["extra"] + extra
     if not s.get("direct") and s.get("aspect") is None and on_256_screen(s.get("shape")) \

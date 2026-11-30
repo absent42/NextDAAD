@@ -1432,12 +1432,7 @@ class MainWindow(QMainWindow):
         raw per-clip string - build_arg_vector(cfg, num3) is exactly
         this function applied to effective_settings(cfg, num3)."""
         dev = settingsmodel.deviations(settings, self.cfg)
-        per_has_shape = any(t in ("--shape", "--width", "--aspect") for t in dev)
-        shape = [] if (per_has_shape or not self.cfg.vid_aspect) \
-            else settingsmodel._shape_args(self.cfg.vid_aspect)
-        fps = ["--fps", self.cfg.vid_fps] if self.cfg.vid_fps else []
-        return settingsmodel.clip_args(
-            self.cfg, shape + fps + settingsmodel.split_opts(self.cfg.vid_opts) + dev)
+        return settingsmodel.clip_args(self.cfg, settingsmodel.compose(self.cfg, dev)[0])
 
     # -- argv construction ------------------------------------------------
 
