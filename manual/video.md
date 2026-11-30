@@ -955,6 +955,44 @@ VIDOPTS_001 names two routes, --direct and --compressed: the build refuses it. T
 The build's warnings about the video lines of your settings files
 (section 3) show in amber above the clip list.
 
+**Every control shows what the build will use.** A setting in the
+clip's own line shows in its control even when it matches a default:
+with `VIDFPS=20`, a clip saved with `--fps 25` shows 25 in the rate
+box, and it is saved again as `--fps 25`.
+
+**The rate box.** A typed rate is the rate the clip is held to. Left
+empty, the box says in grey what the encoder will choose, so you can
+tell its choice from a rate you typed: `fastest steady: 18.92` for an
+uncompressed clip (ticked `direct`, or a 256-wide shape), `25` for a
+compressed one, and for a clip on Auto `25 compressed, or fastest
+steady 18.92 uncompressed`. Typing a rate saves it as `--fps`, and the
+size line shows what follows: on the uncompressed route at a shape
+that cannot keep that rate, `uncompressed: too much for the card at
+this shape and rate`; on Auto, compressed at that rate, with a warning
+from the encoder if the clip cannot keep it.
+
+**Width.** The width box (under Advanced) takes any width from 4 to 320
+in steps of 4. Left without an aspect, the clip saves a bare
+`--width`, and its height comes from the kit's shape ratio, or else
+the source's own (see Shapes). The shape row shows the picture that
+gives, such as `picture 256x144`, the size line costs that picture,
+and the notes show the encoder's line for it:
+
+```
+note: --width 256: source is 16:9 -> 256x144
+```
+
+A picture 256 wide plays uncompressed only, and the notes say so as
+the build does:
+
+```
+shape 256 wide is not offered compressed - encoding it uncompressed (--direct)
+```
+
+A width the encoder refuses is shown in red beside the box in the
+encoder's words, such as `--width 250: the width is 4-320 in steps of
+4`, and is kept as you typed it until you change it.
+
 **Settings that apply to every clip.** Turning one off for a single
 clip works where the clip's own line can say so: clear a shape set by
 `VIDASPECT` and the clip saves `--shape full`; untick `direct` set in

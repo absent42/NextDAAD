@@ -1055,6 +1055,35 @@ the panel is showing, and what saving will remove:</p>
 </code></pre>
 <p>The build's warnings about the video lines of your settings files
 (section 3) show in amber above the clip list.</p>
+<p><strong>Every control shows what the build will use.</strong> A setting in the
+clip's own line shows in its control even when it matches a default:
+with <code>VIDFPS=20</code>, a clip saved with <code>--fps 25</code> shows 25 in the rate
+box, and it is saved again as <code>--fps 25</code>.</p>
+<p><strong>The rate box.</strong> A typed rate is the rate the clip is held to. Left
+empty, the box says in grey what the encoder will choose, so you can
+tell its choice from a rate you typed: <code>fastest steady: 18.92</code> for an
+uncompressed clip (ticked <code>direct</code>, or a 256-wide shape), <code>25</code> for a
+compressed one, and for a clip on Auto <code>25 compressed, or fastest
+steady 18.92 uncompressed</code>. Typing a rate saves it as <code>--fps</code>, and the
+size line shows what follows: on the uncompressed route at a shape
+that cannot keep that rate, <code>uncompressed: too much for the card at
+this shape and rate</code>; on Auto, compressed at that rate, with a warning
+from the encoder if the clip cannot keep it.</p>
+<p><strong>Width.</strong> The width box (under Advanced) takes any width from 4 to 320
+in steps of 4. Left without an aspect, the clip saves a bare
+<code>--width</code>, and its height comes from the kit's shape ratio, or else
+the source's own (see Shapes). The shape row shows the picture that
+gives, such as <code>picture 256x144</code>, the size line costs that picture,
+and the notes show the encoder's line for it:</p>
+<pre><code>note: --width 256: source is 16:9 -&gt; 256x144
+</code></pre>
+<p>A picture 256 wide plays uncompressed only, and the notes say so as
+the build does:</p>
+<pre><code>shape 256 wide is not offered compressed - encoding it uncompressed (--direct)
+</code></pre>
+<p>A width the encoder refuses is shown in red beside the box in the
+encoder's words, such as <code>--width 250: the width is 4-320 in steps of
+4</code>, and is kept as you typed it until you change it.</p>
 <p><strong>Settings that apply to every clip.</strong> Turning one off for a single
 clip works where the clip's own line can say so: clear a shape set by
 <code>VIDASPECT</code> and the clip saves <code>--shape full</code>; untick <code>direct</code> set in
