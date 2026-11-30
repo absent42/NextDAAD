@@ -10,7 +10,7 @@ def test_encoder_warnings_kept_verbatim():
              "  warning: stereo sound cannot keep up with this clip at 280x224, 25 fps: x.",
              "wrote out.vid - OK"]
     assert encoder_warnings(lines) == [lines[1].strip()]
-    assert encoder_warnings(["note: y", "OK"]) == []
+    assert encoder_warnings(["note: y", "OK", "  retime: source 25 fps"]) == ["note: y"]
 
 
 def test_encoder_warnings_show_the_even_rate_advice():
@@ -25,7 +25,7 @@ def test_encoder_warnings_show_the_even_rate_advice():
     assert advice == ("note: this clip plays at 18.92 frames a second; at 25, 16.67 and 12.5 "
                       "frames a second nearly every frame shows for the same time, so steady "
                       "motion is smoothest at those rates.")
-    assert encoder_warnings(lines) == [advice]
+    assert encoder_warnings(lines) == [lines[0].strip(), advice, lines[2].strip()]
     assert nxv2enc.cadence_note(25) is None
     import vidtune.encoderun as er
     assert not hasattr(er, "CADENCE_ADVICE")           # matched through the encoder, not copied
@@ -221,8 +221,9 @@ def test_encoder_warnings_show_the_route_notes():
                      "and the uncompressed route cannot hold 320x256 at 25 (its fastest steady "
                      "rate there is 18.92). Leave --fps out to let the encoder choose, give --fps "
                      "18.92, or use a smaller shape.")
-    shown = (raw, kept, on_time, on_time_warn, cuts, typed)
-    lines = ["  " + l for l in shown + (mono_retry,)] + ["  note: other", "OK"]
+    # every note and warning, once each: the box shows all the encoder said of the clip
+    shown = (raw, kept, on_time, on_time_warn, cuts, typed, mono_retry, "note: other")
+    lines = ["  " + l for l in shown] + ["  " + cuts, "OK"]
     assert encoder_warnings(lines) == list(shown)
 
 

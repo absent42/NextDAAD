@@ -71,7 +71,7 @@ def _check_parity(tmp_path):
         want = build_arg_vector(cfg, clip.num3)
         got = json.loads(Path(str(clip.vid) + ".argv.json").read_text())
         assert got == want, clip.num3
-        assert clip.sidecar.read_text().strip() == arg_hash(stamp, want), clip.num3
+        assert clip.sidecar.read_text().split()[0] == arg_hash(stamp, want), clip.num3
         got_all[clip.num3] = got
     return cfg, got_all
 

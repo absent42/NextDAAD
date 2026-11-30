@@ -1632,7 +1632,7 @@ class MainWindow(QMainWindow):
         if saved_argv is None:
             return
         shutil.copyfile(self.scratch_dir / f"full_{num3}.vid", clip.vid)
-        write_sidecar(clip.sidecar, self.stamp or "", saved_argv)
+        write_sidecar(clip.sidecar, self.stamp or "", saved_argv, clip.mp4)
 
         self.full_ok.pop(num3, None)
         self._populate_clip_list()
@@ -1814,7 +1814,7 @@ class MainWindow(QMainWindow):
                 return
         else:
             argv = saved
-        write_sidecar(clip.sidecar, self.stamp or "", argv)
+        write_sidecar(clip.sidecar, self.stamp or "", argv, clip.mp4)
         self.metrics_bar.update_from(summary, num3 in self.pinned_budgets, num3)
         self.metrics_bar.set_sound(sound_form(clip.vid, argv))
         self.metrics_bar.set_status("")

@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 from vidtune import presets
-from vidtune.kitmodel import KitConfig, arg_hash, parse_config, read_generation_stamp
+from vidtune.kitmodel import (KitConfig, arg_hash, parse_config, read_generation_stamp,
+                              source_stamp)
 from vidtune.settingsmodel import (_kit_base, _parse_vector, build_arg_vector, deviations,
                                    effective_settings, set_aside_options, vector_route)
 
@@ -43,7 +44,7 @@ CASES = [
     ("compressed-applies", dict(vid_opts="--compressed"), "--dither 0",
      ["--compressed", "--dither", "0"], [], "compressed"),
     ("fps-last-wins", dict(vid_fps="16.67"), "--fps 25",
-     ["--fps", "16.67", "--fps", "25"], [], "compressed"),
+     ["--fps", "16.67", "--fps", "25"], ["--fps 25 replaces VIDFPS=16.67"], "compressed"),
     ("compressed-vs-256-shape", dict(vid_opts="--compressed"), "--shape classic",
      ["--shape", "classic", "--direct"],
      ["--shape classic replaces the global --compressed"], "uncompressed"),
@@ -59,13 +60,37 @@ CASES = [
      "compressed"),
     ("retired-and-route", dict(vid_opts="--tile-slack 0.5 --compressed"), "--direct",
      ["--direct"], ["--direct replaces the global --compressed"], "uncompressed"),
+    # a pair of one option: both kept (the clip's, later, is used), the pair named
+    ("dither-pair", dict(vid_opts="--dither 0.2"), "--dither 0.6",
+     ["--dither", "0.2", "--dither", "0.6"], ["--dither 0.6 replaces the global --dither 0.2"],
+     "compressed"),
+    ("aspect-vs-global-shape", dict(vid_opts="--shape classic"), "--aspect 1.5",
+     ["--shape", "classic", "--aspect", "1.5"], ["--aspect 1.5 replaces the global --shape classic"],
+     "compressed"),
+    ("vidaspect-vs-shape", dict(vid_aspect="scope"), "--shape 16:9",
+     ["--shape", "16:9"], ["--shape 16:9 replaces VIDASPECT=scope"], "compressed"),
+    # a bare --width takes its height from the global ratio
+    ("width-vidaspect-named", dict(vid_aspect="scope"), "--width 256",
+     ["--aspect", "scope", "--width", "256", "--direct"],
+     ["--width 256 takes its height from the ratio of VIDASPECT=scope"], "uncompressed"),
+    ("width-vidaspect-number", dict(vid_aspect="2.35"), "--width 288",
+     ["--aspect", "2.35", "--width", "288"], ["--width 288 takes its height from VIDASPECT=2.35"],
+     "compressed"),
+    ("bare-width", {}, "--width 200", ["--width", "200"], [], "compressed"),
+    # --opt=value reads as --opt value
+    ("equals-route", dict(vid_opts="--direct"), "--sparse-hold=previous",
+     ["--sparse-hold=previous"], ["--sparse-hold previous replaces the global --direct"], "compressed"),
+    ("equals-retired", dict(vid_opts="--tile-slack=0.5 --direct"), "--dither 0",
+     ["--direct", "--dither", "0"], [], "uncompressed"),
     # no conflict: the vectors earlier kits hashed, byte for byte
     ("same-route-twice", dict(vid_opts="--direct"), "--direct --shape 320x192",
      ["--direct", "--direct", "--shape", "320x192"], [], "uncompressed"),
     ("hold-last-wins", dict(vid_opts="--sparse-hold previous"), "--sparse-hold hidden",
-     ["--sparse-hold", "previous", "--sparse-hold", "hidden"], [], "compressed"),
+     ["--sparse-hold", "previous", "--sparse-hold", "hidden"],
+     ["--sparse-hold hidden replaces the global --sparse-hold previous"], "compressed"),
     ("aspect-vs-aspect", dict(vid_opts="--aspect 2.35"), "--aspect 2",
-     ["--aspect", "2.35", "--aspect", "2"], [], "compressed"),
+     ["--aspect", "2.35", "--aspect", "2"], ["--aspect 2 replaces the global --aspect 2.35"],
+     "compressed"),
     ("shape-applies", dict(vid_aspect="16:9", vid_opts="--direct"), "--dither 0",
      ["--shape", "16:9", "--direct", "--dither", "0"], [], "uncompressed"),
 ]
@@ -146,7 +171,8 @@ def test_video_ps1(tmp_path, name, glob, per, vector, notes, route):
     assert json.loads(Path(str(vid) + ".argv.json").read_text()) == vector
     stamp = read_generation_stamp(tmp_path)
     assert stamp == "sp5"
-    assert (tmp_path / "VIDEO" / "001.vid.args").read_text().strip() == arg_hash(stamp, vector)
+    side = (tmp_path / "VIDEO" / "001.vid.args").read_text().split()
+    assert side == [arg_hash(stamp, vector), *source_stamp(tmp_path / "VIDEO" / "001.mp4").split()]
     cfg = parse_config(tmp_path / "CONFIG.BAT")
     assert build_arg_vector(cfg, "001") == vector
     said = [l.strip()[len("001: its own "):] for l in out.splitlines()
@@ -185,7 +211,7 @@ def test_build_and_vidtune_encode_the_same_bytes(tmp_path, qtbot, monkeypatch):
     vid = tmp_path / "VIDEO" / "001.vid"
     ref = vid.read_bytes()
     want = ["--direct"]
-    assert (tmp_path / "VIDEO" / "001.vid.args").read_text().strip() == \
+    assert (tmp_path / "VIDEO" / "001.vid.args").read_text().split()[0] == \
         arg_hash(read_generation_stamp(tmp_path), want)
     win = MainWindow(tmp_path)
     qtbot.addWidget(win)

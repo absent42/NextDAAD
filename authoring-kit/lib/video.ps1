@@ -3,10 +3,12 @@
 # Encodes VIDEO\NNN.mp4 -> VIDEO\NNN.vid via lib\videnc whenever the
 # .vid is stale: missing, older than its .mp4, or its cached ARGUMENT
 # VECTOR (shape/fps/options - see below) no longer matches the current
-# CONFIG.BAT. The .vid beside the source is the encode cache, so a slow
+# CONFIG.BAT, or the source's size or last-write time differs from the
+# one encoded. The .vid beside the source is the encode cache, so a slow
 # encode runs once per source/config change, not once per build. Cache
 # identity is a sidecar file, VIDEO\NNN.vid.args, holding an 8-hex-char hash of the exact videnc
-# argument list used for that video's last successful encode; changing
+# argument list used for that video's last successful encode, then the
+# source's size and last-write ticks; changing
 # VIDASPECT/VIDFPS/VIDOPTS/VIDOPTS_NNN changes the hash and forces a
 # re-encode automatically - nothing to delete by hand. Shape and options
 # come from CONFIG.BAT:
@@ -17,7 +19,9 @@
 #                 derived free height at 320 wide. Blank = full (320x256).
 #   VIDFPS      - frames per second. Blank = the encoder default: 25
 #                 compressed; an uncompressed clip takes the fastest
-#                 steady rate up to 25 its shape keeps.
+#                 steady rate up to 25 its shape keeps. A rate given is
+#                 never changed: with no route the clip goes uncompressed
+#                 only where its shape keeps that rate.
 #   VIDOPTS     - extra videnc options for every encode. --retime lives
 #                 here: the Next composites at 50 Hz so 25 fps is the
 #                 only cadence-clean rate, and any source that is not
@@ -41,17 +45,17 @@
 #                 tear-free, at --fps or else the fastest steady rate.
 #                 With neither --direct nor --compressed: compressed,
 #                 uncompressed where compressed plays fewer frames a
-#                 second or under 10 in 100 on time (the encoder decides).
+#                 second or under 10 in 100 on time (the encoder decides);
+#                 with --fps, uncompressed only at that rate.
 #   VIDOPTS_NNN - extra options for video NNN only (3-digit number),
 #                 appended AFTER VIDOPTS. For most repeated options
 #                 videnc takes the last occurrence, so VIDOPTS_NNN wins
-#                 over VIDOPTS - EXCEPT --aspect, which videnc always
-#                 takes over --shape regardless of argument order,
-#                 breaking that rule for the shape/aspect pair. This
-#                 script works around it: a VIDOPTS_NNN that itself sets
-#                 --shape/--width/--aspect suppresses VIDASPECT's own
-#                 shape/aspect args for that video, so per-video config
-#                 always wins for shape.
+#                 over VIDOPTS, each such pair named per clip - EXCEPT
+#                 --aspect, which videnc always takes over --shape. So a
+#                 VIDOPTS_NNN --shape/--aspect leaves VIDASPECT's shape
+#                 args out for that video, and a bare --width takes its
+#                 height from the global shape's ratio (--shape X is
+#                 passed as --aspect X); each with a notice.
 #   VIDPROFILE  - DEPRECATED v1 name, honored one release: n0-n4 map
 #                 to the nearest v2 shape (and, when VIDFPS is blank,
 #                 the nearest legal fps for that v1 profile's own baked
@@ -62,13 +66,51 @@
 # is needed unless numeric-named .mp4 files exist in VIDEO\.
 
 # -Src: the game's source root (build.ps1 passes it); VIDEO\ is read there.
-param([string]$Src = (Get-Location).Path)
+# -Config: the config files build.ps1 read, in order (default: CONFIG.BAT and
+# CONFIG.local.BAT in the current folder); their VID lines are checked below.
+param([string]$Src = (Get-Location).Path, [string[]]$Config = @())
 . (Join-Path $PSScriptRoot 'kitplatform.ps1')
 
 $videoDir = Join-Path $Src 'VIDEO'
 $sources = @(Get-ChildItem -LiteralPath $videoDir -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match '(?i)\.(mp4|mkv)$' } |
     Where-Object { $_.BaseName -match '^\d+$' })
+
+# Video settings the build would otherwise ignore without a word: unknown VID names,
+# per-clip keys with no source, lines the config reader skips, keys set twice in a file.
+if (-not $Config.Count) { $Config = @((Join-Path (Get-Location).Path 'CONFIG.BAT'), (Join-Path (Get-Location).Path 'CONFIG.local.BAT')) }
+$haveNum = @{}
+foreach ($s in $sources) { $haveNum['{0:D3}' -f [int]$s.BaseName] = 1 }
+$knownVid = '^(VIDASPECT|VIDFPS|VIDOPTS|VIDPROFILE|VIDTOOLSDIR|VIDENC|VIDROUTE|(VIDOPTS|VIDAUTO|VIDROUTE)_\d{3})$'
+foreach ($file in $Config) {
+    if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+    $leaf = Split-Path -Leaf $file
+    $count = @{}
+    $lineNo = 0
+    foreach ($line in [IO.File]::ReadAllLines($file, [Text.Encoding]::GetEncoding(28591))) {
+        $lineNo++
+        if ($line -notmatch '(?i)^\s*set\s+"?VID') { continue }
+        $m = [regex]::Match($line, '^\s*set\s+"?([A-Za-z0-9_]+)=(.*?)"?\s*$', 'IgnoreCase')
+        if (-not $m.Success) {
+            Write-Host "  warning: $leaf line ${lineNo} is not read: '$($line.Trim())' - write it as SET NAME=value, with no space before the ="
+            continue
+        }
+        $name = $m.Groups[1].Value.ToUpperInvariant()
+        $count[$name] = 1 + $(if ($count.ContainsKey($name)) { $count[$name] } else { 0 })
+        if ($count[$name] -eq 2) {
+            $used = [Environment]::GetEnvironmentVariable($name)
+            $usedTxt = if ($used) { "'$used'" } else { 'blank' }
+            Write-Host "  warning: $name is set more than once in $leaf; the build uses the last value set, $usedTxt"
+        }
+        if ($count[$name] -gt 1) { continue }
+        if ($name -notmatch $knownVid) {
+            $hint = if ($name -match '_\d+$') { ' - options for one clip go in VIDOPTS_NNN, NNN its three-digit number' } else { '' }
+            Write-Host "  warning: $name (in $leaf) is not a video setting the build reads; it is ignored$hint"
+        } elseif ($name -match '^(VIDOPTS|VIDAUTO)_(\d{3})$' -and $m.Groups[2].Value -and -not $haveNum.ContainsKey($Matches[2])) {
+            Write-Host "  warning: $name (in $leaf) is for clip $($Matches[2]), but VIDEO has no $($Matches[2]).mp4 or .mkv; it is ignored"
+        }
+    }
+}
 if (-not $sources) { exit 0 }
 
 # Encoder GENERATION stamp, salted into the sidecar hash below. The
@@ -166,39 +208,52 @@ if (-not $sources) { exit 0 }
 # sp5: BUMP - three-screen compressed clips (flags $73); uncompressed clips written as full pictures in the same layout; a clip with no route falls back to uncompressed on rate or on-time share.
 $encoderGeneration = 'sp5'
 
+# --opt=value reads as --opt value wherever options are inspected (settingsmodel mirrors these).
+function Get-OptName([string]$t) {
+    if ($t.StartsWith('--') -and $t.Contains('=')) { return $t.Substring(0, $t.IndexOf('=')) }
+    return $t
+}
+function Test-Opt([string[]]$argList, [string]$flag) {
+    foreach ($t in $argList) { if ((Get-OptName $t) -ceq $flag) { return $true } }
+    return $false
+}
+# A 256-wide picture of 192 lines or fewer, as the shape options name it: --aspect
+# with --width 256 (the height is at most 192), else --shape, else a bare --width 256.
+function Get-Shape256([string[]]$argList) {
+    $width = Get-LastValue $argList '--width'
+    if (Test-Opt $argList '--aspect') { if ($width -ceq '256') { return '256 wide' }; return $null }
+    $shape = Get-LastValue $argList '--shape'
+    if ($null -ne $shape) {
+        if ($shape -cmatch '^(classic|classic-wide)$' -or
+            ($shape -cmatch '^256x(\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le 192)) { return $shape }
+        return $null
+    }
+    if ($width -ceq '256') { return '256 wide' }
+    return $null
+}
+
 # vidtune's settingsmodel.normalize_args mirrors this: same vector, same hash.
 $deltaOnly = @{ '--byte-cap' = 1; '--stream-budget' = 1; '--budget-target' = 1
                 '--tile-slack' = 1; '--kf-cadence' = 1; '--no-merge' = 0 }
 function Convert-RetiredArgs([string[]]$argList) {
+    $r = Remove-Units $argList $deltaOnly
     $kept = [Collections.Generic.List[string]]::new()
-    $dropped = [Collections.Generic.List[string]]::new()
-    for ($i = 0; $i -lt $argList.Count; $i++) {
-        $t = $argList[$i]
-        if ($deltaOnly.ContainsKey($t)) {
-            $unit = $t
-            if ($deltaOnly[$t] -and ($i + 1) -lt $argList.Count -and -not $argList[$i + 1].StartsWith('--')) {
-                $i++
-                $unit = "$t $($argList[$i])"
-            }
-            $dropped.Add($unit)
-        } else {
-            $kept.Add($t)
-        }
-    }
+    foreach ($t in $r.Args) { $kept.Add($t) }
+    $dropped = $r.Gone
     $shape256 = $null
     $conflict = $null
-    if (-not ($kept -contains '--direct') -and -not ($kept -contains '--aspect')) {
-        $shape = $null
+    if (-not (Test-Opt $kept '--direct')) {
         $asked = $null
         for ($i = 0; $i -lt $kept.Count; $i++) {
-            if ($kept[$i] -eq '--shape' -and ($i + 1) -lt $kept.Count) { $shape = $kept[$i + 1] }
-            if ($kept[$i] -eq '--compressed') { $asked = '--compressed' }
-            if ($kept[$i] -eq '--sparse-hold' -and -not $asked) {
-                $asked = if (($i + 1) -lt $kept.Count) { "--sparse-hold $($kept[$i + 1])" } else { '--sparse-hold' }
-            }
+            $n = Get-OptName $kept[$i]
+            if ($n -ceq '--compressed') { $asked = '--compressed' }
         }
-        if ($shape -match '^(classic|classic-wide)$' -or
-            ($shape -match '^256x(\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le 192)) {
+        if (-not $asked -and (Test-Opt $kept '--sparse-hold')) {
+            $v = Get-LastValue $kept '--sparse-hold'
+            $asked = if ($v) { "--sparse-hold $v" } else { '--sparse-hold' }
+        }
+        $shape = Get-Shape256 $kept
+        if ($shape) {
             # an explicit compressed route is never rewritten to --direct
             if ($asked) { $conflict = @($shape, $asked) }
             else { $shape256 = $shape; $kept.Add('--direct') }
@@ -216,9 +271,10 @@ function Remove-Units([string[]]$argList, [hashtable]$table) {
     $gone = [Collections.Generic.List[string]]::new()
     for ($i = 0; $i -lt $argList.Count; $i++) {
         $t = $argList[$i]
-        if ($table.Keys -ccontains $t) {
+        $n = Get-OptName $t
+        if ($table.Keys -ccontains $n) {
             $unit = $t
-            if ($table[$t] -and ($i + 1) -lt $argList.Count -and -not $argList[$i + 1].StartsWith('--')) {
+            if ($n -ceq $t -and $table[$n] -and ($i + 1) -lt $argList.Count -and -not $argList[$i + 1].StartsWith('--')) {
                 $i++
                 $unit = "$t $($argList[$i])"
             }
@@ -231,33 +287,52 @@ function Remove-Units([string[]]$argList, [hashtable]$table) {
 }
 function Get-LastValue([string[]]$argList, [string]$flag) {
     $v = $null
-    for ($i = 0; $i -lt $argList.Count - 1; $i++) { if ($argList[$i] -ceq $flag) { $v = $argList[$i + 1] } }
+    for ($i = 0; $i -lt $argList.Count; $i++) {
+        if ($argList[$i] -ceq $flag -and ($i + 1) -lt $argList.Count) { $v = $argList[$i + 1] }
+        elseif ($argList[$i].StartsWith("$flag=")) { $v = $argList[$i].Substring($flag.Length + 1) }
+    }
     return $v
 }
-function Set-AsideGlobal([string[]]$glob, [string[]]$per) {
+# The last unit of an option as written: --opt, --opt=value or --opt value.
+function Get-LastUnit([string[]]$argList, [string]$flag) {
+    $u = $null
+    for ($i = 0; $i -lt $argList.Count; $i++) {
+        if ((Get-OptName $argList[$i]) -cne $flag) { continue }
+        $u = $argList[$i]
+        if ($u -ceq $flag -and ($i + 1) -lt $argList.Count -and -not $argList[$i + 1].StartsWith('--')) { $u = "$u $($argList[$i + 1])" }
+    }
+    return $u
+}
+function Set-AsideGlobal([string[]]$glob, [string[]]$per, [string]$vidFps = '') {
     $notes = [Collections.Generic.List[string]]::new()
     $shape = Get-LastValue $per '--shape'
-    if ($shape -and -not ($per -ccontains '--aspect') -and ($glob -ccontains '--aspect')) {
+    $perAspect = Test-Opt $per '--aspect'
+    if ((Test-Opt $per '--shape') -and -not $perAspect -and (Test-Opt $glob '--aspect')) {
         $r = Remove-Units $glob @{ '--aspect' = 1; '--width' = 1 }
         $glob = $r.Args
-        $notes.Add("--shape $shape replaces the global $($r.Gone -join ' ')")
+        $notes.Add("$(Get-LastUnit $per '--shape') replaces the global $($r.Gone -join ' ')")
+    }
+    if ($perAspect -and (Test-Opt $glob '--shape')) {
+        $notes.Add("$(Get-LastUnit $per '--aspect') replaces the global $(Get-LastUnit $glob '--shape')")
     }
     # the clip's route: --direct, --compressed, --sparse-hold, else a 256-wide shape (uncompressed only)
     $own = $null; $ownUnit = $null
-    if ($per -ccontains '--direct') { $own = 'uncompressed'; $ownUnit = '--direct' }
-    elseif ($per -ccontains '--compressed') { $own = 'compressed'; $ownUnit = '--compressed' }
-    elseif ($per -ccontains '--sparse-hold') {
+    $s256 = if ($perAspect -or (Test-Opt $per '--shape') -or (Test-Opt $per '--width')) { Get-Shape256 $per } else { $null }
+    if (Test-Opt $per '--direct') { $own = 'uncompressed'; $ownUnit = '--direct' }
+    elseif (Test-Opt $per '--compressed') { $own = 'compressed'; $ownUnit = '--compressed' }
+    elseif (Test-Opt $per '--sparse-hold') {
         $own = 'compressed'; $v = Get-LastValue $per '--sparse-hold'
         $ownUnit = if ($v) { "--sparse-hold $v" } else { '--sparse-hold' }
-    } elseif (-not ($per -ccontains '--aspect') -and ($shape -cmatch '^(classic|classic-wide)$' -or
-              ($shape -cmatch '^256x(\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le 192))) {
-        $own = 'uncompressed'; $ownUnit = "--shape $shape"
+    } elseif ($s256) {
+        $own = 'uncompressed'
+        $ownUnit = if ($s256 -ceq '256 wide') { Get-LastUnit $per '--width' } else { Get-LastUnit $per '--shape' }
     }
     if ($own) {
         $clash = $false
         foreach ($t in $glob) {
-            if ($routeOpts.Keys -ccontains $t) {
-                $named = if ($t -ceq '--direct') { 'uncompressed' } else { 'compressed' }
+            $n = Get-OptName $t
+            if ($routeOpts.Keys -ccontains $n) {
+                $named = if ($n -ceq '--direct') { 'uncompressed' } else { 'compressed' }
                 if ($named -ne $own) { $clash = $true }
             }
         }
@@ -268,6 +343,19 @@ function Set-AsideGlobal([string[]]$glob, [string[]]$per) {
             $glob = $r.Args
             $notes.Add("$ownUnit replaces the global $($r.Gone -join ' ')")
         }
+    }
+    # any other option in both: the clip's (later) one is used; both stay in the vector
+    $seen = @{}
+    foreach ($t in $per) {
+        $n = Get-OptName $t
+        if (-not $n.StartsWith('--') -or $seen.ContainsKey($n) -or $deltaOnly.Keys -ccontains $n) { continue }
+        $seen[$n] = 1
+        $g = Get-LastUnit $glob $n
+        $p = Get-LastUnit $per $n
+        if (-not $g -or $g -ceq $p) { continue }
+        $fpsCount = @($glob | Where-Object { (Get-OptName $_) -ceq '--fps' }).Count
+        $label = if ($n -ceq '--fps' -and $vidFps -and $fpsCount -eq 1) { "VIDFPS=$vidFps" } else { "the global $g" }
+        $notes.Add("$p replaces $label")
     }
     return [PSCustomObject]@{ Args = @($glob); Notes = @($notes) }
 }
@@ -289,6 +377,9 @@ function Get-ArgHash([string[]]$argList) {
 $shapeArgs = @()          # --shape or --aspect (global, VIDASPECT-derived)
 $profileFpsArg = $null    # VIDPROFILE's own mapped fps, used only if VIDFPS is blank
 $aspect = $env:VIDASPECT
+if ($aspect -and $env:VIDPROFILE) {
+    Write-Host "  note: VIDPROFILE=$($env:VIDPROFILE) is set aside: VIDASPECT=$aspect sets the shape; remove VIDPROFILE (deprecated)"
+}
 if (-not $aspect -and $env:VIDPROFILE) {
     $map = @{ n0 = 'full'; n1 = 'classic'; n2 = 'classic-wide';
               n3 = '16:9'; n4 = 'scope'; auto = '' }
@@ -364,39 +455,71 @@ foreach ($clip in $sources) {
     $perRaw = [Environment]::GetEnvironmentVariable("VIDOPTS_$num3")
     if ($perRaw) { $perOpts = @($perRaw -split '\s+' | Where-Object { $_ }) }
 
-    # A per-video --shape/--width/--aspect must win outright over
-    # VIDASPECT - videnc's own "later wins" rule does not hold for the
-    # shape/aspect pair (see header comment), so suppress the global
-    # shape args here rather than relying on argument order.
-    $perHasShape = ($perOpts -contains '--shape') -or ($perOpts -contains '--width') -or ($perOpts -contains '--aspect')
-    $effShapeArgs = if ($perHasShape) { @() } else { $shapeArgs }
-    $aside = Set-AsideGlobal @($effShapeArgs + $fpsArgs + $globalOpts) $perOpts
+    # A per-video --shape/--aspect wins outright over VIDASPECT (videnc takes
+    # --aspect over --shape whatever the order), so VIDASPECT is left out, with
+    # a notice. A bare --width takes its height from the global shape's ratio.
+    $shapeNotes = @()
+    $vaLabel = if ($env:VIDASPECT) { "VIDASPECT=$env:VIDASPECT" } else { "VIDPROFILE=$env:VIDPROFILE" }
+    $glob = @($shapeArgs + $fpsArgs + $globalOpts)
+    if ((Test-Opt $perOpts '--shape') -or (Test-Opt $perOpts '--aspect')) {
+        if ($shapeArgs.Count) {
+            $own = if (Test-Opt $perOpts '--aspect') { Get-LastUnit $perOpts '--aspect' } else { Get-LastUnit $perOpts '--shape' }
+            $shapeNotes += "$own replaces $vaLabel"
+            $glob = @($fpsArgs + $globalOpts)
+        }
+    } elseif (Test-Opt $perOpts '--width') {
+        $w = Get-LastUnit $perOpts '--width'
+        $vaAspect = $shapeArgs.Count -and $shapeArgs[0] -ceq '--aspect'
+        if (Test-Opt $globalOpts '--aspect') {
+            $shapeNotes += "$w takes its height from the global $(Get-LastUnit $globalOpts '--aspect')"
+        } elseif ($vaAspect) {
+            $shapeNotes += "$w takes its height from $vaLabel"
+        } elseif (Test-Opt $globalOpts '--shape') {
+            $shapeNotes += "$w takes its height from the ratio of the global $(Get-LastUnit $globalOpts '--shape')"
+        } elseif ($shapeArgs.Count) {
+            $shapeNotes += "$w takes its height from the ratio of $vaLabel"
+        }
+        if (-not (Test-Opt $glob '--aspect')) {
+            # --shape X becomes --aspect X: the ratio of that shape at the clip's width
+            $glob = @($glob | ForEach-Object { if ((Get-OptName $_) -ceq '--shape') { '--aspect' + $_.Substring(7) } else { $_ } })
+        }
+    }
+    $aside = Set-AsideGlobal $glob $perOpts $env:VIDFPS
     $conv = Convert-RetiredArgs @(@($aside.Args) + $perOpts)
     if ($conv.Conflict) {
-        $shapeFrom = if ($perOpts -contains '--shape') { "VIDOPTS_$num3" } elseif ($globalOpts -contains '--shape') { 'VIDOPTS' } else { 'VIDASPECT' }
-        $askedFrom = if (($perOpts -contains '--compressed') -or ($perOpts -contains '--sparse-hold')) { "VIDOPTS_$num3" } else { 'VIDOPTS' }
+        $shapeFrom = if ((Test-Opt $perOpts '--shape') -or (Test-Opt $perOpts '--width')) { "VIDOPTS_$num3" } elseif ((Test-Opt $globalOpts '--shape') -or (Test-Opt $globalOpts '--width')) { 'VIDOPTS' } else { 'VIDASPECT' }
+        $askedFrom = if ((Test-Opt $perOpts '--compressed') -or (Test-Opt $perOpts '--sparse-hold')) { "VIDOPTS_$num3" } else { 'VIDOPTS' }
         Write-Host "ERROR: ${num3}: shape $($conv.Conflict[0]) (from $shapeFrom) plays only on the 256-wide screen, which the compressed route does not use, and $($conv.Conflict[1]) (from $askedFrom) asks for the compressed route - remove one of them, or choose a 320-wide shape"
         exit 1
     }
     $videoArgs = @($conv.Args)
     $hash = Get-ArgHash $videoArgs
 
+    # Sidecar: "hash size ticks" (the source's length and UTC last-write ticks), so a
+    # replaced source re-encodes even when older. A hash-only sidecar (earlier kits)
+    # matches when the hash and file times do, and gains the fields. kitmodel mirrors.
+    $srcStamp = "$($clip.Length) $($clip.LastWriteTimeUtc.Ticks)"
     $stale = $false
-    if (-not (Test-Path $vid)) {
+    $upgrade = $false
+    if (-not (Test-Path -LiteralPath $vid)) {
         $stale = $true
-    } elseif ((Get-Item $vid).LastWriteTime -lt $clip.LastWriteTime) {
+    } elseif ((Get-Item -LiteralPath $vid).LastWriteTime -lt $clip.LastWriteTime) {
         $stale = $true
-    } elseif (-not (Test-Path $sidecar)) {
+    } elseif (-not (Test-Path -LiteralPath $sidecar)) {
         $stale = $true
     } else {
-        $prevHash = (Get-Content -Raw -Encoding ASCII -ErrorAction SilentlyContinue -LiteralPath $sidecar)
-        if (-not $prevHash -or $prevHash.Trim() -ne $hash) { $stale = $true }
+        $prev = (Get-Content -Raw -Encoding ASCII -ErrorAction SilentlyContinue -LiteralPath $sidecar)
+        $fields = @(if ($prev) { $prev.Trim() -split '\s+' })
+        if (-not $fields.Count -or $fields[0] -ne $hash) { $stale = $true }
+        elseif ($fields.Count -eq 1) { $upgrade = $true }
+        elseif (($fields[1..($fields.Count - 1)] -join ' ') -ne $srcStamp) { $stale = $true }
     }
+    if ($upgrade) { [IO.File]::WriteAllText($sidecar, "$hash $srcStamp", [Text.Encoding]::ASCII) }
     if ($stale) {
         $plan += [PSCustomObject]@{
             Src = $clip; Vid = $vid; Sidecar = $sidecar
-            Args = $videoArgs; Hash = $hash; PerRaw = $perRaw; Num3 = $num3
-            Dropped = $conv.Dropped; Shape256 = $conv.Shape256; Aside = $aside.Notes
+            Args = $videoArgs; Hash = $hash; PerRaw = $perRaw; Num3 = $num3; SrcStamp = $srcStamp
+            Dropped = $conv.Dropped; Shape256 = $conv.Shape256; Aside = @($shapeNotes + $aside.Notes)
         }
     }
 }
@@ -472,6 +595,6 @@ foreach ($item in $plan) {
         if (Test-Path $item.Sidecar) { Remove-Item $item.Sidecar -Force }
         exit 1
     }
-    [IO.File]::WriteAllText($item.Sidecar, $item.Hash, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($item.Sidecar, "$($item.Hash) $($item.SrcStamp)", [Text.Encoding]::ASCII)
 }
 exit 0

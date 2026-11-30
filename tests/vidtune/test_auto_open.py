@@ -269,7 +269,7 @@ def test_auto_keeps_the_trim_as_presets_do(fixture_kit, qtbot):
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
     assert cfg.per_clip["001"] == trim and "001" not in cfg.auto_accepted   # options saved: no marker
     assert build_arg_vector(cfg, "001") == trim.split() == win.full_argv("001")
-    assert (fixture_kit / "VIDEO" / "1.vid.args").read_text().strip() == \
+    assert (fixture_kit / "VIDEO" / "1.vid.args").read_text().split()[0] == \
         arg_hash("sp3", build_arg_vector(cfg, "001"))
 
 

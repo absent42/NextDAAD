@@ -70,14 +70,10 @@ def _is_cadence_note(line):
 
 
 def encoder_warnings(lines):
-    """The encoder's "warning:" lines, its even-rate advice note and its
-    automatic route notes (nxv2enc.ROUTE_NOTES, ROUTE_NOTE_CUTS), verbatim, from a successful
-    encode; other notes stay out."""
-    from nxv2enc import ROUTE_NOTE_CUTS, ROUTE_NOTES
+    """Every "note:" and "warning:" line of an encode, verbatim, once each, in
+    order; progress and summary lines carry neither prefix."""
     out = [l.strip() for l in lines]
-    return [l for l in out if l.startswith("warning:")
-            or (l.startswith("note:") and (_is_cadence_note(l)
-                                           or l.endswith(ROUTE_NOTES + (ROUTE_NOTE_CUTS,))))]
+    return list(dict.fromkeys(l for l in out if l.startswith(("warning:", "note:"))))
 
 
 def read_report(path):

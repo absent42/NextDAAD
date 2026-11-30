@@ -101,6 +101,27 @@ def _shape_args(vid_aspect):
         f"(e.g. 320x150), or a decimal aspect ratio (e.g. 2.35 or 2,35)")
 
 
+def _name(t):
+    """An option's name: --opt=value reads as --opt (video.ps1 Get-OptName)."""
+    return t.split("=", 1)[0] if t.startswith("--") and "=" in t else t
+
+
+def _has(tokens, flag):
+    return any(_name(t) == flag for t in tokens)
+
+
+def _last_unit(tokens, flag):
+    """The last unit of an option as written: --opt, --opt=value or --opt value."""
+    unit = None
+    for i, t in enumerate(tokens):
+        if _name(t) != flag:
+            continue
+        unit = t
+        if t == flag and i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+            unit = f"{t} {tokens[i + 1]}"
+    return unit
+
+
 def _drop(tokens, table):
     """(tokens without the options in table, dropped units as text). A value
     (table 1) is the next token unless it starts with "--"."""
@@ -108,9 +129,9 @@ def _drop(tokens, table):
     i = 0
     while i < len(tokens):
         t = tokens[i]
-        if t in table:
+        if _name(t) in table:
             unit = [t]
-            if table[t] and i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+            if t in table and table[t] and i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
                 unit.append(tokens[i + 1])
             dropped.append(" ".join(unit))
             i += len(unit)
@@ -131,43 +152,78 @@ DIRECT_ONLY = {"--direct-surface": 1, "--stall-budget": 1}
 
 
 def _last_value(tokens, flag):
-    vals = [tokens[i + 1] for i, t in enumerate(tokens[:-1]) if t == flag]
-    return vals[-1] if vals else None
+    v = None
+    for i, t in enumerate(tokens):
+        if t == flag and i + 1 < len(tokens):
+            v = tokens[i + 1]
+        elif t.startswith(flag + "="):
+            v = t[len(flag) + 1:]
+    return v
+
+
+def shape_256(tokens):
+    """A 256-wide picture of 192 lines or fewer as the shape options name it
+    (video.ps1 Get-Shape256): --aspect with --width 256, else --shape, else a
+    bare --width 256 ("256 wide"); None otherwise."""
+    width = _last_value(tokens, "--width")
+    if _has(tokens, "--aspect"):
+        return "256 wide" if width == "256" else None
+    if _has(tokens, "--shape"):
+        shape = _last_value(tokens, "--shape")
+        return shape if on_256_screen(shape) else None
+    return "256 wide" if width == "256" else None
 
 
 def _own_route(per):
     """(route, the clip's option that names it), or None when it names none."""
-    if "--direct" in per:
+    if _has(per, "--direct"):
         return "uncompressed", "--direct"
-    if "--compressed" in per:
+    if _has(per, "--compressed"):
         return "compressed", "--compressed"
-    if "--sparse-hold" in per:
+    if _has(per, "--sparse-hold"):
         value = _last_value(per, "--sparse-hold")
         return "compressed", "--sparse-hold" + (f" {value}" if value else "")
-    shape = _last_value(per, "--shape")
-    if "--aspect" not in per and on_256_screen(shape):
-        return "uncompressed", f"--shape {shape}"
+    if any(_has(per, f) for f in ("--aspect", "--shape", "--width")):
+        s256 = shape_256(per)
+        if s256:
+            return "uncompressed", _last_unit(per, "--width" if s256 == "256 wide" else "--shape")
     return None
 
 
-def set_aside(glob, per):
+def set_aside(glob, per, vid_fps=""):
     """(global tokens without those the clip's own overrule, notes). Set aside
     only on a conflict, so a vector without one is unchanged: a global --aspect
     against the clip's --shape; a global route against the clip's route (a
-    256-wide shape is uncompressed), with direct-only options for compressed."""
+    256-wide shape is uncompressed), with direct-only options for compressed.
+    Any other option in both is named; both stay (the clip's, later, is used)."""
     notes = []
-    shape = _last_value(per, "--shape")
-    if shape and "--aspect" not in per and "--aspect" in glob:
+    per_aspect = _has(per, "--aspect")
+    if _has(per, "--shape") and not per_aspect and _has(glob, "--aspect"):
         glob, gone = _drop(glob, {"--aspect": 1, "--width": 1})
-        notes.append(f"--shape {shape} replaces the global {' '.join(gone)}")
+        notes.append(f"{_last_unit(per, '--shape')} replaces the global {' '.join(gone)}")
+    if per_aspect and _has(glob, "--shape"):
+        notes.append(f"{_last_unit(per, '--aspect')} replaces the global {_last_unit(glob, '--shape')}")
     own = _own_route(per)
     if own:
-        named = {"uncompressed" if t == "--direct" else "compressed"
-                 for t in glob if t in ROUTE_OPTS}
+        named = {"uncompressed" if _name(t) == "--direct" else "compressed"
+                 for t in glob if _name(t) in ROUTE_OPTS}
         if named - {own[0]}:
             table = dict(ROUTE_OPTS, **(DIRECT_ONLY if own[0] == "compressed" else {}))
             glob, gone = _drop(glob, table)
             notes.append(f"{own[1]} replaces the global {' '.join(gone)}")
+    seen = set()
+    for t in per:
+        n = _name(t)
+        if not n.startswith("--") or n in seen or n in DELTA_ONLY:
+            continue
+        seen.add(n)
+        g, p = _last_unit(glob, n), _last_unit(per, n)
+        if not g or g == p:
+            continue
+        fps_count = sum(1 for x in glob if _name(x) == "--fps")
+        label = f"VIDFPS={vid_fps}" if n == "--fps" and vid_fps and fps_count == 1 \
+            else f"the global {g}"
+        notes.append(f"{p} replaces {label}")
     return glob, notes
 
 
@@ -186,12 +242,11 @@ def needs_direct(tokens):
     """The shape that makes a compressed arg vector play uncompressed (the
     sparse route refuses the 256-wide screen), else None. An explicit
     compressed route is left alone: video.ps1 refuses it, naming it."""
-    if "--direct" in tokens or "--aspect" in tokens:
+    if _has(tokens, "--direct"):
         return None
-    if any(t in COMPRESSED_ONLY for t in tokens):
+    if any(_has(tokens, f) for f in COMPRESSED_ONLY):
         return None
-    shapes = [tokens[i + 1] for i, t in enumerate(tokens[:-1]) if t == "--shape"]
-    return shapes[-1] if shapes and on_256_screen(shapes[-1]) else None
+    return shape_256(tokens)
 
 
 def normalize_args(tokens):
@@ -263,13 +318,35 @@ def clip_args(tokens):
 
 
 def compose(cfg, per):
-    """(global then per-clip tokens as video.ps1 joins them, set-aside notes)."""
-    per_has_shape = any(t in ("--shape", "--width", "--aspect") for t in per)
-    shape = [] if (per_has_shape or not cfg.vid_aspect) \
-        else _shape_args(cfg.vid_aspect)
+    """(global then per-clip tokens as video.ps1 joins them, set-aside notes).
+    A clip's --shape/--aspect leaves VIDASPECT out; a bare --width takes its
+    height from the global shape's ratio (--shape X passed as --aspect X)."""
+    shape = _shape_args(cfg.vid_aspect) if cfg.vid_aspect else []
     fps = ["--fps", cfg.vid_fps] if cfg.vid_fps else []
-    glob, notes = set_aside(shape + fps + split_opts(cfg.vid_opts), per)
-    return glob + per, notes
+    opts = split_opts(cfg.vid_opts)
+    glob = shape + fps + opts
+    va = f"VIDASPECT={cfg.vid_aspect}"
+    notes = []
+    if _has(per, "--shape") or _has(per, "--aspect"):
+        if shape:
+            own = _last_unit(per, "--aspect" if _has(per, "--aspect") else "--shape")
+            notes.append(f"{own} replaces {va}")
+            glob = fps + opts
+    elif _has(per, "--width"):
+        w = _last_unit(per, "--width")
+        if _has(opts, "--aspect"):
+            notes.append(f"{w} takes its height from the global {_last_unit(opts, '--aspect')}")
+        elif shape and shape[0] == "--aspect":
+            notes.append(f"{w} takes its height from {va}")
+        elif _has(opts, "--shape"):
+            notes.append(f"{w} takes its height from the ratio of the global "
+                         f"{_last_unit(opts, '--shape')}")
+        elif shape:
+            notes.append(f"{w} takes its height from the ratio of {va}")
+        if not _has(glob, "--aspect"):
+            glob = ["--aspect" + t[len("--shape"):] if _name(t) == "--shape" else t for t in glob]
+    glob, more = set_aside(glob, per, cfg.vid_fps)
+    return glob + per, notes + more
 
 
 def _raw_vector(cfg, num3, notes=False):
@@ -303,6 +380,8 @@ def _is_default_fps(value):
 
 
 def parse_opts(tokens):
+    # --opt=value reads as --opt value
+    tokens = [p for t in tokens for p in (t.split("=", 1) if _name(t) != t else [t])]
     known, extra = {}, []
     i = 0
     while i < len(tokens):
@@ -371,9 +450,7 @@ def effective_settings(cfg, num3):
     known, extra = parse_opts(drop_delta_only(per)[0])
     s.update(known)
     s["extra"] = s["extra"] + extra
-    if not s.get("direct") and s.get("aspect") is None and on_256_screen(s.get("shape")) \
-            and not s.get("compressed") and s.get("sparse_hold") == "hidden" \
-            and "--sparse-hold" not in s["extra"]:
+    if not s.get("direct") and needs_direct(drop_delta_only(compose(cfg, per)[0])[0]):
         s["direct"] = True      # as normalize_args
     return s
 

@@ -98,5 +98,5 @@ def test_encode_stale_keeps_a_hand_ordered_line(tmp_path, qtbot, monkeypatch):
     qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
     assert {p.name: p.read_bytes() for p in kit.glob("CONFIG*.BAT")} == before
     cfg = parse_config(kit / "CONFIG.BAT")
-    assert clip.sidecar.read_text().strip() == arg_hash("sp5", build_arg_vector(cfg, "001"))
+    assert clip.sidecar.read_text().split()[0] == arg_hash("sp5", build_arg_vector(cfg, "001"))
     assert not clip_state(clip, cfg, "sp5")[1]

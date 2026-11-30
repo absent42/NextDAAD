@@ -107,7 +107,7 @@ def test_no_route_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     stamp = read_generation_stamp(kit)
     want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
     out = _build(kit)
-    ref, ref_hash = vid.read_bytes(), side.read_text().strip()
+    ref, ref_hash = vid.read_bytes(), side.read_text().split()[0]
     assert ref_hash == arg_hash(stamp, want_args)
     # the build fell back to uncompressed: all-full, a sparse-format file
     assert ref[12] == 0x73 and Path(str(vid) + ".allfull").is_file(), out
@@ -118,7 +118,7 @@ def test_no_route_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     win = _window(kit, qtbot, monkeypatch)
     win.on_encode_all_stale()
     _wait(win, qtbot)
-    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    assert vid.read_bytes() == ref and side.read_text().split()[0] == ref_hash
     notes = [l for l in _box(win).splitlines() if l.endswith(FALLBACK)]
     assert len(notes) == 1 and notes[0].startswith("001: note: compressed plays this clip at")
     assert "encoding 001.mp4" not in _build(kit)       # the build takes vidtune's clip
@@ -138,7 +138,7 @@ def test_no_route_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
                for l in shown), shown
     win.stamp = stamp
     win.on_accept()
-    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    assert vid.read_bytes() == ref and side.read_text().split()[0] == ref_hash
     assert "encoding 001.mp4" not in _build(kit)
 
 
@@ -149,7 +149,7 @@ def test_untouched_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     stamp = read_generation_stamp(kit)
     want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
     _build(kit)
-    ref, ref_hash = vid.read_bytes(), side.read_text().strip()
+    ref, ref_hash = vid.read_bytes(), side.read_text().split()[0]
     vid.unlink()
     side.unlink()
     win = _window(kit, qtbot, monkeypatch)
@@ -163,7 +163,7 @@ def test_untouched_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
         "stereo sound")
     win.stamp = stamp
     win.on_accept()
-    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    assert vid.read_bytes() == ref and side.read_text().split()[0] == ref_hash
     assert build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001") == want_args
     assert "encoding 001.mp4" not in _build(kit)
 
@@ -205,7 +205,7 @@ def test_typed_rate_kept_and_warned_as_the_build(route_kit, qtbot, monkeypatch):
     want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
     assert want_args == ["--fps", "25"]
     out = _build(kit)
-    ref, ref_hash = vid.read_bytes(), side.read_text().strip()
+    ref, ref_hash = vid.read_bytes(), side.read_text().split()[0]
     assert ref_hash == arg_hash(stamp, want_args)
     assert _flags(vid) == 0x73 and not Path(str(vid) + ".allfull").exists(), out
     assert sum(l.strip().startswith(TYPED) for l in out.splitlines()) == 1, out
@@ -224,5 +224,5 @@ def test_typed_rate_kept_and_warned_as_the_build(route_kit, qtbot, monkeypatch):
         "Auto (kit default): this encode came out compressed, ")
     win.stamp = stamp
     win.on_accept()
-    assert vid.read_bytes() == ref and side.read_text().strip() == ref_hash
+    assert vid.read_bytes() == ref and side.read_text().split()[0] == ref_hash
     assert "encoding 001.mp4" not in _build(kit)

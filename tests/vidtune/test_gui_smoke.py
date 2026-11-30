@@ -730,7 +730,7 @@ def test_encode_all_stale_runs_serially_and_writes_sidecars(fixture_kit, qtbot, 
     for clip in (clip1, clip2):
         assert clip.vid.read_bytes() == b"FAKEVID"
         want = arg_hash(win.stamp or "", build_arg_vector(win.cfg, clip.num3))
-        assert clip.sidecar.read_text().strip() == want
+        assert clip.sidecar.read_text().split()[0] == want
         assert not clip_state(clip, win.cfg, win.stamp)[1]   # fresh now
 
 
@@ -757,7 +757,7 @@ def test_encode_all_stale_cancel_after_current_stops_queue(fixture_kit, qtbot, m
     qtbot.wait(50)   # give a stray second job a chance to prove it wrong
 
     want = arg_hash(win.stamp or "", build_arg_vector(win.cfg, clip1.num3))
-    assert clip1.sidecar.read_text().strip() == want
+    assert clip1.sidecar.read_text().split()[0] == want
     assert not clip2.vid.is_file()
 
 
