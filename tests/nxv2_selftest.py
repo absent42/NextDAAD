@@ -7913,7 +7913,7 @@ def t19_cli_and_arg_hash():
         stdout=subprocess.PIPE, stderr=subprocess.PIPE
     ).stdout.decode("utf-8", "replace")
     expect("--tile-slack" in help_out, "--tile-slack must appear in --help")
-    for word in ("OPT-IN", "headroom", "CAP"):
+    for word in ("retired", "headroom", "CAP"):
         expect(word in help_out, f"--help must explain {word!r}")
     for bad in ("1.5", "-0.1"):
         r = subprocess.run(
