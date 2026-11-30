@@ -1,0 +1,188 @@
+{
+ "layout": "RS1",
+ "fit": {
+  "QA": {
+   "model": "A",
+   "te": 70.5046196683709,
+   "tb": 16.664957081327525,
+   "tf": 28217.969965736596,
+   "se": [
+    0.9447156998736562,
+    0.0738570390306336,
+    4762.503836740021
+   ],
+   "resid": {
+    "1": 0.08745751767452901,
+    "2": 0.08079361520672085,
+    "3": -0.3610473270289873,
+    "4": 0.16515234823330674,
+    "Y": 0.06580209195613611,
+    "G": -0.021949366194310323
+   },
+   "model_t": {
+    "1": 1108501.2392737616,
+    "2": 881434.3925686028,
+    "3": 831228.1081358887,
+    "4": 609396.790881158,
+    "Y": 847781.3042545209,
+    "G": 1180373.4276311677
+   },
+   "lt": [
+    74,
+    95
+   ],
+   "d": "Q"
+  },
+  "QB": {
+   "model": "B",
+   "te": 71.12066422598046,
+   "tb": 16.68897698155478,
+   "tf": 20283.75098692025,
+   "se": [
+    1.0199903462967779,
+    0.07923892992608746,
+    5189.685460286599
+   ],
+   "resid": {
+    "1": 0.15959308387481444,
+    "2": 0.06573724270522044,
+    "3": -0.34464278726682523,
+    "4": 0.17947027668052637,
+    "Y": 0.024489864832718377,
+    "G": -0.06773325045280724
+   },
+   "model_t": {
+    "1": 1107700.9156853305,
+    "2": 881567.2119236629,
+    "3": 831092.2395403079,
+    "4": 609309.3935459285,
+    "Y": 848131.7722076892,
+    "G": 1180913.7298421816
+   },
+   "lt": [
+    74,
+    95
+   ],
+   "d": "Q"
+  }
+ },
+ "armed": {
+  "mono": 1.0076665299180214,
+  "stereo": 1.0618162730100418
+ },
+ "frames": {
+  "Q1": 1109471.5555555555,
+  "Q2": 882147.1111111111,
+  "Q3": 828237.7777777778,
+  "Q4": 610404.8888888889,
+  "QY": 848339.5294117647,
+  "QG": 1180114.4
+ },
+ "sums_ok": true,
+ "walked": [],
+ "control_ok": true,
+ "max_resid_A": 0.3610473270289873,
+ "geo": {
+  "frames": [
+   "tools\\urban-upstart\\URBAN-UPSTART-DEMO\\VIDEO\\151.mp4:typical",
+   "tools\\urban-upstart\\URBAN-UPSTART-DEMO\\VIDEO\\151.mp4:worst",
+   "D:\\Rollercoaster\\authoring-kit\\ADVENTURES-IN-VIDEOLAND\\VIDEO\\027.mp4:worst",
+   "tools\\demo-files\\Sintel_1080_10s_30MB.mp4:typical"
+  ],
+  "page_ops": true,
+  "slots": {
+   "1": {
+    "Q": {
+     "entries": 2131,
+     "carry": 222,
+     "skip256": 0,
+     "sector_ops": 89,
+     "pages": 8,
+     "page_ops": 9,
+     "read_bytes": 50526,
+     "list_sectors": 10,
+     "pixel_sectors": 99,
+     "widened": 0
+    }
+   },
+   "2": {
+    "Q": {
+     "entries": 2541,
+     "carry": 274,
+     "skip256": 0,
+     "sector_ops": 55,
+     "pages": 8,
+     "page_ops": 9,
+     "read_bytes": 34136,
+     "list_sectors": 12,
+     "pixel_sectors": 67,
+     "widened": 0
+    }
+   },
+   "3": {
+    "Q": {
+     "entries": 2434,
+     "carry": 267,
+     "skip256": 0,
+     "sector_ops": 52,
+     "pages": 8,
+     "page_ops": 9,
+     "read_bytes": 31804,
+     "list_sectors": 11,
+     "pixel_sectors": 63,
+     "widened": 0
+    }
+   },
+   "4": {
+    "Q": {
+     "entries": 1345,
+     "carry": 313,
+     "skip256": 6,
+     "sector_ops": 45,
+     "pages": 9,
+     "page_ops": 9,
+     "read_bytes": 26049,
+     "list_sectors": 6,
+     "pixel_sectors": 51,
+     "widened": 0
+    }
+   },
+   "Y": {
+    "Q": {
+     "entries": 4000,
+     "carry": 250,
+     "skip256": 0,
+     "sector_ops": 1,
+     "pages": 7,
+     "page_ops": 9,
+     "read_bytes": 16000,
+     "list_sectors": 31,
+     "pixel_sectors": 32,
+     "widened": 0
+    }
+   },
+   "G": {
+    "Q": {
+     "entries": 730,
+     "carry": 319,
+     "skip256": 0,
+     "sector_ops": 121,
+     "pages": 9,
+     "page_ops": 9,
+     "read_bytes": 64000,
+     "list_sectors": 4,
+     "pixel_sectors": 125,
+     "widened": 0
+    }
+   }
+  },
+  "sums": {
+   "S1QU": 30678,
+   "S2QU": 10808,
+   "S3QU": 10581,
+   "S4QU": 8218,
+   "SYQU": 53258,
+   "SGQU": 50696
+  }
+ }
+}

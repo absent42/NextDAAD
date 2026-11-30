@@ -1,0 +1,25 @@
+fragcard: for a freshly formatted card only (the pin method assumes no free holes before the clip)
+source   D:\NextDAAD\sd\LEGSPC1A\FRAG\053.VID (7492608 bytes, sparse, 165 sections: 3 sound sectors and 0-255 picture sectors a section)
+card     E: (Removable, FAT32, cluster 32768 bytes, 31550275584 bytes free)
+dest     E:\LEGSPC1A\053.VID
+runs     4
+chunk 1: bytes 0-1867775 (1867776 bytes, 57 clusters): append to dest, flush, close; write E:\LEGSPC1A\FRAGPIN1.TMP (1 byte), flush, close
+chunk 2: bytes 1867776-3735551 (1867776 bytes, 57 clusters): append to dest, flush, close; write E:\LEGSPC1A\FRAGPIN2.TMP (1 byte), flush, close
+chunk 3: bytes 3735552-5636095 (1900544 bytes, 58 clusters): append to dest, flush, close; write E:\LEGSPC1A\FRAGPIN3.TMP (1 byte), flush, close
+chunk 4: bytes 5636096-7492607 (1856512 bytes, 57 clusters): append to dest, flush, close
+boundary at byte 1867776: file sector 3648 = section 43, sector 90 of the section (both count from 0), picture - inside the picture sectors
+boundary at byte 3735552: file sector 7296 = section 79, sector 107 of the section (both count from 0), picture - inside the picture sectors
+boundary at byte 5636096: file sector 11008 = section 117, sector 0 of the section (both count from 0), sound
+then: delete E:\LEGSPC1A\FRAGPIN1.TMP, E:\LEGSPC1A\FRAGPIN2.TMP, E:\LEGSPC1A\FRAGPIN3.TMP; compare dest with source byte for byte
+expected on the Next: RUNS=04 (up to 08 passes; fewer means the pins did not land after the clip; over 08 is VID FRAG?)
+chunk 1 written
+pin E:\LEGSPC1A\FRAGPIN1.TMP written
+chunk 2 written
+pin E:\LEGSPC1A\FRAGPIN2.TMP written
+chunk 3 written
+pin E:\LEGSPC1A\FRAGPIN3.TMP written
+chunk 4 written
+pin E:\LEGSPC1A\FRAGPIN1.TMP deleted
+pin E:\LEGSPC1A\FRAGPIN2.TMP deleted
+pin E:\LEGSPC1A\FRAGPIN3.TMP deleted
+fragcard: OK - E:\LEGSPC1A\053.VID written in 4 chunks and equal to the source; check RUNS= on the Next

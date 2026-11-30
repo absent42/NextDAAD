@@ -1,0 +1,64 @@
+Layout RS1: decoders KQ, Format (page ops) lists
+
+Sum rows (expected = sparse_bench_clip sums of the rebuilt frames):
+  stereo S1QU R=77D6 want 77D6 equal
+  stereo S2QU R=2A38 want 2A38 equal
+  stereo S3QU R=2955 want 2955 equal
+  stereo S4QU R=201A want 201A equal
+  stereo SGQU R=C608 want C608 equal
+  stereo SYQU R=D00A want D00A equal
+  mono   S1QU R=77D6 want 77D6 equal
+  mono   S2QU R=2A38 want 2A38 equal
+  mono   S3QU R=2955 want 2955 equal
+  mono   S4QU R=201A want 201A equal
+  mono   SGQU R=C608 want C608 equal
+  mono   SYQU R=D00A want D00A equal
+
+Geometry (rebuilt plans, gap 8):
+  slot dec entries carry skip256 secops pageops read_bytes list pixel
+  1    KQ     2131   222       0     89       9      50526   10    99
+  2    KQ     2541   274       0     55       9      34136   12    67
+  3    KQ     2434   267       0     52       9      31804   11    63
+  4    KQ     1345   313       6     45       9      26049    6    51
+  Y    KQ     4000   250       0      1       9      16000   31    32
+  G    KQ      730   319       0    121       9      64000    4   125
+
+T a frame, harness (196 T a rep) removed, counted opens included:
+  slot dec         mono       stereo   diff
+  1    KQ     1109471.6    1109471.6   +0.000%
+  2    KQ      882147.1     882147.1   +0.000%
+  3    KQ      828237.8     828237.8   +0.000%
+  4    KQ      610438.7     610371.1   +0.011%
+  Y    KQ      848339.5     848339.5   +0.000%
+  G    KQ     1180114.4    1180114.4   +0.000%
+
+KQ (Format lists), mean of the captures:
+  model A: te 70.50 (se 0.94)  tb 16.6650 (se 0.0739)  tf 28218 (se 4763)
+    residuals %: 1 +0.087  2 +0.081  3 -0.361  4 +0.165  Y +0.066  G -0.022
+  model B: te 71.12 (se 1.02)  tb 16.6890 (se 0.0792)  tf 20284 (se 5190)
+    residuals %: 1 +0.160  2 +0.066  3 -0.345  4 +0.179  Y +0.024  G -0.068
+  model A beside the encoder's SPARSE_K: te 70.50 / 74.83  tb 16.6650 / 16.539  tf 28218 / 30052
+  listing: 74 T common, 95 carry; entry-weighted over the slots 76.62 T; 16 T a stream byte
+  tb - 16 = 0.665 T a byte = 340 T a sector in the bench (104 of it the counted open), 236 with the fast open
+
+Armed over unarmed (T(A) / T(T) a rep):
+  mono   KQ: slot 2 1.00781  slot Y 1.00752
+  mono   KQ mean 1.00767 (sitting 1c a 1.00784, -0.017%; SPARSE_K 1.00747)
+  stereo KQ: slot 2 1.06186  slot Y 1.06177
+  stereo KQ mean 1.06182 (sitting 1c a 1.06181, +0.001%; SPARSE_K 1.06177)
+
+Control (NXBP against tests\core303\results\2026-11-27-ks3-legSPA1\NXBENCH.TXT):
+  060 IDEN now (2, 250, 256, 192) ref (2, 250, 256, 192): equal agrees
+  060 TCHK now (55, 1829, 1549, 3) ref (55, 1830, 1548, 3): count -0.055% agrees
+  060 SPN0 now (0, 512, 47, 92) ref (0, 512, 47, 92): T +0.000% (that session's spread over 1 captures 0.000%) agrees
+  060 TSPN now (0, 512, 40, 23) ref (0, 512, 40, 22): T +0.008% (that session's spread over 1 captures 0.000%) agrees
+  060 TCTC now (0, 512, 42, 170) ref (0, 512, 42, 170): T +0.000% (that session's spread over 1 captures 0.000%) agrees
+  060 TCN1 now (0, 26936, 0, 0) ref (0, 26936, 0, 0): count +0.000% agrees
+  060 NSEC now (0, 512, 8, -101) ref (0, 512, 8, -102): T +0.042% (that session's spread over 1 captures 0.000%) agrees
+  060 NSM0 now (0, 24200, 453, 0) ref (0, 24200, 453, 0): sum equal agrees
+  060 TSTR now (0, 51970, 915, 0) ref (0, 51970, 915, 0): sum equal agrees
+  060 TSLO now (0, 21867, 456, 0) ref (0, 21867, 456, 0): sum equal agrees
+  060 TSUM now (0, 36193, 1807, 0) ref (0, 36193, 1807, 0): sum equal agrees
+  060 TSEC now (0, 512, 7, 209) ref (0, 512, 7, 208): T +0.042% (that session's spread over 1 captures 0.000%) agrees
+
+VERDICT: sums all equal, walked rows 0, model A max residual 0.361% (limit 1.0), control agrees -> exit 0

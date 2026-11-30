@@ -1,0 +1,30 @@
+date: 2026-11-30
+board: ks3
+core: 3.03.03
+legs: LEGSPC1A (DEBUG, play log), LEGSPC1B (Release, no log), LEGSPC1N (-BenchQuiet, sparse bench); sparse part 3 sitting (three screens, copper switch)
+stamp: 99d6357 (clean tree, branch video-sparse; src unchanged since 9aa33d2)
+nex_sha256: DEBUG 9db1ff21e506e209332b53c1f97368551445655401b906e7ee897db6af3cba09; BenchQuiet f7f282341c513848c7fca5a93c4bfbb0f75f70c81639ade9649d14faeaf97d93; Release 96c50a199be9e65e2cf5849a4659da3aa7eb374be3d80147848c6dea1f37879e
+game_ddb_sha256: 3f7d0d1af36e91965ed03b794af73abcd44a06f22a89cceffdf9e471694e740a (all three legs)
+clips: 040-055 sparse (tests\build-tests.ps1 -VidSparse, encoder era sp3), 052 byte-identical to 041 (auto sound came out mono), 053 = 040 written fragmented by tests\fragcard.ps1, 056 a part 2 file (flags 33, refusal stimulus), controls 129 (raw) and 004 (delta), 057-059 uncompressed route twins (leg B only); predictions in PREDICT.TXT
+bench clips (leg N): 090.VID RS1 stereo sha256 f479b74476ed29f5976ccb52cf2f3e7fb6dd257adbe9e878db0c03985ebbac7b; 091.VID RS1 mono sha256 eb89af0525b9f6ae76d845d0a37eca6d39c2acdb1673f726e3573c495e0ef706; 060.VID RT1 control unchanged sha256 57c63a673aa74c6cf8dd598fc06c2faf67431142f14c8412b3ebd1da725274f8
+card_slot: external, E: on the PC, FAT32, 32768-byte clusters (FRAGCARD.TXT)
+timing_from: +3, 50 Hz, 311 x 1824 T a field (LN=137 on every sparse play)
+logs: NXPLAY.TXT (leg A, 21 captures in play order); PREDICT.TXT; FRAGCARD.TXT (4 chunks); FRAGCARD2.TXT (2 chunks); NXBENCH.TXT (leg N: PICK 90 + NXBS, PICK 91 + NXBS, PICK 60 + NXBP)
+log notes: no capture for 051 (sheet step A.6). The header frame counter restarts between 053 (3C44) and 129 (0460). FRAGCARD2.TXT (written 11:38) lies between FRAGCARD.TXT (11:32) and the log's last write (11:41); the log holds one 053 play, RUNS=04.
+owner notes, leg A: A.20 "not heard, not seen". A.21 not written down; the log reads RUNS=04. Nothing else written for leg A.
+owner notes, leg B (verbatim):
+  B.3 no tear
+  B.5 no tear
+  B.6 no tear
+  B.7 no tear, clean - although the colours in each palette are very similar so it's hard to tell
+  B.8 no tear, smooth
+  B.9 clean loop
+  B.12 040 - there is a tear in 57
+  B.13 no tear
+  B.14 058
+  B.16 059
+  B.17 no tear
+  Logs are coped to their folders
+owner notes, leg N: none written.
+absent notes are absences of a note, not observations.
+ingest: python tests\core303\playlog.py NXPLAY.TXT --out playback.md; python tests\sparse_fit.py NXBENCH.TXT --geo <geometry built from the four bench frame specs> --frame (the four specs of the leg N README) --control tests\core303\results\2026-11-27-ks3-legSPA1\NXBENCH.TXT --json fit.json, output in fit.txt
