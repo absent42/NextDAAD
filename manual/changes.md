@@ -82,7 +82,10 @@ game behaves, how it builds, or what the kit gives you, it is here.
   scene, Long cutscene) beside the uncompressed ones; "Action at full
   rate, tall" (280x224) now has mono sound so it keeps 25 frames a
   second. Sound and colour hold settings work on both routes, and the
-  size line shows what an uncompressed clip costs on the card.
+  size line shows what an uncompressed clip costs on the card. A notes
+  line shows, before you encode, each global setting the clip's own
+  settings replace, and the build's warnings about your video settings
+  show above the clip list.
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** `SFX n 12` or
   `SFX n 14` immediately followed by a play-once `SFX n 1`

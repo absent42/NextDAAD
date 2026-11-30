@@ -90,7 +90,9 @@ All notable changes to NextDAAD are recorded here.
   narrower), Quiet scene (continuous motion) and Long cutscene, the
   last two compressed. Sound and colour hold (`--sparse-hold`) on both
   routes; route notes and warnings show in amber. The preview decodes
-  sparse clips.
+  sparse clips. A notes line shows the build's set-aside lines for the
+  open clip before encoding, and a saved line naming two routes; the
+  build's config warnings show above the clip list.
 - **Mono video sound**: a raw or sparse clip may carry one channel at
   15625 Hz (header channel count 1). The zxnDMA plays it to the DAC
   port $B3, both sides, leaving the CPU to the card read. Pitch is 0.4

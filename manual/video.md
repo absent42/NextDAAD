@@ -940,6 +940,38 @@ limit; for a compressed clip, that the size depends on the footage and
 an encode shows it. It also reminds you that every clip plays through a
 third screen, 80K more memory while it plays.
 
+**The notes line** under the size line, in amber, says before you
+encode what the build will say about the clip's settings: each global
+value the clip's own settings replace, in the build's own words
+(`its own --shape 16:9 replaces VIDASPECT=scope`), updated as you edit.
+A clip whose saved line names both routes, such as `--direct
+--compressed`, is refused by the build; the notes say so, which route
+the panel is showing, and what saving will remove:
+
+```
+VIDOPTS_001 names two routes, --direct and --compressed: the build refuses it. The panel shows the uncompressed route (--direct); saving removes --compressed.
+```
+
+The build's warnings about the video lines of your settings files
+(section 3) show in amber above the clip list.
+
+**Settings that apply to every clip.** Turning one off for a single
+clip works where the clip's own line can say so: clear a shape set by
+`VIDASPECT` and the clip saves `--shape full`; untick `direct` set in
+`VIDOPTS` and the tuner ticks `compressed`, so the clip saves
+`--compressed`. Some cannot be turned off from a clip's line: a rate
+from `VIDFPS` (or `--fps` in `VIDOPTS`), and `--duration`,
+`--prefilter` or `--compressed` in `VIDOPTS`. Cleared or unticked, the
+control is struck through in amber, the notes say the setting still
+applies, and the clip is not marked edited:
+
+```
+VIDFPS=16.67 is kit-wide and still applies to this clip: a clip's line cannot turn it off
+```
+
+Use the control's reset button, or change the setting in `<GAME>.CFG`
+for every clip.
+
 The **sound** setting is `auto`, `stereo` or `mono` on either route
 (see [Mono sound](#mono-sound)); the readings under the preview show
 which sound the encoded clip got. The **colour hold** setting is

@@ -1044,6 +1044,30 @@ whole clip when its length is known, with a warning past the 256 MB
 limit; for a compressed clip, that the size depends on the footage and
 an encode shows it. It also reminds you that every clip plays through a
 third screen, 80K more memory while it plays.</p>
+<p><strong>The notes line</strong> under the size line, in amber, says before you
+encode what the build will say about the clip's settings: each global
+value the clip's own settings replace, in the build's own words
+(<code>its own --shape 16:9 replaces VIDASPECT=scope</code>), updated as you edit.
+A clip whose saved line names both routes, such as <code>--direct
+--compressed</code>, is refused by the build; the notes say so, which route
+the panel is showing, and what saving will remove:</p>
+<pre><code>VIDOPTS_001 names two routes, --direct and --compressed: the build refuses it. The panel shows the uncompressed route (--direct); saving removes --compressed.
+</code></pre>
+<p>The build's warnings about the video lines of your settings files
+(section 3) show in amber above the clip list.</p>
+<p><strong>Settings that apply to every clip.</strong> Turning one off for a single
+clip works where the clip's own line can say so: clear a shape set by
+<code>VIDASPECT</code> and the clip saves <code>--shape full</code>; untick <code>direct</code> set in
+<code>VIDOPTS</code> and the tuner ticks <code>compressed</code>, so the clip saves
+<code>--compressed</code>. Some cannot be turned off from a clip's line: a rate
+from <code>VIDFPS</code> (or <code>--fps</code> in <code>VIDOPTS</code>), and <code>--duration</code>,
+<code>--prefilter</code> or <code>--compressed</code> in <code>VIDOPTS</code>. Cleared or unticked, the
+control is struck through in amber, the notes say the setting still
+applies, and the clip is not marked edited:</p>
+<pre><code>VIDFPS=16.67 is kit-wide and still applies to this clip: a clip's line cannot turn it off
+</code></pre>
+<p>Use the control's reset button, or change the setting in <code>&lt;GAME&gt;.CFG</code>
+for every clip.</p>
 <p>The <strong>sound</strong> setting is <code>auto</code>, <code>stereo</code> or <code>mono</code> on either route
 (see <a href="#mono-sound">Mono sound</a>); the readings under the preview show
 which sound the encoded clip got. The <strong>colour hold</strong> setting is
