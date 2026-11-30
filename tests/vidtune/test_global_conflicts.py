@@ -12,7 +12,8 @@ import pytest
 
 from vidtune.kitmodel import config_warnings, parse_config
 from vidtune.mainwindow import MainWindow
-from vidtune.settingsmodel import build_arg_vector
+from vidtune.settingsmodel import build_arg_vector, picture_shape
+import nxv2enc
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "authoring-kit" / "lib"
@@ -89,6 +90,27 @@ def test_build_and_vidtune_name_the_setting_used(tmp_path, qtbot, env, glob, cli
     assert win._config_notes.text().split("\n") == (glob or [""])
     notes = win.settings_panel.notes_label.text()
     assert (notes.split("\n") if notes else []) == clip
+
+
+def test_bare_width_uses_the_ratio_the_notes_name(tmp_path, qtbot):
+    # VIDASPECT=2.35 wins over VIDOPTS --shape scope; a clip's bare --width keeps that ratio
+    env = {"VIDASPECT": "2.35", "VIDOPTS": "--shape scope", "VIDOPTS_001": "--width 288"}
+    _kit(tmp_path, env)
+    out = _run(tmp_path, env)
+    assert "note: VIDASPECT=2.35 replaces --shape scope in VIDOPTS" in out, out
+    assert "001: its own --width 288 takes its height from VIDASPECT=2.35" in out, out
+    argv = json.loads((tmp_path / "VIDEO" / "001.vid.argv.json").read_text())
+    assert argv == build_arg_vector(parse_config(tmp_path / "CONFIG.BAT"), "001")
+    h = nxv2enc.free_height(288, 2.35)[0]
+    assert picture_shape(argv)["dims"] == (288, h)
+    win = MainWindow(tmp_path)
+    qtbot.addWidget(win)
+    win.select_clip("001")
+    assert win._config_notes.text() == "note: VIDASPECT=2.35 replaces --shape scope in VIDOPTS"
+    assert win.settings_panel.notes_label.text().split("\n") == [
+        "its own --width 288 takes its height from VIDASPECT=2.35",
+        "note: --aspect 2.35 sets the shape; --shape scope is set aside",
+        f"note: --aspect 2.35: width 288 -> free height {h}"]
 
 
 @pytest.mark.parametrize("env, label", [
