@@ -83,6 +83,15 @@ def test_kit_value_a_clip_cannot_turn_off_is_marked_and_not_an_edit(fixture_kit,
     assert "line-through" in win.settings_panel._rows["fps"]["label"].styleSheet()
 
 
+def test_config_gone_bad_between_loads_shows_the_error(fixture_kit, qtbot):
+    win = MainWindow(fixture_kit)
+    qtbot.addWidget(win)
+    _cfg(fixture_kit, "SET VIDASPECT=wide")
+    win._reload_config()
+    assert "VIDASPECT 'wide' not understood" in win._banner.text()
+    assert not win._banner.isHidden()
+
+
 def test_config_warnings_shown_for_the_config_loaded(fixture_kit, qtbot):
     _cfg(fixture_kit, "SET VIDOPTS_007=--direct", "SET VIDFPS_001=20")
     win = MainWindow(fixture_kit)

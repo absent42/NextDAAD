@@ -130,6 +130,16 @@ def probe_source_seconds(ffmpeg, mp4):
         return None
 
 
+def probe_source_aspect(ffmpeg, mp4):
+    """(ratio, text) of the source as shown, videnc.probe_display_aspect; None on any failure."""
+    if ffmpeg is None or not Path(ffmpeg).is_file() or not Path(mp4).is_file():
+        return None
+    try:
+        return videnc.probe_display_aspect(Path(ffmpeg), Path(mp4))
+    except (OSError, ValueError, SystemExit):
+        return None
+
+
 def diff_heatmap(src, enc):
     """(H, W, 3) uint8 red-scaled per-pixel mean abs error, gain 4x,
     clipped."""

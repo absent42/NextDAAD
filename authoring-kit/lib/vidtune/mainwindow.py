@@ -57,7 +57,7 @@ from .encoderun import (EncodeJob, encoder_warnings, resolve_encoder, summarize_
                         videnc_names)
 from .kitmodel import (KitConfig, clip_state, config_warnings, game_paths, list_clips,
                        parse_config, read_generation_stamp)
-from .preview import extract_source, probe_source_seconds, sound_form
+from .preview import extract_source, probe_source_aspect, probe_source_seconds, sound_form
 from .previewpane import PreviewPane, SOURCE_PREVIEW_HINT
 from .settingsmodel import KNOBS, SHAPE_PRESETS, VidprofileUnsupported, effective_settings
 
@@ -504,6 +504,8 @@ class SettingsPanel(QWidget):
         super().__init__(parent)
         self._kit_base = {}
         self._extra = []
+        self._explicit = set()     # knobs the clip's line carries at the kit's value
+        self._source_aspect = None  # (ratio, text) of the open clip's source, or None
         self._rows = {}
         self._updating = False
 
@@ -605,6 +607,14 @@ class SettingsPanel(QWidget):
             row_box.setContentsMargins(0, 0, 0, 0)
             row_box.setSpacing(theme.UNIT)
             row_box.addWidget(widget, 1)
+            if knob.name in ("shape", "width"):
+                # shape: the picture a --width gives; width: the encoder's refusal
+                note = QLabel("")
+                note.setFont(theme.ui_font(8.5))
+                note.setStyleSheet(f"color: {theme.INK_DIM if knob.name == 'shape' else theme.FAULT};")
+                note.setVisible(False)
+                row_box.addWidget(note)
+                setattr(self, f"{knob.name}_note", note)
             row_box.addWidget(reset_btn)
             row_container = QWidget()
             row_container.setLayout(row_box)
@@ -767,6 +777,7 @@ class SettingsPanel(QWidget):
         self._updating = True
         self._kit_base = dict(kit_base)
         self._extra = list(settings.get("extra", []))
+        self._explicit = set(settings.get("explicit") or ())
         for name, row in self._rows.items():
             row["setter"](settings.get(name))
         self._extra_label.setText(" ".join(self._extra))
@@ -777,6 +788,8 @@ class SettingsPanel(QWidget):
     def get_settings(self):
         out = {name: row["getter"]() for name, row in self._rows.items()}
         out["extra"] = list(self._extra)
+        if self._explicit:
+            out["explicit"] = sorted(self._explicit)
         return out
 
     def _on_edit(self, *args):
@@ -792,7 +805,7 @@ class SettingsPanel(QWidget):
         accent as well as the weight - bold alone, in a rail of fifteen
         rows, is easy to miss."""
         for name, row in self._rows.items():
-            deviating = row["getter"]() != self._kit_base.get(name)
+            deviating = row["getter"]() != self._kit_base.get(name) or name in self._explicit
             font = row["label"].font()
             font.setBold(deviating)
             row["label"].setFont(font)
@@ -825,6 +838,16 @@ class SettingsPanel(QWidget):
             self._rows["compressed"]["setter"](True)
             self._on_edit()
 
+    def set_source_aspect(self, aspect):
+        """(ratio, text) of the open clip's source as shown, or None when unknown."""
+        self._source_aspect = aspect
+        self._refresh_size()
+
+    def picture(self, settings):
+        """settingsmodel.picture_shape of the vector these settings encode with."""
+        tokens = self._vector(settings)
+        return None if tokens is None else settingsmodel.picture_shape(tokens, self._source_aspect)
+
     def set_source_seconds(self, seconds):
         """Length of the open clip's source, or None when unknown."""
         self._source_seconds = seconds
@@ -849,16 +872,41 @@ class SettingsPanel(QWidget):
     def _refresh_size(self):
         settings = self.get_settings()
         route = self._route_of(settings)
+        pic = self.picture(settings)
+        dims = pic["dims"] if pic else None
+        self.shape_note.setText(f"picture {dims[0]}x{dims[1]}" if dims and dims[1] else "")
+        self.shape_note.setVisible(bool(dims and dims[1]))
+        width = settings.get("width")
+        error = settingsmodel.width_error(width) if width is not None else None
+        self.width_note.setText(error or "")
+        self.width_note.setVisible(bool(error))
+        if route is not None and route[0] == "uncompressed" and not settings.get("direct"):
+            settings = dict(settings, direct=True)     # a 256-wide picture: --direct appended
+        given = self.fps_given(settings)
+        self._refresh_rate_hint(settings, route, given, dims)
         if route is not None and not route[1]:
-            text = self._auto_result or presets.auto_text(settings, self.fps_given(settings))
+            text = self._auto_result or presets.auto_text(settings, given, dims)
         else:
-            text = presets.size_text(settings, self.clip_seconds(settings),
-                                     self.fps_given(settings))
+            text = presets.size_text(settings, self.clip_seconds(settings), given, dims)
         self.size_label.setText(text)
-        notes = self.notes_for(settings) if self.notes_for else []
+        notes = self.notes_for(self.get_settings()) if self.notes_for else []
         self.notes_label.setText("\n".join(notes))
         self.notes_label.setVisible(bool(notes))
         self._notes_caption.setVisible(bool(notes))
+
+    def _refresh_rate_hint(self, settings, route, given, dims):
+        """The rate box, empty with no rate typed, says what the encoder will choose."""
+        hint = ""
+        if settings.get("fps") is None and not given and route is not None:
+            best = presets.uncompressed_rate(dict(settings, direct=True, fps=None), False, dims)
+            fit = best["fps"] if best and best["form"] else None
+            if route[0] == "uncompressed":
+                hint = f"fastest steady: {fit:g}" if fit else ""
+            elif route[1]:
+                hint = "25"
+            else:
+                hint = "25 compressed" + (f", or fastest steady {fit:g} uncompressed" if fit else "")
+        self._rows["fps"]["widget"].setPlaceholderText(hint)
 
     def _vector(self, settings):
         """The vector these settings encode with, or None when the config refuses it."""
@@ -884,6 +932,7 @@ class SettingsPanel(QWidget):
         self._refresh_size()
 
     def _reset(self, name):
+        self._explicit.discard(name)
         row = self._rows[name]
         row["setter"](self._kit_base.get(name))
         self._refresh_deviations()
@@ -918,6 +967,7 @@ class SettingsPanel(QWidget):
         Accept still turns whatever ends up in the panel into
         VIDOPTS_NNN through deviations(), exactly as a hand edit would."""
         self._updating = True
+        self._explicit = set(settings.get("explicit") or ())
         for name, row in self._rows.items():
             row["setter"](settings.get(name))
         self._updating = False
@@ -974,6 +1024,7 @@ class MainWindow(QMainWindow):
         self.full_ok: dict = {}
         self.segments: dict = {}
         self.source_seconds: dict = {}
+        self.source_aspects: dict = {}
         # Settings-less clips opened on Auto (kit default) this session, and
         # the subset whose controls are untouched (not an edit, not queued).
         self._opened_fresh: set = set()
@@ -1343,6 +1394,8 @@ class MainWindow(QMainWindow):
         self._current_clip = num3
         self.settings_panel.set_source_seconds(
             self._source_seconds(clip) if clip is not None else None)
+        self.settings_panel.set_source_aspect(
+            self._source_aspect(clip) if clip is not None else None)
         self.settings_panel.set_settings(settings, self.kit_base)
         self._refresh_current_status()
         self._update_accept_enabled()
@@ -1391,6 +1444,17 @@ class MainWindow(QMainWindow):
                 seconds = probe_source_seconds(self.ffmpeg, clip.mp4)
             self.source_seconds[clip.num3] = seconds
         return self.source_seconds[clip.num3]
+
+    def _source_aspect(self, clip):
+        """The source's displayed ratio, cached per source file (path, size, time)."""
+        try:
+            st = clip.mp4.stat()
+            key = (str(clip.mp4), st.st_size, st.st_mtime_ns)
+        except OSError:
+            return None
+        if key not in self.source_aspects:
+            self.source_aspects[key] = probe_source_aspect(self.ffmpeg, clip.mp4)
+        return self.source_aspects[key]
 
     def _load_source_preview(self, num3, clip, settings):
         """Loads a not-yet-encoded clip's SOURCE frames into the pane
@@ -1503,6 +1567,10 @@ class MainWindow(QMainWindow):
                   f"clip: a clip's line cannot turn it off"
                   for n in self.settings_panel.not_applied()]
         num3 = self._current_clip
+        try:
+            notes += self._shape_notes(settings, dev, num3)
+        except (ValueError, VidprofileUnsupported):
+            pass
         saved = settingsmodel.split_opts(self.cfg.per_clip.get(num3, "")) if num3 else []
         two = settingsmodel.two_routes(saved)
         if two:
@@ -1512,6 +1580,23 @@ class MainWindow(QMainWindow):
             line = (f"VIDOPTS_{num3} names two routes, {' and '.join(two)}: the build refuses it. "
                     f"The panel shows {shows}")
             notes.insert(0, line + (f"; saving removes {' and '.join(gone)}." if gone else "."))
+        return notes
+
+    def _shape_notes(self, settings, dev, num3):
+        """The build's 256-wide notice and the encoder's lines for a clip's --width,
+        for the saved line when the panel means the same."""
+        per = dev
+        if num3 in self.cfg.per_clip:
+            saved = settingsmodel.build_arg_vector(self.cfg, num3)
+            if settingsmodel.same_meaning(settingsmodel.clip_args(
+                    settingsmodel.compose(self.cfg, dev)[0]), saved):
+                per = settingsmodel.split_opts(self.cfg.per_clip[num3])
+        tokens = settingsmodel.drop_delta_only(settingsmodel.compose(self.cfg, per)[0])[0]
+        s256 = settingsmodel.needs_direct(tokens)
+        notes = [f"shape {s256} is not offered compressed - encoding it uncompressed (--direct)"]             if s256 else []
+        if settingsmodel._has(dev, "--width"):
+            pic = self.settings_panel.picture(settings)
+            notes += pic["notes"] if pic else []
         return notes
 
     def _argv_for_settings(self, settings):
@@ -1788,17 +1873,25 @@ class MainWindow(QMainWindow):
         # settings, so the hash matches what BUILD.BAT computes.
         self.cfg = parse_config(config_path, game_cfg=self.game_cfg)
         self.cfg_stamp = config_stamp(config_path, self.game_cfg)
-        self.kit_base = settingsmodel._kit_base(self.cfg)
+        self._load_kit_base()
         self._opened_fresh.discard(num3)
         self._opening_untouched.discard(num3)
         return self._guarded(settingsmodel.build_arg_vector, self.cfg, num3)
+
+    def _load_kit_base(self):
+        # a bad VIDASPECT/VIDPROFILE: defaults here; _populate_clip_list shows the banner
+        try:
+            self.kit_base = settingsmodel._kit_base(self.cfg)
+        except (VidprofileUnsupported, ValueError):
+            self.kit_base = {k.name: k.default for k in KNOBS}
+            self.kit_base["extra"] = []
 
     def _reload_config(self):
         config_path = self.kit_root / "CONFIG.BAT"
         self.cfg = parse_config(config_path, game_cfg=self.game_cfg)
         self.cfg_stamp = config_stamp(config_path, self.game_cfg)
         self.stamp = read_generation_stamp(self.kit_root)
-        self.kit_base = settingsmodel._kit_base(self.cfg)
+        self._load_kit_base()
         self.settings_panel.kit_wide = self._kit_wide()
         self._populate_clip_list()
         self._update_accept_enabled()

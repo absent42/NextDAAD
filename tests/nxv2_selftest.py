@@ -5126,8 +5126,7 @@ def _allfull_pick(w, h, fps):
 def t11_direct_routes():
     import re as _re
     from vidtune import presets
-    from vidtune.settingsmodel import KNOBS
-    kit_fps = float(next(k.default for k in KNOBS if k.name == "fps"))
+    kit_fps = 25.0      # no rate typed: the fastest steady rate up to 25
     routes = {}
     for r in presets.all_routes():
         if not r.values.get("direct"):

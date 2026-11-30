@@ -153,13 +153,14 @@ def _raw_opts(settings):
     return want, kw
 
 
-def uncompressed_rate(settings, fps_given=None):
+def uncompressed_rate(settings, fps_given=None, dims=None):
     """Card cost of an uncompressed (all-full) encode, or None when not --direct:
     dict(width, height, fps, form, frame_bytes, per_second). fps_given: the
     build's vector carries --fps (the author's rate: allfull_pick_sound);
     otherwise uncompressed_best_fit up to 25. None: an fps other than the
     knob's default counts as given. frame_bytes is padded sound plus pixel
-    sectors; a scene's palette sector (512 B) is not counted. form None: refused."""
+    sectors; a scene's palette sector (512 B) is not counted. form None: refused.
+    dims: the picture when the panel derived it (settingsmodel.picture_shape)."""
     if not settings.get("direct"):
         return None
     import contextlib
@@ -167,7 +168,7 @@ def uncompressed_rate(settings, fps_given=None):
     import nxv2enc
     from .settingsmodel import KNOBS
     try:
-        w, h = _raw_dims(settings)
+        w, h = dims or _raw_dims(settings)
         nxv2enc.raw_surface(w, h, "320")
         fps_knob = settings.get("fps")
         default = next(k.default for k in KNOBS if k.name == "fps")
@@ -196,7 +197,7 @@ def uncompressed_rate(settings, fps_given=None):
     return out
 
 
-def auto_text(settings=None, fps_given=None):
+def auto_text(settings=None, fps_given=None, dims=None):
     """The size line of a clip with no route: the kit default. fps_given (the
     build's vector carries --fps): the encoder keeps that rate, uncompressed
     only where the shape holds it (nxv2enc._typed_allfull)."""
@@ -204,7 +205,7 @@ def auto_text(settings=None, fps_given=None):
     if fps_given and fps not in (None, ""):
         import nxv2enc
         try:
-            w, h = _raw_dims(settings)
+            w, h = dims or _raw_dims(settings)
             want, kw = _raw_opts(settings)
             rate = float(fps)
             holds = nxv2enc._typed_allfull(w, h, rate, want, **kw) is not None
@@ -234,12 +235,12 @@ def auto_result_text(summary, sound=None):
     return None
 
 
-def size_text(settings, seconds=None, fps_given=None):
+def size_text(settings, seconds=None, fps_given=None, dims=None):
     """One plain line on what `settings` costs on the card; `seconds` is
     the clip's length when known; fps_given as uncompressed_rate."""
     if not settings.get("direct"):
         return "compressed: size depends on the footage - Encode Full shows it" + THIRD_SCREEN
-    rate = uncompressed_rate(settings, fps_given)
+    rate = uncompressed_rate(settings, fps_given, dims)
     if rate is None:
         return "uncompressed: size unknown for this shape"
     if rate["form"] is None:
@@ -288,6 +289,7 @@ def apply_route(settings, kit_base, route):
             out[name] = settings.get(name)
         return out
     out = dict(settings)
+    out["explicit"] = [n for n in settings.get("explicit") or () if n not in ROUTE_KNOBS]
     for name in ROUTE_KNOBS:
         out[name] = kit_base.get(name)
     if "shape" in route.values:

@@ -146,8 +146,9 @@ def test_uncompressed_rate_follows_the_all_full_gate():
     assert presets.uncompressed_rate(dict(full, fps="22"))["form"] is None
     assert presets.size_text(dict(full, fps="22")) == \
         "uncompressed: too much for the card at this shape and rate"
-    # the fps knob's default writes no --fps token: the best fit, as the encoder
-    assert presets.uncompressed_rate(dict(full, fps="25"))["fps"] == 18.92
+    # no rate typed writes no --fps token: the best fit, as the encoder; a typed 25 is held
+    assert presets.uncompressed_rate(dict(full, fps=None))["fps"] == 18.92
+    assert presets.uncompressed_rate(dict(full, fps="25"))["form"] is None
     # the build's vector decides: --fps 25 there (VIDFPS=25) is the author's rate, refused
     assert presets.uncompressed_rate(dict(full, fps="25"), fps_given=True)["form"] is None
     assert presets.size_text(dict(full, fps="25"), fps_given=True) == \

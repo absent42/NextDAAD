@@ -22,6 +22,9 @@ PS = shutil.which("pwsh") or shutil.which("powershell")
 pytestmark = pytest.mark.skipif(PS is None or sys.platform != "win32",
                                 reason="video.ps1 needs Windows PowerShell")
 
+# A 16:9 source as ffmpeg's banner shows it (a bare --width takes its ratio).
+BANNER = "  Stream #0:0: Video: h264, yuv420p, 320x256 [SAR 9:5 DAR 16:9], 25 fps\n"
+
 # The real encoder over a synthetic busy clip (no ffmpeg): every frame changes
 # everywhere, so compressed averages below the fastest uncompressed rate.
 WRAPPER = textwrap.dedent(f"""
@@ -36,6 +39,7 @@ WRAPPER = textwrap.dedent(f"""
     nxv2enc._extract_source = fake
     nxv2enc.detect_scene_cuts = lambda chg: []
     videnc.probe_dimensions = lambda *a, **k: (320, 256)
+    videnc._probe_stderr = lambda *a, **k: {BANNER!r}
     _allfull = nxv2enc._encode_allfull_route
     def allfull(*a, **k):
         report = _allfull(*a, **k)
@@ -222,6 +226,37 @@ def test_typed_rate_kept_and_warned_as_the_build(route_kit, qtbot, monkeypatch):
     assert sum(l.startswith(TYPED) for l in _box(win).splitlines()) == 1, _box(win)
     assert win.settings_panel.size_label.text().startswith(
         "Auto (kit default): this encode came out compressed, ")
+    win.stamp = stamp
+    win.on_accept()
+    assert vid.read_bytes() == ref and side.read_text().split()[0] == ref_hash
+    assert "encoding 001.mp4" not in _build(kit)
+
+
+def test_bare_width_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
+    # a bare --width: the same derived shape, vector and bytes as the build
+    import videnc
+    kit = route_kit
+    (kit / "CONFIG.BAT").write_text(
+        "SET TOOLSDIR=tools\r\nSET VIDASPECT=\r\nSET VIDFPS=\r\nSET VIDOPTS=\r\n"
+        "SET VIDOPTS_001=--width 256\r\n", newline="")
+    vid, side = kit / "VIDEO" / "001.vid", kit / "VIDEO" / "001.vid.args"
+    stamp = read_generation_stamp(kit)
+    want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
+    assert want_args == ["--width", "256", "--direct"]
+    out = _build(kit)
+    assert "note: --width 256: source is 16:9 -> 256x144" in out, out
+    ref, ref_hash = vid.read_bytes(), side.read_text().split()[0]
+    vid.unlink()
+    side.unlink()
+    monkeypatch.setattr(videnc, "_probe_stderr", lambda *a, **k: BANNER)
+    monkeypatch.setattr(videnc, "probe_dimensions", lambda *a, **k: (320, 256))
+    win = _window(kit, qtbot, monkeypatch)
+    assert win.settings_panel.shape_note.text() == "picture 256x144"
+    assert "note: --width 256: source is 16:9 -> 256x144" in win.settings_panel.notes_label.text()
+    assert win.full_argv("001") == want_args
+    win.on_encode_full()
+    _wait(win, qtbot)
+    assert (win.scratch_dir / "full_001.vid").read_bytes() == ref
     win.stamp = stamp
     win.on_accept()
     assert vid.read_bytes() == ref and side.read_text().split()[0] == ref_hash

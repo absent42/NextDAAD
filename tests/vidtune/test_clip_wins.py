@@ -124,8 +124,9 @@ def test_vidtune_settings_follow_the_vector(name, glob, per, vector, notes, rout
     ("--compressed", "fullrate", ["--shape", "256x192", "--direct"],
      ["--shape", "256x192", "--direct"]),
     ("--direct", "quiet", ["--compressed"], ["--compressed"]),
+    # the preset's --fps 25 is saved, as the manual's line for it
     ("--compressed --sparse-hold previous", "action-169",
-     ["--shape", "16:9", "--direct"], ["--shape", "16:9", "--direct"]),
+     ["--shape", "16:9", "--fps", "25", "--direct"], ["--shape", "16:9", "--fps", "25", "--direct"]),
 ])
 def test_route_preset_against_a_global_route(glob, key, dev, vector):
     from vidtune.mainwindow import MainWindow

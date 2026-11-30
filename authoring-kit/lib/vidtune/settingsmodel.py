@@ -38,7 +38,8 @@ class Knob:
 
 KNOBS = [
     Knob("shape",         "--shape",         "choice", "full",   "basic"),
-    Knob("fps",           "--fps",           "float",  "25",     "basic"),
+    # None: no rate typed; the encoder chooses (25, or uncompressed its fastest steady rate)
+    Knob("fps",           "--fps",           "float",  None,     "basic"),
     Knob("dither",        "--dither",        "float",  "0.5",    "basic",
          tooltip="0 to 1: lower keeps more frames on time on the compressed "
                  "route, higher smooths gradients"),
@@ -315,6 +316,61 @@ def vector_fps_given(tokens):
         return None
 
 
+def width_error(text):
+    """The encoder's refusal of a --width value in its own words, or None when it takes it."""
+    import contextlib
+    import io
+    import videnc
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            videnc.main(["videnc", "<no input>", "<no output>", "--width", str(text)])
+    except SystemExit as e:
+        said = err.getvalue().strip().splitlines()[-1] if e.code == 2 else str(e)
+        said = said.split("error: ", 1)[-1]
+        return said if "--width" in said else None
+    return None
+
+
+def picture_shape(tokens, source_aspect=None):
+    """The picture a vector with --width gets, as videnc.main derives it:
+    dict(dims=(w, h) or None, notes=[its note lines]); h None when the height
+    follows the source and source_aspect ((ratio, text) as
+    videnc.probe_display_aspect, or None) is unknown. None without --width or
+    when the encoder refuses the width or the ratio."""
+    import nxv2enc
+    import videnc
+    try:
+        a = _parse_vector(tokens)
+        if a.width is None or width_error(a.width):
+            return None
+        ratio = None if a.aspect is None else videnc.aspect_ratio(a.aspect)
+    except SystemExit:
+        return None
+    w = a.width
+    if a.aspect is None and a.shape is not None:
+        return dict(dims=None, notes=[f"note: --shape {a.shape} sets both width and height; "
+                                      f"--width {w} is set aside"])
+    notes = []
+    if a.aspect is not None:
+        h, clamped = nxv2enc.free_height(w, ratio)
+        if a.shape is not None:
+            notes.append(f"note: --aspect {a.aspect} sets the shape; --shape {a.shape} is set aside")
+        notes.append(f"note: --aspect {a.aspect}: width {w} -> free height {h}")
+        if clamped:
+            notes.append(f"note: --aspect {a.aspect} asks for a picture taller than the screen; "
+                         f"the height is limited to {h} lines, so the picture is not at the asked ratio")
+        return dict(dims=(w, h), notes=notes)
+    if source_aspect is None:
+        return dict(dims=(w, None), notes=[])
+    h, clamped = nxv2enc.free_height(w, source_aspect[0])
+    notes.append(f"note: --width {w}: source is {source_aspect[1]} -> {w}x{h}")
+    if clamped:
+        notes.append(f"note: the source is too tall for {w} wide; the height is limited to "
+                     f"{h} lines, so the picture is not at the source's ratio")
+    return dict(dims=(w, h), notes=notes)
+
+
 def is_auto(tokens):
     """True when a clip vector chooses no route: the encoder's default applies."""
     route = vector_route(tokens)
@@ -381,13 +437,6 @@ def retired_options(cfg, num3):
     return drop_delta_only(_raw_vector(cfg, num3))[1]
 
 
-def _is_default_fps(value):
-    try:
-        return float(value) == float(_BY_NAME["fps"].default)
-    except ValueError:
-        return False
-
-
 def parse_opts(tokens):
     # --opt=value reads as --opt value
     tokens = [p for t in tokens for p in (t.split("=", 1) if _name(t) != t else [t])]
@@ -403,14 +452,6 @@ def parse_opts(tokens):
                     and not tokens[i + 1].startswith("--"):
                 extra.append(tokens[i + 1])
                 i += 1
-        elif k.name == "sparse_hold" and i + 1 < len(tokens) and tokens[i + 1] == k.default:
-            # the knob's default means no token; written out it is an explicit route
-            extra += [t, tokens[i + 1]]
-            i += 1
-        elif k.name == "fps" and i + 1 < len(tokens) and _is_default_fps(tokens[i + 1]):
-            # --fps 25 written out holds an uncompressed clip to 25; no token lets it choose
-            extra += [t, tokens[i + 1]]
-            i += 1
         elif k.kind == "flag":
             known[k.name] = True
         elif k.kind == "flagstr":
@@ -457,6 +498,11 @@ def effective_settings(cfg, num3):
     per = split_opts(cfg.per_clip.get(num3, ""))
     s = _kit_base(cfg, set_aside(split_opts(cfg.vid_opts), per)[0])
     known, extra = parse_opts(drop_delta_only(per)[0])
+    # the clip's own options at the kit's value: saved again, so the line keeps its meaning
+    base = _kit_base(cfg)
+    explicit = [n for n, v in known.items() if v == base.get(n)]
+    if explicit:
+        s["explicit"] = explicit
     s.update(known)
     s["extra"] = s["extra"] + extra
     if not s.get("direct") and needs_direct(drop_delta_only(compose(cfg, per)[0])[0]):
@@ -489,10 +535,11 @@ def _extra_units(tokens):
 
 def deviations(settings, cfg):
     base = _kit_base(cfg)
+    explicit = set(settings.get("explicit") or ())
     out = []
     for k in KNOBS:
         cur, ref = settings.get(k.name), base.get(k.name)
-        if cur == ref:
+        if cur == ref and k.name not in explicit:
             continue
         if k.name in ("sparse_hold", "compressed") and settings.get("direct"):
             continue
