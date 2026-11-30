@@ -331,6 +331,10 @@ def extract_audio(ffmpeg, input_path, start, duration, channels, rate):
     return run_ffmpeg(ffmpeg, args, "audio")
 
 
+# Options of the old compressed format, kept parseable for the refusal.
+RETIRED = "retired: the build drops it and the compressed route refuses it"
+
+
 def build_parser():
     import nxv2enc
 
@@ -392,55 +396,19 @@ def build_parser():
                           "loses per-pixel PSNR and carries a per-channel "
                           "mean bias")
     ap.add_argument("--no-merge", dest="no_merge", action="store_true",
-                     help="disable the encoder-only gap-merge optimization "
-                          "(SP15). Production encodes keep it ON; this is for "
-                          "the decode-kernel bench, whose NXB8 real-stream "
-                          "fixture must stay dense small ops for the dispatch "
-                          "measurement (nxv2enc bench-fixtures merge-bypass "
-                          "note)")
+                     help=f"{RETIRED} (it turned off gap merging)")
     ap.add_argument("--byte-cap", dest="byte_cap", type=float, default=None,
-                     help="delta per-frame byte cap as a fraction of the "
-                          "raw surface (default: 0.65)")
+                     help=f"{RETIRED} (a per-frame byte cap)")
     ap.add_argument("--stream-budget", dest="stream_budget", type=float,
                      default=None,
-                     help="scale BOTH delta caps (bytes + decode-T) to fit "
-                          "the ring-streaming SD supply. DEFAULT: derived "
-                          "automatically - the encoder searches for the "
-                          "highest budget whose measured utilization still "
-                          "sits at or under --budget-target and reports what "
-                          "it chose. Pass a value here to override the "
-                          "search outright (it then applies verbatim, gate "
-                          "and all)")
+                     help=f"{RETIRED} (a streaming budget)")
     ap.add_argument("--budget-target", dest="budget_target", type=float,
                      default=None, metavar="UTIL",
-                     help=f"target mean supply utilization for the automatic "
-                          f"--stream-budget search (default: "
-                          f"{nxv2enc.AUTO_BUDGET_TARGET_UTIL:.2f}). The "
-                          f"margin under 1.00 is deliberate: a whole-clip "
-                          f"mean at the ceiling still contains per-frame "
-                          f"excursions that band and judder on hardware. "
-                          f"Ignored when --stream-budget is given")
+                     help=f"{RETIRED} (a target supply use)")
     ap.add_argument("--tile-slack", dest="tile_slack", type=float,
                      default=None, metavar="FRAC",
-                     help=f"OPT-IN (default: "
-                          f"{nxv2enc.TILE_SLACK_DEFAULT:.1f} = off, output "
-                          f"unchanged). Lets the adaptive tile ladder take a "
-                          f"FINER whole-line rung - one row/column instead of "
-                          f"the four-line band - even when that rung costs "
-                          f"more modelled supply than the band, in exchange "
-                          f"for the picture it buys. Quoted in fractions of "
-                          f"the auto-budget utilisation HEADROOM between "
-                          f"--budget-target and the 1.00 refusal line: "
-                          f"{nxv2enc.TILE_SLACK_MAX:.1f} is the CAP and "
-                          f"spends all of that margin. The right value is "
-                          f"content-dependent - helps pans and zooms, does "
-                          f"nothing for quiet material - so try 0.5 first "
-                          f"and read the 'tile-slack:' report line for what "
-                          f"it cost. The whole-line rung floor is NOT "
-                          f"reachable from this knob at any value, and an "
-                          f"encode this pushes past the supply ceiling is "
-                          f"REFUSED by the same gate as ever, never quietly "
-                          f"shipped")
+                     help=f"{RETIRED} (finer tiles bought from the supply "
+                          f"headroom, CAP {nxv2enc.TILE_SLACK_MAX:.1f})")
     ap.add_argument("--direct", action="store_true",
                      help="uncompressed route: every frame stored as a "
                           "full picture (a palette on each scene's first "
@@ -532,18 +500,7 @@ def build_parser():
                           "bytes on a grainy source")
     ap.add_argument("--kf-cadence", dest="kf_cadence", type=float,
                      default=None, metavar="SECONDS",
-                     help="keyframe cadence window in seconds (default: "
-                          "5.0): when no natural keyframe (cut/dissolve/"
-                          "staleness/drift) has occurred within the "
-                          "window, schedule a ROLLING REFRESH - forced-"
-                          "clean coverage of the whole screen spread "
-                          "across ordinary delta frames inside the "
-                          "normal per-frame budgets (no forced keyframe "
-                          "span: its paced repaint held the picture and "
-                          "read as a mid-clip pause on hardware). "
-                          "Measured FREE in bytes at 5 s as a keyframe "
-                          "(-0.1%% for +0.39 dB 4x4 local-mean on a "
-                          "slow pan). 0 disables the cadence")
+                     help=f"{RETIRED} (a refresh cadence in seconds)")
     ap.add_argument("--start", help="ffmpeg -ss start time (HH:MM:SS)")
     ap.add_argument("--duration", help="clip duration in seconds")
     ap.add_argument("--report", help="write the BuildReport as JSON to "
