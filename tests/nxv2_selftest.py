@@ -10559,49 +10559,97 @@ _ROUTE_BODY = (r"compressed plays this clip at (\d+\.\d+) frames a second on ave
                + _BF_TXT.replace(".", r"\.") + r" the uncompressed route gives it at 320x256")
 
 
+# (width, height): (stereo, mono) automatic all-full rates at 25 (ALLFULL_SCALE 1.01)
+_ALLFULL_PINS = {(320, 256): (18.92, 20.27), (320, 192): (25.0, 25.0), (320, 240): (19.96, 21.37)}
+
+
+def _allfull_holds(w, h, r, form, scale, **kw):
+    st = enc.allfull_steady(w, h, r, form, scale=scale, **kw)
+    return st["late"] == 0 and st["left_out"] == 0
+
+
+@case(18, "allfull - rates legal")
+def t18_allfull_rates_legal():
+    for form, ch in (("stereo", 2), ("mono", 1)):
+        rates = enc.allfull_rates(25, form)
+        expect(rates[0] == 25.0 and all(a > b for a, b in zip(rates, rates[1:])),
+               f"{form}: not fastest first from 25: {rates[:4]}")
+        ss = [enc.audio_layout(r, ch, raw=True)[1] for r in rates]
+        bad = [(r, s) for r, s in zip(rates, ss) if (s * ch) % 512 in (510, 511)]
+        expect(not bad, f"{form}: pad rule broken by {bad}")
+        expect(len(set(ss)) == len(ss), f"{form}: repeated sample counts")
+        if form == "mono":
+            expect(1022 not in ss and 1023 not in ss and 1021 in ss and 1024 in ss,
+                   f"mono list around s 1022, 1023: {[s for s in ss if 1019 < s < 1026]}")
+        else:
+            expect(767 not in ss and 766 in ss and 768 in ss,
+                   f"stereo list around s 767: {[s for s in ss if 764 < s < 770]}")
+
+
+@case(18, "allfull - fastest pinned")
+def t18_allfull_fastest_pinned():
+    for (w, h), pins in _ALLFULL_PINS.items():
+        for form, pin in zip(("stereo", "mono"), pins):
+            got = enc.allfull_fastest(w, h, 25, form)
+            scan = next((r for r in enc.allfull_rates(25, form)
+                         if _allfull_holds(w, h, r, form, enc.ALLFULL_SCALE)), None)
+            print(f"    {w}x{h} {form}: fastest {got}, scan {scan}, pin {pin}")
+            expect(got == pin and scan == pin, f"{w}x{h} {form}: {got}, scan {scan}, pin {pin}")
+
+
+@case(18, "allfull - margin")
+def t18_allfull_margin():
+    expect((enc.ALLFULL_SCALE, enc.ALLFULL_PROBE_N, enc.ALLFULL_COARSE) == (1.01, 250, 8),
+           f"constants {(enc.ALLFULL_SCALE, enc.ALLFULL_PROBE_N, enc.ALLFULL_COARSE)}")
+    for (w, h), pins in _ALLFULL_PINS.items():
+        for form, pin in zip(("stereo", "mono"), pins):
+            for sc in (1.0, enc.ALLFULL_SCALE):
+                expect(_allfull_holds(w, h, pin, form, sc), f"{w}x{h} {form} {pin} x{sc} fails")
+            rates = enc.allfull_rates(25, form)
+            i = rates.index(pin)
+            if i:
+                st = enc.allfull_steady(w, h, rates[i - 1], form, scale=enc.ALLFULL_SCALE)
+                expect(st["late"] > 0, f"{w}x{h} {form} {rates[i - 1]}: no late picture")
+
+
+@case(18, "allfull - pick sound")
+def t18_allfull_pick_sound():
+    msg = _exit_text(enc.allfull_pick_sound, 320, 256, 25)
+    expect(msg.startswith("error:") and "stereo" in msg and "mono" in msg
+           and "320x256" in msg, f"320x256 auto: {msg!r}")
+    msg = _exit_text(enc.allfull_pick_sound, 280, 224, 25, "stereo")
+    expect(msg.startswith("error:") and "stereo" in msg, f"280x224 stereo: {msg!r}")
+    (rc, _st), text = _quiet(enc.allfull_pick_sound, 320, 192, 25)
+    expect(rc == "stereo" and "note:" not in text, f"320x192 auto: {rc} {text!r}")
+    (rc, _st), text = _quiet(enc.allfull_pick_sound, 280, 224, 25)
+    expect(rc == "mono" and "note:" in text and "mono" in text, f"280x224 auto: {rc} {text!r}")
+    form, st = enc.allfull_pick_sound(320, 192, 25, "mono")
+    expect(form == "mono" and st["late"] == 0 and st["left_out"] == 0, f"320x192 mono {st}")
+
+
+@case(18, "allfull - kw reach the price")
+def t18_allfull_kw():
+    # the stall budget (23.38 T a frame) is under one sample's T: it moves the paint, not the rate
+    off = enc.allfull_steady(320, 256, 18.92, "stereo")["worst_end"]
+    on = enc.allfull_steady(320, 256, 18.92, "stereo", stall_budget="measured")["worst_end"]
+    expect(on > off, f"stall_budget measured worst end {on}, off {off}")
+    base = enc.allfull_fastest(320, 256, 25, "stereo")
+    tf = enc.allfull_fastest(320, 256, 25, "stereo", transport_factor=1.05)
+    expect(tf is not None and tf < base, f"transport_factor 1.05 {tf}, 1.00 {base}")
+
+
 @case(18, "route - best fit")
 def t18_route_best_fit():
     import io
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        def bf(w, h, fps, sound):
-            return enc.uncompressed_best_fit(w, h, fps, sound)
-        expect(enc.ROUTE_BEST_FIT_UTIL == _BF_UTIL, f"ROUTE_BEST_FIT_UTIL {enc.ROUTE_BEST_FIT_UTIL}")
-
-        def util(w, h, r, f):
-            return enc.raw_supply_check(w, h, 320, r, f)["utilization"]
-        # full screen: within the ceiling at the returned rate, over it one whole sample a frame faster
-        for sound, form in (("auto", "stereo"), ("stereo", "stereo"), ("mono", "mono")):
-            r, f = bf(320, 256, 25, sound)
-            ch = 2 if f == "stereo" else 1
-            s = enc.audio_layout(r, ch, raw=True)[1]
-            faster = enc.RATE_STEREO / (s - 1)
-            expect(f == form and r == round(enc.RATE_STEREO / s, 2) < 25
-                   and util(320, 256, r, f) <= _BF_UTIL < util(320, 256, faster, f),
-                   f"320x256 {sound}: {(r, f)}, faster {faster:.3f}")
-            print(f"    note: 320x256 {sound}: {r} {f} utilization {util(320, 256, r, f):.4f}")
-        st, mo = bf(320, 256, 25, "stereo")[0], bf(320, 256, 25, "mono")[0]
-        expect(18.5 < st < mo < 20.5, f"stereo {st}, mono {mo}")
-        # a clip --fps under the fastest keeps its own rate
-        got = [bf(320, 256, 18, "auto"), bf(320, 256, 12, "auto"), bf(320, 256, 16.67, "stereo")]
-        expect(got == [(18.0, "stereo"), (12.0, "stereo"), (16.67, "stereo")], f"best fits {got}")
-        # a shape within the ceiling at 25 keeps 25; one between it and 1.00 steps down
-        h_in = max(h for h in range(1, 257) if util(320, h, 25, "stereo") <= _BF_UTIL)
-        h_edge = h_in + 1
-        expect(util(320, h_edge, 25, "stereo") <= 1.0, f"320x{h_edge} stereo over 1.00 at 25")
-        r, f = bf(320, h_in, 25, "auto")
-        expect((r, f) == (25.0, "stereo"), f"320x{h_in} auto {(r, f)}")
-        r, f = bf(320, h_edge, 25, "stereo")
-        s = enc.audio_layout(r, 2, raw=True)[1]
-        expect(r < 25 and util(320, h_edge, r, f) <= _BF_UTIL
-               < util(320, h_edge, enc.RATE_STEREO / (s - 1), f), f"320x{h_edge} stereo {(r, f)}")
-        r, f = bf(320, h_edge, 25, "auto")
-        want = ((25.0, "mono") if util(320, h_edge, 25, "mono") <= _BF_UTIL
-                else bf(320, h_edge, 25, "stereo"))
-        expect((r, f) == want, f"320x{h_edge} auto {(r, f)}, want {want}")
-    out = buf.getvalue()
-    expect("note:" not in out.replace("    note: 320x256", ""), f"notes printed: {out!r}")
-    sys.stdout.write(out)
+        got = [enc.uncompressed_best_fit(320, 256, 25, "auto"),
+               enc.uncompressed_best_fit(320, 256, 25, "mono"),
+               enc.uncompressed_best_fit(320, 192, 25, "auto"),
+               enc.uncompressed_best_fit(4, 4, 25, "auto")]
+    expect(got == [(18.92, "stereo"), (20.27, "mono"), (25.0, "stereo"), (25.0, "stereo")],
+           f"best fits {got}")
+    expect("note:" not in buf.getvalue(), f"notes printed: {buf.getvalue()!r}")
 
 
 @case(18, "route - resolve")

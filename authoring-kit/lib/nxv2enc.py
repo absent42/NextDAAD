@@ -25,6 +25,7 @@ frames (the shadow-compose variant is priced out at 320x256@25).
 Keyframes paint the HIDDEN surface across a KSTART..KFLIP span and
 flip+palette-swap atomically on KFLIP.
 """
+import functools
 import hashlib
 import math
 import sys
@@ -1339,57 +1340,26 @@ def raw_cut_sound(flags, width, height, surface, fps, want, form, **kw):
     raise RawCutRefusal(_raw_cut_text("refuse", debt, *args, form, forms, **kw))
 
 
-# The automatic best fit's ceiling on raw_supply_check utilization (the
-# author's own --direct --fps is admitted up to 1.00): room for scene cuts.
-ROUTE_BEST_FIT_UTIL = 0.98
-
-
-def _raw_fastest(width, height, surface_width, fps, form, util=ROUTE_BEST_FIT_UTIL):
-    """Fastest rate not above fps at which raw_supply_check is within util in
-    form: fps itself when it is, else RATE_STEREO / s to 2 places for the
-    smallest whole sample count s a frame above fps's own (raw paces a frame by
-    its sound, audio_layout's rounded sample count); None when none is."""
-    def holds(r):
-        return raw_supply_check(width, height, surface_width, r, form)["utilization"] <= util
-    ch = 2 if form == "stereo" else 1
-    try:
-        s0 = audio_layout(fps, ch, raw=True)[1]
-        if holds(fps):
-            return float(fps)
-    except SystemExit:
-        return None
-    for s in range(s0 + 1, AUD_FRAME_MAX // ch + 1):
-        r = round(RATE_STEREO / s, 2)
-        if audio_layout(r, ch, raw=True)[1] != s:
-            continue
-        if holds(r):
-            return r
-    return None
-
-
 def uncompressed_best_fit(width, height, fps, sound="auto"):
-    """(rate, form) of the uncompressed route for this shape: the fastest rate
-    not above fps within ROUTE_BEST_FIT_UTIL in sound (_raw_fastest). auto: at
-    fps itself stereo, else mono; below fps the fastest stereo rate, else the
-    fastest mono. None when nothing fits or the shape has no raw surface."""
+    """(rate, form) of the uncompressed route for this shape: the all-full rate
+    (allfull_fastest) up to fps in sound. auto: at fps itself stereo, else mono;
+    below fps the fastest stereo rate, else the fastest mono. None when nothing
+    fits or the player refuses the shape."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     try:
-        sw, _ = raw_surface(width, height, "auto")
+        raw_surface(width, height, 320)
     except SystemExit:
         return None
+    forms = ("stereo", "mono") if sound == "auto" else (sound,)
+    rates = {f: allfull_fastest(width, height, fps, f) for f in forms}
     if sound == "auto":
-        for form in ("stereo", "mono"):
-            try:
-                if (raw_supply_check(width, height, sw, fps, form)["utilization"]
-                        <= ROUTE_BEST_FIT_UTIL):
-                    return float(fps), form
-            except SystemExit:
-                break
-    for form in (("stereo", "mono") if sound == "auto" else (sound,)):
-        r = _raw_fastest(width, height, sw, fps, form)
-        if r is not None:
-            return r, form
+        for form in forms:
+            if rates[form] == float(fps):
+                return float(fps), form
+    for form in forms:
+        if rates[form] is not None:
+            return rates[form], form
     return None
 
 
@@ -5608,14 +5578,16 @@ def sparse_picture_t(plan, form, k=None):
                         + RAW_K[form]["tf"] + _sparse_glue_t())
 
 
-def sparse_costs(width, height, fps, form, k=None):
+def sparse_costs(width, height, fps, form, k=None, **kw):
     """Per-form timeline constants (T): period, sound share of elapsed time,
-    full section (palette or not) and kind 3 section, each without sound."""
+    full section (palette or not) and kind 3 section, each without sound.
+    kw: transport_factor, stall_budget (raw_frame_t)."""
     if form not in RAW_K:
         raise ValueError(f"sound form must be stereo or mono, got {form!r}")
     k = k or SPARSE_K
     period = audio_layout(fps, 2 if form == "stereo" else 1, raw=True)[1] * RAW_SAMPLE_T[form]
-    full = {pal: raw_frame_t(width, height, 320, fps, form, palette=pal) for pal in (True, False)}
+    full = {pal: raw_frame_t(width, height, 320, fps, form, palette=pal, **kw)
+            for pal in (True, False)}
     snd = full[False]["snd_t"]
     a = k["armed"][form]
     return dict(period=period, share=snd / period, snd_t=snd,
@@ -5629,9 +5601,9 @@ class SparseClock:
     the return. picture() prices one picture; commit() or none() plays it."""
 
     def __init__(self, width, height, fps, form, *, costs=None, palette_wait=True,
-                 raster=nxv2switch.BENCH):
+                 raster=nxv2switch.BENCH, **kw):
         self.k = _sparse_k(costs, form)
-        self.c = sparse_costs(width, height, fps, form, self.k)
+        self.c = sparse_costs(width, height, fps, form, self.k, **kw)
         self.P = self.c["period"]
         self.tax = 1.0 / (1.0 - self.c["share"])
         self.cpu = self.k["armed"][form] * self.tax      # elapsed T a T of switch code
@@ -5745,6 +5717,157 @@ def _sparse_guarantee(c, form, field_t=0.0):
                          f"shape and rate: a full picture takes "
                          f"{need / c['period']:.2f} frame periods. "
                          f"Use a smaller picture or a lower --fps.")
+
+
+# ALL-FULL PRICE: a sparse file of full pictures only (kind 1, then kind 0) at a steady
+# rate on SparseClock. The automatic rate prices each picture's work at ALLFULL_SCALE;
+# an author's rate is held to 1.00.
+ALLFULL_SCALE = 1.01
+ALLFULL_PROBE_N = 250           # pictures a steady walk plays
+ALLFULL_COARSE = 8              # legal rates a coarse search step skips
+
+
+def _allfull_pad_ok(fps, form):
+    """Sound a frame leaves at least 3 pad bytes (emit_sparse_section; vid_spa_stage2)."""
+    return audio_layout(fps, 2 if form == "stereo" else 1, raw=True)[2] % 512 < 510
+
+
+@functools.lru_cache(maxsize=None)
+def _allfull_rates(ceiling, form):
+    if form not in RAW_K:
+        raise ValueError(f"sound form must be stereo or mono, got {form!r}")
+    ch = 2 if form == "stereo" else 1
+    try:
+        s0 = audio_layout(ceiling, ch, raw=True)[1]
+    except SystemExit:
+        return ()
+    out = [float(ceiling)] if _allfull_pad_ok(ceiling, form) else []
+    for s in range(s0 + 1, AUD_FRAME_MAX // ch + 1):
+        r = round(RATE_STEREO / s, 2)
+        if audio_layout(r, ch, raw=True)[1] == s and (s * ch) % 512 < 510:
+            out.append(r)
+    return tuple(out)
+
+
+def allfull_rates(ceiling, form):
+    """Legal all-full rates up to ceiling, fastest first: the ceiling, then
+    RATE_STEREO / s to 2 places for each whole sample count s above its own,
+    less those whose sound leaves fewer than 3 pad bytes."""
+    return list(_allfull_rates(float(ceiling), form))
+
+
+@functools.lru_cache(maxsize=None)
+def _allfull_steady(width, height, fps, form, scale, n, kw):
+    sp = nxv2sparse
+    clock = SparseClock(width, height, fps, form, **dict(kw))
+    c, P = clock.c, clock.P
+    bound = (1.0 - SPARSE_LATE_MARGIN) * P + _SPARSE_EPS
+    late = left = 0
+    worst = None
+    first = True
+    for i in range(n):
+        R, D = i * P, (i + 1) * P
+        r = clock.picture(sp.KIND_FULL_PAL if first else sp.KIND_FULL,
+                          c["full"][first] * scale, R, D)
+        if r["ret"] - D > bound or r["s"] > D + P + _SPARSE_EPS:   # sparse_timeline's leave rule
+            clock.none(R)
+            left += 1
+            continue
+        clock.commit(r)
+        first = False
+        late += r["end"] > D + _SPARSE_EPS
+        e = (r["end"] - D) / P
+        worst = e if worst is None else max(worst, e)
+    return late, left, P, worst
+
+
+def allfull_steady(width, height, fps, form, scale=1.0, n=ALLFULL_PROBE_N, **kw):
+    """Steady all-full play of n frames, each picture's work x scale: pictures
+    painted past their due point, frames left out, the period and the worst paint
+    end past due (periods; None when none shown). kw: transport_factor, stall_budget."""
+    late, left, P, worst = _allfull_steady(int(width), int(height), float(fps), form,
+                                           float(scale), int(n), tuple(sorted(kw.items())))
+    return dict(late=late, left_out=left, period_t=P, worst_end=worst)
+
+
+def _allfull_holds(width, height, fps, form, scale, **kw):
+    st = allfull_steady(width, height, fps, form, scale=scale, **kw)
+    return st["late"] == 0 and st["left_out"] == 0
+
+
+def allfull_fastest(width, height, ceiling, form, scale=ALLFULL_SCALE, **kw):
+    """Fastest legal rate up to ceiling whose steady walk at scale has no late
+    picture and none left out; None when none. Coarse steps down, then single
+    steps back up."""
+    rates = allfull_rates(ceiling, form)
+    if not rates:
+        return None
+    i = 0
+    while not _allfull_holds(width, height, rates[i], form, scale, **kw):
+        if i == len(rates) - 1:
+            return None
+        i = min(i + ALLFULL_COARSE, len(rates) - 1)
+    lo = max(0, i - ALLFULL_COARSE + 1)
+    return next(r for r in rates[lo:i + 1] if _allfull_holds(width, height, r, form, scale, **kw))
+
+
+def _allfull_near(fps, form):
+    """The two legal rates nearest fps for form, faster first."""
+    ch = 2 if form == "stereo" else 1
+    s0 = audio_layout(fps, ch, raw=True)[1]
+
+    def legal(s):
+        r = round(RATE_STEREO / s, 2)
+        return r if audio_layout(r, ch, raw=True)[1] == s and (s * ch) % 512 < 510 else None
+    up = next(r for s in range(s0 - 1, 0, -1) if (r := legal(s)) is not None)
+    down = next((r for s in range(s0 + 1, AUD_FRAME_MAX // ch + 1)
+                 if (r := legal(s)) is not None), None)
+    return up, down
+
+
+def _allfull_refusal(width, height, fps, forms, **kw):
+    label = " or ".join(forms)
+    rates = [allfull_fastest(width, height, fps, f, scale=1.0, **kw) for f in forms]
+    at = ", ".join(f"{r:.2f} fps {f}" if r else f"no rate in {f}" for r, f in zip(rates, forms))
+    tall = []
+    for f in forms:
+        h = next((h for h in range(int(height) - 1, 0, -1)
+                  if _allfull_holds(width, h, fps, f, 1.0, **kw)), 0)
+        tall.append(f"{width}x{h} {f}" if h else f"no height in {f}")
+    return (f"error: the uncompressed route cannot keep {width}x{height} on time at "
+            f"{float(fps):g} fps with {label} sound{_raw_factor_txt(kw)}. {width}x{height} "
+            f"plays at up to {at}; the tallest picture {width} wide at {float(fps):g} fps is "
+            f"{', '.join(tall)}. Use a lower --fps or a smaller shape.")
+
+
+def allfull_pick_sound(width, height, fps, want="auto", **kw):
+    """(form, allfull_steady at x1.00) for an author's rate: auto takes stereo
+    when it holds, else mono with a note; stereo or mono force the form.
+    SystemExit when none holds. Shape and rate only: runs before extraction."""
+    if want not in ("auto", "stereo", "mono"):
+        raise ValueError(f"sound must be auto, stereo or mono, got {want!r}")
+    forms = ("stereo", "mono") if want == "auto" else (want,)
+    walked, no_pad = [], []
+    for form in forms:
+        if not _allfull_pad_ok(fps, form):
+            no_pad.append(form)
+            continue
+        st = allfull_steady(width, height, fps, form, scale=1.0, **kw)
+        if st["late"] == 0 and st["left_out"] == 0:
+            if form == "mono" and want == "auto":
+                why = ("has no room for its pad bytes" if no_pad else
+                       f"does not keep {width}x{height} on time")
+                print(f"  note: stereo sound {why} at {float(fps):g} fps; encoding mono "
+                      f"sound. --direct-sound stereo forces stereo.")
+            return form, st
+        walked.append(form)
+    if not walked:
+        up, down = _allfull_near(fps, no_pad[0])
+        near = f"{up:g} and {down:g} fps" if down else f"{up:g} fps"
+        raise SystemExit(f"error: the uncompressed route cannot carry {' or '.join(no_pad)} "
+                         f"sound at {float(fps):g} fps: a frame's sound leaves no room for "
+                         f"its pad bytes. The nearest rates that can are {near}.")
+    raise SystemExit(_allfull_refusal(width, height, fps, tuple(walked), **kw))
 
 
 def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, palettes=None,
