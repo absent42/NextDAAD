@@ -1802,7 +1802,16 @@ class MainWindow(QMainWindow):
         clip = self._clip_by_num3(num3)
         if clip is None:
             return
-        saved_argv = self._save_vidopts(num3, self._current_settings(num3), "Accept")
+        # A saved line of the same meaning is kept as written (a line naming two routes excepted).
+        settings = self._current_settings(num3)
+        saved = self._guarded(settingsmodel.build_arg_vector, self.cfg, num3) \
+            if num3 in self.cfg.per_clip else None
+        if saved is not None and settingsmodel.same_meaning(current_full_argv, saved) \
+                and not settingsmodel.two_routes(settingsmodel.split_opts(self.cfg.per_clip[num3])) \
+                and not self._quiet_unsaved(num3, settings):
+            saved_argv = saved
+        else:
+            saved_argv = self._save_vidopts(num3, settings, "Accept")
         if saved_argv is None:
             return
         shutil.copyfile(self.scratch_dir / f"full_{num3}.vid", clip.vid)
