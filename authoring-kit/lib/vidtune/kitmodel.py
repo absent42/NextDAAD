@@ -76,6 +76,61 @@ def _read_sets(path, into):
             into[name] = value
 
 
+_KNOWN_VID = re.compile(r"^(VIDASPECT|VIDFPS|VIDOPTS|VIDPROFILE|VIDTOOLSDIR|VIDENC|VIDROUTE|"
+                        r"(VIDOPTS|VIDAUTO|VIDROUTE)_\d{3})$")
+_VID_LINE = re.compile(r'^\s*set\s+"?VID', re.IGNORECASE)
+
+
+def config_warnings(config_path, clip_nums, local_path=None, game_cfg=None):
+    """The lines video.ps1 prints before encoding (without its indent): VID
+    keys it would ignore, malformed SET lines, duplicates, VIDPROFILE set aside."""
+    if local_path is None:
+        local_path = Path(config_path).with_name("CONFIG.local.BAT")
+    files = [config_path] + ([game_cfg] if game_cfg is not None else []) + [local_path]
+    merged = {}
+    for f in files:
+        _read_sets(f, merged)
+    out = []
+    for f in files:
+        p = Path(f)
+        if not p.is_file():
+            continue
+        count = {}
+        text = p.read_bytes().decode("latin-1").replace("\r\n", "\n").replace("\r", "\n")
+        for line_no, line in enumerate(text.split("\n"), 1):
+            if not _VID_LINE.match(line):
+                continue
+            m = _SET_RE.match(line)
+            if not m:
+                out.append(f"warning: {p.name} line {line_no} is not read: '{line.strip()}' - "
+                           f"write it as SET NAME=value, with no space before the =")
+                continue
+            name = m.group(1).upper()
+            count[name] = count.get(name, 0) + 1
+            if count[name] == 2:
+                used = merged.get(name, "")
+                used = f"'{used}'" if used else "blank"
+                out.append(f"warning: {name} is set more than once in {p.name}; the build uses "
+                           f"the last value set, {used}")
+            if count[name] > 1:
+                continue
+            per = re.fullmatch(r"(VIDOPTS|VIDAUTO)_(\d{3})", name)
+            if not _KNOWN_VID.match(name):
+                hint = (" - options for one clip go in VIDOPTS_NNN, NNN its three-digit number"
+                        if re.search(r"_\d+$", name) else "")
+                out.append(f"warning: {name} (in {p.name}) is not a video setting the build "
+                           f"reads; it is ignored{hint}")
+            elif per and m.group(2) and per.group(2) not in clip_nums:
+                n = per.group(2)
+                out.append(f"warning: {name} (in {p.name}) is for clip {n}, but VIDEO has no "
+                           f"{n}.mp4 or .mkv; it is ignored")
+    aspect, profile = merged.get("VIDASPECT", ""), merged.get("VIDPROFILE", "")
+    if aspect and profile:
+        out.append(f"note: VIDPROFILE={profile} is set aside: VIDASPECT={aspect} sets the shape; "
+                   f"remove VIDPROFILE (deprecated)")
+    return out
+
+
 def parse_config(config_path, local_path=None, game_cfg=None):
     # Last-wins within and across files, as cmd's SET is. lib/kitconfig.ps1
     # implements the same grammar; tests/kitconfig-selftest.ps1 pins it.

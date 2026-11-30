@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from vidtune.kitmodel import Clip, clip_state, parse_config, read_generation_stamp, source_stamp
+from vidtune.kitmodel import (Clip, clip_state, config_warnings, parse_config,
+                              read_generation_stamp, source_stamp)
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "authoring-kit" / "lib"
@@ -71,13 +72,17 @@ def test_config_keys_the_build_would_ignore(tmp_path):
         "warning: VIDFPS is set more than once in CONFIG.BAT; the build uses the last value set, '20'",
     ], out
     assert not [l for l in out if "VIDROUTE" in l]
+    # vidtune shows the same lines for the config it loads
+    assert config_warnings(tmp_path / "CONFIG.BAT", {"001"}) == out[:7]
 
 
 def test_vidprofile_beside_vidaspect(tmp_path):
     _kit(tmp_path, ["SET VIDASPECT=16:9", "SET VIDPROFILE=n1"])
     out = _run(tmp_path, {"VIDASPECT": "16:9", "VIDPROFILE": "n1"})
-    assert ("note: VIDPROFILE=n1 is set aside: VIDASPECT=16:9 sets the shape; remove VIDPROFILE "
-            "(deprecated)") in out
+    note = ("note: VIDPROFILE=n1 is set aside: VIDASPECT=16:9 sets the shape; remove VIDPROFILE "
+            "(deprecated)")
+    assert note in out
+    assert config_warnings(tmp_path / "CONFIG.BAT", {"001"}) == [note]
 
 
 def _encodes(out):

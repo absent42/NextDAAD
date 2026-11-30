@@ -55,8 +55,8 @@ from .configwrite import (ConfigConflict, LocalOverride, StarterProtected,
                           write_vidopts_line)
 from .encoderun import (EncodeJob, encoder_warnings, resolve_encoder, summarize_report,
                         videnc_names)
-from .kitmodel import (KitConfig, clip_state, game_paths, list_clips, parse_config,
-                       read_generation_stamp)
+from .kitmodel import (KitConfig, clip_state, config_warnings, game_paths, list_clips,
+                       parse_config, read_generation_stamp)
 from .preview import extract_source, probe_source_seconds, sound_form
 from .previewpane import PreviewPane, SOURCE_PREVIEW_HINT
 from .settingsmodel import KNOBS, SHAPE_PRESETS, VidprofileUnsupported, effective_settings
@@ -565,6 +565,17 @@ class SettingsPanel(QWidget):
         self.size_label.setFont(theme.ui_font(8.5))
         self.size_label.setStyleSheet(f"color: {theme.INK_DIM};")
         route_form.addRow(QLabel("size"), self.size_label)
+        # What the build will say for this clip: settings set aside, lines it refuses.
+        self.notes_for = None      # settings -> lines (MainWindow)
+        self.kit_wide = {}         # knob -> kit-wide setting a clip cannot turn off (MainWindow)
+        self.notes_label = QLabel("")
+        self.notes_label.setWordWrap(True)
+        self.notes_label.setFont(theme.ui_font(8.5))
+        self.notes_label.setStyleSheet(f"color: {theme.PHOSPHOR};")
+        self._notes_caption = QLabel("notes")
+        route_form.addRow(self._notes_caption, self.notes_label)
+        self._notes_caption.setVisible(False)
+        self.notes_label.setVisible(False)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, theme.GAP_ROW, 0)
@@ -616,6 +627,8 @@ class SettingsPanel(QWidget):
                 "setter": setter,
                 "reset_btn": reset_btn,
             }
+            if knob.name == "direct":
+                widget.toggled.connect(self._on_direct_toggled)
 
     def _make_widget(self, knob):
         if knob.kind == "choice":
@@ -787,11 +800,30 @@ class SettingsPanel(QWidget):
                 f"color: {theme.ACCENT};" if deviating
                 else f"color: {theme.INK_DIM};")
             row["reset_btn"].setVisible(deviating)
+        # a kit-wide value the clip's line cannot turn off: marked, never saved
+        for name in self.not_applied():
+            row = self._rows[name]
+            row["label"].setStyleSheet(f"color: {theme.PHOSPHOR}; text-decoration: line-through;")
+            row["label"].setToolTip(f"{self.kit_wide[name]} still applies to this clip")
+            row["reset_btn"].setVisible(True)
         # the colour hold means nothing on the uncompressed route
         direct = bool(self._rows["direct"]["getter"]())
         self._rows["sparse_hold"]["label"].setVisible(not direct)
         self._rows["sparse_hold"]["container"].setVisible(not direct)
         self._refresh_size()
+
+    def not_applied(self):
+        """Knobs turned off or cleared whose kit-wide value still applies."""
+        direct = self._rows["direct"]["getter"]()
+        return [n for n in self.kit_wide if not self._rows[n]["getter"]()
+                and not (n == "compressed" and direct)]
+
+    def _on_direct_toggled(self, checked):
+        # a kit-wide --direct unticked: the clip's line can say --compressed
+        if not checked and not self._updating and self._kit_base.get("direct") \
+                and not self._rows["compressed"]["getter"]():
+            self._rows["compressed"]["setter"](True)
+            self._on_edit()
 
     def set_source_seconds(self, seconds):
         """Length of the open clip's source, or None when unknown."""
@@ -823,6 +855,10 @@ class SettingsPanel(QWidget):
             text = presets.size_text(settings, self.clip_seconds(settings),
                                      self.fps_given(settings))
         self.size_label.setText(text)
+        notes = self.notes_for(settings) if self.notes_for else []
+        self.notes_label.setText("\n".join(notes))
+        self.notes_label.setVisible(bool(notes))
+        self._notes_caption.setVisible(bool(notes))
 
     def _vector(self, settings):
         """The vector these settings encode with, or None when the config refuses it."""
@@ -971,6 +1007,11 @@ class MainWindow(QMainWindow):
             f"padding: {theme.GAP_ROW}px;")
         self._banner.setVisible(False)
         self._banner.setWordWrap(True)
+        # The build's warnings about the VID lines of the config loaded.
+        self._config_notes = QLabel("")
+        self._config_notes.setStyleSheet(f"color: {theme.PHOSPHOR};")
+        self._config_notes.setWordWrap(True)
+        self._config_notes.setVisible(False)
 
         self.clip_list = QListWidget()
         self.clip_list.setItemDelegate(_ClipDelegate(self.clip_list))
@@ -983,6 +1024,8 @@ class MainWindow(QMainWindow):
 
         self.settings_panel = SettingsPanel()
         self.settings_panel.vector_for = self._argv_for_settings
+        self.settings_panel.notes_for = self.panel_notes
+        self.settings_panel.kit_wide = self._kit_wide()
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_scroll.setWidget(self.settings_panel)
@@ -995,6 +1038,7 @@ class MainWindow(QMainWindow):
         left_layout.setSpacing(theme.GAP_ROW)
         left_layout.addWidget(_rail_caption("clips"))
         left_layout.addWidget(self._banner)
+        left_layout.addWidget(self._config_notes)
         left_layout.addWidget(self.clip_list)
 
         settings_pane = QWidget()
@@ -1187,6 +1231,10 @@ class MainWindow(QMainWindow):
     def _populate_clip_list(self):
         self._banner.setVisible(False)
         self._banner.setText("")
+        notes = config_warnings(self.kit_root / "CONFIG.BAT", {c.num3 for c in self.clips},
+                                game_cfg=self.game_cfg)
+        self._config_notes.setText("\n".join(notes))
+        self._config_notes.setVisible(bool(notes))
         self.clip_list.clear()
         try:
             for clip in self.clips:
@@ -1224,7 +1272,9 @@ class MainWindow(QMainWindow):
                 and num3 not in self._opening_untouched
                 and num3 not in self.cfg.per_clip
                 and num3 not in self.cfg.auto_accepted
-                and not settingsmodel.deviations(settings, self.cfg))
+                and not settingsmodel.deviations(settings, self.cfg)
+                # a kit-wide value turned off saves nothing: not a choice to record
+                and not (num3 == self._current_clip and self.settings_panel.not_applied()))
 
     def _on_panel_touched(self):
         self._opening_untouched.discard(self._current_clip)
@@ -1290,10 +1340,10 @@ class MainWindow(QMainWindow):
                 self._opened_fresh.add(num3)
                 self._opening_untouched.add(num3)
         clip = self._clip_by_num3(num3)
+        self._current_clip = num3
         self.settings_panel.set_source_seconds(
             self._source_seconds(clip) if clip is not None else None)
         self.settings_panel.set_settings(settings, self.kit_base)
-        self._current_clip = num3
         self._refresh_current_status()
         self._update_accept_enabled()
         # A "budget provisional" status label, the metrics figures, and
@@ -1424,6 +1474,45 @@ class MainWindow(QMainWindow):
         if num3 in self.session_edits:
             return self.session_edits[num3]
         return effective_settings(self.cfg, num3)
+
+    def _kit_wide(self):
+        """Knob -> the global setting a clip's line has no option to turn off."""
+        opts = settingsmodel.split_opts(self.cfg.vid_opts)
+        out = {}
+        unit = settingsmodel._last_unit(opts, "--fps")
+        if self.cfg.vid_fps:
+            out["fps"] = f"VIDFPS={self.cfg.vid_fps}"
+        elif unit:
+            out["fps"] = f"{unit} in VIDOPTS"
+        for name, flag in (("duration", "--duration"), ("prefilter", "--prefilter"),
+                           ("compressed", "--compressed")):
+            unit = settingsmodel._last_unit(opts, flag)
+            if unit:
+                out[name] = f"{unit} in VIDOPTS"
+        return out
+
+    def panel_notes(self, settings):
+        """The open clip's notes: the build's set-aside lines for what the panel
+        would save, and a saved line naming two routes (refused by the build)."""
+        try:
+            dev = settingsmodel.deviations(settings, self.cfg)
+            notes = ["its own " + n for n in settingsmodel.compose(self.cfg, dev)[1]]
+        except (ValueError, VidprofileUnsupported):
+            return []
+        notes += [f"{self.settings_panel.kit_wide[n]} is kit-wide and still applies to this "
+                  f"clip: a clip's line cannot turn it off"
+                  for n in self.settings_panel.not_applied()]
+        num3 = self._current_clip
+        saved = settingsmodel.split_opts(self.cfg.per_clip.get(num3, "")) if num3 else []
+        two = settingsmodel.two_routes(saved)
+        if two:
+            gone = [u for u in two if u.split()[0] not in dev]
+            shows = "the uncompressed route (--direct)" if settings.get("direct") \
+                else "the compressed route"
+            line = (f"VIDOPTS_{num3} names two routes, {' and '.join(two)}: the build refuses it. "
+                    f"The panel shows {shows}")
+            notes.insert(0, line + (f"; saving removes {' and '.join(gone)}." if gone else "."))
+        return notes
 
     def _argv_for_settings(self, settings):
         """Mirrors settingsmodel.build_arg_vector's shape/fps/vidopts/
@@ -1710,6 +1799,7 @@ class MainWindow(QMainWindow):
         self.cfg_stamp = config_stamp(config_path, self.game_cfg)
         self.stamp = read_generation_stamp(self.kit_root)
         self.kit_base = settingsmodel._kit_base(self.cfg)
+        self.settings_panel.kit_wide = self._kit_wide()
         self._populate_clip_list()
         self._update_accept_enabled()
 

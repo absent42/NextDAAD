@@ -190,6 +190,15 @@ def _own_route(per):
     return None
 
 
+def two_routes(per):
+    """The units of a clip line naming both routes (--direct beside --compressed
+    or --sparse-hold), which the encoder refuses; None otherwise."""
+    if not _has(per, "--direct"):
+        return None
+    other = [_last_unit(per, f) for f in ("--compressed", "--sparse-hold") if _has(per, f)]
+    return ["--direct", *other] if other else None
+
+
 def set_aside(glob, per, vid_fps=""):
     """(global tokens without those the clip's own overrule, notes). Set aside
     only on a conflict, so a vector without one is unchanged: a global --aspect
@@ -501,6 +510,11 @@ def deviations(settings, cfg):
                     out.append(cur)
         elif cur is not None:
             out += [k.flag, str(cur)]
+    # a cleared kit-wide shape is the default shape: --shape full sets the global one aside
+    if "--shape" not in out and (
+            (settings.get("shape") in (None, "full") and base.get("shape") not in (None, "full"))
+            or (settings.get("aspect") is None and base.get("aspect") is not None)):
+        out += ["--shape", "full"]
     # Diff whole (flag[, value]) units, not individual tokens - a
     # per-token diff can filter a flag while keeping its value, emitting
     # a bare value with no flag. A unit is emitted only when it has no
