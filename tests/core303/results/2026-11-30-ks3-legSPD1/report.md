@@ -173,7 +173,7 @@ Mapping from the sheet:
 - B.8: the 054 / 059 pair. Same; no tear on 059.
 - B.10: the 044 / 061 pair. Same; no tear on 061.
 - B.12: the 129 / 064 pair. "same, maybe 129"; no tear on 064.
-- B.14: 066 against 100. "same", read as `same place` (an inference); no tear on 066.
+- B.14: 066 against 100. "same", read as `same place` (an inference); no tear on 066. Asked afterwards about the surround of 066, verbatim: "No blue surround noticed."
 - B.15: 063. No tear; even.
 - B.16: 065. No tear; clean; slightly uneven.
 
