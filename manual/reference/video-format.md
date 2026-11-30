@@ -237,7 +237,9 @@ progress so the sound never waits.
 change) when the screen it is painted over holds another scene or
 nothing; otherwise it is the cheaper of a sparse picture and a full
 one. The encoder reports the average rate (frames shown per second of
-clip), the share of frames on time (scene-start pictures not counted)
+clip), the share of frames on time (forced full pictures not counted:
+those painted over a screen that holds another scene or nothing, up to
+the first three of each scene)
 and the frames left out:
 
 ```

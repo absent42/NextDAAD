@@ -20,7 +20,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 KIT = REPO / "authoring-kit"
 FFMPEG = KIT / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe"
-DEMO_CLIP = KIT / "VIDEO" / "002.mp4"
+DEMO_CLIP = KIT / "STARTER" / "VIDEO" / "002.mp4"
 
 pytestmark = [
     pytest.mark.slow,
@@ -34,7 +34,8 @@ pytestmark = [
 def temp_mini_kit(tmp_path):
     (tmp_path / "VIDEO").mkdir()
     (tmp_path / "lib").mkdir()
-    for name in ("video.ps1", "videnc.py", "nxv2enc.py", "nxv2path.py", "nxv2dec.py"):
+    for name in ("video.ps1", "videnc.py", "nxv2enc.py", "nxv2path.py", "nxv2dec.py",
+                 "nxv2sparse.py", "nxv2switch.py"):
         shutil.copyfile(KIT / "lib" / name, tmp_path / "lib" / name)
     shutil.copyfile(DEMO_CLIP, tmp_path / "VIDEO" / "001.mp4")
     (tmp_path / "CONFIG.BAT").write_text(

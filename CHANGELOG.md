@@ -46,10 +46,8 @@ All notable changes to NextDAAD are recorded here.
   five banks (80K) from the pool while a clip plays. On a bank shortage
   at open the picture cache is emptied and the open retried; a picture
   staged for display is loaded again when next shown. A clip that still
-  cannot open is skipped (silent in Release). Sparse clips with flags
-  $33 from development builds are refused (`VID FMT?` in DEBUG). Delta,
-  old direct and raw ($13) clips still play; the encoder no longer
-  writes them.
+  cannot open is skipped (silent in Release). Delta, old direct and
+  raw ($13) clips still play; the encoder no longer writes them.
 - **Compressed and uncompressed routes**: compressed (default) stores
   full pictures at scene changes and changed bytes after, at a nominal
   25 fps; the encoder walks the player's timeline (fitted on a KS3,
@@ -69,7 +67,9 @@ All notable changes to NextDAAD are recorded here.
   100 frames on time, with a note. `--compressed` keeps a clip
   compressed (a warning where uncompressed would do better); `--direct`
   makes it uncompressed. A clip's own `VIDOPTS_NNN` route wins over
-  `VIDOPTS`. The build drops the delta-only options (`--tile-slack`,
+  `VIDOPTS`, except `--compressed` against a 256-wide global shape of
+  192 lines or fewer, which stops the build naming where each came
+  from. The build drops the delta-only options (`--tile-slack`,
   `--stream-budget`, `--budget-target`, `--byte-cap`, `--kf-cadence`,
   `--no-merge`) with a notice and encodes 256x1-192 shapes uncompressed.
   Encoder generation `sp5`: every cached encode re-encodes.
@@ -85,11 +85,6 @@ All notable changes to NextDAAD are recorded here.
   15625 Hz (header channel count 1). The zxnDMA plays it to the DAC
   port $B3, both sides, leaving the CPU to the card read. Pitch is 0.4
   percent flat against stereo.
-- **DEBUG video play log**: `GO` and `LOOP` in the test game append a
-  `#PLAY` line per clip to `NXPLAY.TXT` (frames, late frames, played
-  against nominal time, sound path, reader variant, and for sparse
-  clips pictures, late, left out, switch and wait counts). The video
-  bench gains raw reader sessions, logged to `NXBENCH.TXT`.
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** The loop flag of a start
   still waiting for the next frame was overwritten by the next SFX

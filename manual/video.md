@@ -169,11 +169,13 @@ note says so and the clip stays compressed.
 out:
 
 - `--compressed` keeps a clip compressed. Where uncompressed would play
-  it at a higher rate, the encoder prints a warning, and encodes it
+  it at a higher rate, or compressed would show fewer than 10 in 100
+  pictures on time, the encoder prints a warning, and encodes it
   compressed anyway:
 
   ```
     warning: compressed plays this clip at 17.30 frames a second on average, below the 18.92 the uncompressed route gives it at 320x256.
+    warning: compressed shows 2 in 100 frames of this clip on time, under the 10 in 100 the kit's default route accepts; the uncompressed route gives it 18.92 frames a second at 320x256.
   ```
 
 - `--direct` makes a clip uncompressed, at `--fps` if you give one or
@@ -240,7 +242,11 @@ and a global setting disagree, the clip's line decides for that clip.
 That includes the route: if `VIDOPTS` chooses one route
 for the game (`--compressed`, say) and a clip's `VIDOPTS_NNN` chooses
 the other (`--direct`, or an uncompressed preset from the tuner), that
-clip is encoded the way its own line says.
+clip is encoded the way its own line says. The one exception: a clip
+cannot be compressed at a 256-wide shape of 192 lines or fewer, so
+`--compressed` in a clip's line with such a shape from `VIDASPECT` or
+`VIDOPTS` stops the build with an error naming where each came from;
+give the clip its own 320-wide `--shape`, or drop one of the two.
 
 Put `VIDOPTS_NNN` lines, and any `VIDASPECT`, `VIDFPS` or `VIDOPTS`
 line, in your game's own settings file, `<GAME>\<GAME>.CFG`.
@@ -271,7 +277,11 @@ it saves the matching `VIDOPTS_NNN` line into that game's
 Stale + Edited also does when it saves a clip) and never edits
 `CONFIG.BAT`, so the settings survive a kit update. Resetting a clip
 removes its line, or writes an empty `SET VIDOPTS_NNN=` when a
-`CONFIG.BAT` line needs clearing.
+`CONFIG.BAT` line needs clearing. Accepting a clip on the kit defaults
+(Auto, no options) writes `SET VIDAUTO_NNN=accepted` instead, a note
+for the tuner that the build never reads; a `SET VIDROUTE_NNN=` line
+left by a tuner from the v0.14.0 betas means the same and is replaced
+the next time the clip is saved.
 
 The tuner refuses to save in two cases, and says why:
 
@@ -299,7 +309,7 @@ from your `.CFG`, or reset the clip in the tuner.
 | Setting | Meaning |
 |---------|---------|
 | `VIDASPECT` | Shape for every encode: a preset name, `WIDTHxHEIGHT`, or a bare aspect number (`2.35`, a free height at 320 wide). Blank = `full`. |
-| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed; an uncompressed clip takes the fastest steady rate up to 25. |
+| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed; an uncompressed clip takes the fastest steady rate up to 25. `VIDFPS=25` is not the same as blank: it holds every uncompressed clip to 25, which the larger shapes (320x256 among them) cannot keep, so the encoder refuses those clips. |
 | `VIDOPTS` | Extra encoder options for every encode (`--dither 0.3`, say). |
 | `VIDOPTS_NNN` | Extra options for video `NNN` only (3-digit number), appended after `VIDOPTS`. |
 | `VIDPROFILE` | An older way of naming the shape (`n0` to `n4`), read only when `VIDASPECT` is blank. Use `VIDASPECT` instead. |
@@ -308,7 +318,8 @@ A clip whose options give neither `--compressed` nor `--direct` takes
 the build's rule in section 2. To keep every clip compressed with no
 fallback, put `--compressed` in `VIDOPTS`; to make every clip
 uncompressed, put `--direct` there. Either way, a clip whose own
-`VIDOPTS_NNN` chooses the other route is encoded that way.
+`VIDOPTS_NNN` chooses the other route is encoded that way, except
+`--compressed` against a 256-wide global shape (above).
 
 For most repeated options the encoder takes the last occurrence, so
 `VIDOPTS_NNN` wins over `VIDOPTS`. Shape is guaranteed rather than left
@@ -710,7 +721,7 @@ carries on as if it had played. The causes, most likely first:
 | No `NNN.VID` for that video number | Check the number in your `GFX n 13`, and check the file reached `RELEASE\<GAME>\DATA\` and then the card. |
 | Not enough free memory | A clip needs a 2MB Next. When memory is short the player first empties the game's picture cache and tries again (see [Memory](#memory)); a clip that still cannot get its memory is skipped. Play it at a quieter moment, with fewer pictures or effects loaded around it. |
 | The file is scattered across the card, or past the 256 MB limit | Defragment the card, or copy the file onto a freshly formatted one. A file over 256 MB cannot be played however it is laid out (section 6). |
-| The file is not one this interpreter can read | A damaged copy, a file made by a newer kit than the interpreter on the card, or a compressed clip made by a development build of this kit before three-screen playback. Re-encode it with this kit (a build does it by itself when the `.mp4` is there) and re-copy it. |
+| The file is not one this interpreter can read | A damaged copy, or a file made by a newer kit than the interpreter on the card. Re-encode it with this kit (a build does it by itself when the `.mp4` is there) and re-copy it. |
 
 If the encoder itself refuses to make the file, it says why and names
 the remedies in the same breath - it will not produce a video that
@@ -787,15 +798,15 @@ document uses:
 | `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`. |
 | `--aspect A` | Derive a free height from a displayed aspect ratio instead; pairs with `--width` (default 320) and wins over `--shape`. |
 | `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. |
-| `--compressed` | The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second. |
+| `--compressed` | The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second, or where fewer than 10 in 100 pictures are on time. |
 | `--direct` | The uncompressed route (Presets 2 and 3). |
 | `--direct-sound M` | `auto` (default), `stereo` or `mono`, on either route. See [Mono sound](#mono-sound). |
 | `--sparse-hold M` | Compressed only: what colours are kept steady against, `hidden` (default, fewer changed pixels) or `previous` (try it if still areas shimmer). Giving it also chooses the compressed route. |
 | `--retime M` | How a source at another rate is resampled: `blend` (default), `drop` or `mci`. |
 | `--dither AMP` | Blue-noise dither amplitude, 0.0 to 1.0. Default 0.5: 0 is no dither and hard steps on gradients, 1 is the smoothest gradients and the most visible pattern noise. Lower keeps more compressed frames on time. |
 | `--prefilter` | Light temporal denoise before encoding (Preset 4). Takes an ffmpeg filter string if you want to name your own. |
-| `--direct-transport-factor F` | Moves the uncompressed limits for a card slower or faster than the one they were measured on. Default 1.00. |
-| `--stall-budget M` | `off` (default) or `measured`: allow for the bench card's longest pause on every uncompressed frame. |
+| `--direct-transport-factor F` | Moves the uncompressed limits for a card slower or faster than the one they were measured on. Default 1.00. With `--direct`, or with no route given (the uncompressed fallback uses it). |
+| `--stall-budget M` | `off` (default) or `measured`: allow for the bench card's longest pause on every uncompressed frame. With `--direct`, or with no route given. |
 | `--start HH:MM:SS`, `--duration S` | Cut a clip out of a longer source. |
 
 [Video format](reference/video-format.md) lists the full set, and

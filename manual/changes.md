@@ -45,13 +45,20 @@ game behaves, how it builds, or what the kit gives you, it is here.
   second or compressed would show fewer than 10 in 100 frames on time,
   with a note saying which and why. `--compressed` or `--direct` chooses
   the route yourself, in `VIDOPTS` for a whole game or in a clip's
-  `VIDOPTS_NNN`; a clip's own line wins over `VIDOPTS`. See
+  `VIDOPTS_NNN`; a clip's own line wins over `VIDOPTS`, except that
+  `--compressed` in a clip's line cannot override a 256-wide shape of
+  192 lines or fewer set for the whole game (the build stops and says
+  where each came from). See
   [Video](video.md#2-how-the-build-chooses-and-when-to-choose-yourself).
 - **Your clips re-encode by themselves.** The next build re-encodes
   every clip with an `.mp4` beside it. Options of the old compressed
   format (`--tile-slack`, `--stream-budget` and the like) are dropped
-  with a notice: take them out of your `.CFG`. Pre-encoded `.vid` files
-  from earlier kits still play as before.
+  with a notice: take them out of your `.CFG`. A line saved from a beta
+  tuner's "Long cutscene, 4:3" preset (`--shape classic --tile-slack
+  0.5`) now builds uncompressed at 256x192 and 25 frames a second,
+  which costs about 1.27 MB of card a second; for a long scene, pick
+  the tuner's Long cutscene preset again, which stays compressed.
+  Pre-encoded `.vid` files from earlier kits still play as before.
 - **VIDTUNE 0.13.** A clip with no saved settings opens on Auto (kit
   default), which encodes exactly as the build will and then shows the
   route it took. The route menu has new compressed presets (Quiet

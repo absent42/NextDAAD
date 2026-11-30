@@ -70,7 +70,7 @@ interpreter prints one of these on row 23:
 | Message | Meaning |
 | ------- | ------- |
 | `VID FILE?` | No `NNN.VID` (or `PART<n>\NNN.VID`) for that video number. |
-| `VID FMT?` | Not a file this interpreter plays: damaged, a newer layout, a header it refuses, or a sparse clip with flags $33 from an earlier development build. |
+| `VID FMT?` | Not a file this interpreter plays: damaged, a newer layout, or a header it refuses. |
 | `VID NOBANK2` | Not enough free banks, even after emptying the picture cache. |
 | `VID SIZE?` | Too few free banks for a ring of the clip's size, even after emptying the picture cache. |
 | `VID FRAG?` | The file is in more pieces on the card than the player can follow, or past the 256 MB ceiling. |

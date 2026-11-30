@@ -128,7 +128,9 @@ REM second or compressed shows under 10 in 100 frames on time (the build
 REM prints a note).
 REM A clip's own VIDOPTS_NNN wins over VIDOPTS for that clip, the route
 REM included: --compressed here and --direct in VIDOPTS_NNN gives that
-REM clip the uncompressed route.
+REM clip the uncompressed route. Except: --compressed in VIDOPTS_NNN with a
+REM 256-wide shape of 192 lines or fewer from VIDASPECT or VIDOPTS stops
+REM the build; give that clip its own 320-wide --shape.
 REM Options of the old compressed format (--tile-slack, --stream-budget,
 REM --budget-target, --byte-cap, --kf-cadence, --no-merge) are dropped
 REM with a notice.

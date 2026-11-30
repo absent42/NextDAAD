@@ -376,7 +376,10 @@ are not optional:
   it can spend per frame; heavy work in your hook while a clip is
   playing will visibly degrade it. You own both the hook and the
   decision to run one during a cutscene - the interpreter does not stop
-  you.
+  you. A clip also takes the copper over and leaves it stopped, with
+  the first seven words of its program overwritten: an extern that runs
+  a copper effect must reload its program and restart the copper after
+  a video.
 - **Never count `halt` wakeups as frames.** `halt` resumes on ANY
   maskable interrupt, and the frame interrupt is not the only one
   running: sampled sound effects are fed by a per-sample interrupt at

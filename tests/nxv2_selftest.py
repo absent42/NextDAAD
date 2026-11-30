@@ -10602,7 +10602,8 @@ def t18_videnc_sparse():
                    and r["sparse_sound"] == ("stereo" if ch == 2 else "mono")
                    and {"sparse_avg_fps", "sparse_on_time", "sparse_left_out", "sparse_forced_full",
                         "sparse_worst_late", "sparse_left_out_frames"} <= set(r), f"{name}: report {r}")
-            expect("frames a second on average" in text and "(sparse)" in text, f"{name}:\n{text}")
+            expect("frames a second on average" in text and "compressed route" in text
+                   and "sparse" not in text.replace("--sparse-hold", ""), f"{name}:\n{text}")
             expect(dec.validate(out) == [], f"{name}: validate {dec.validate(out)}")
         msg = _exit_text(videnc.main, _videnc_base(Path(td) / "x.vid") + ["--direct", "--sparse-hold",
                                                                          "previous"])
@@ -11239,6 +11240,86 @@ def t18_route_default_falls_back():
         start = [l for l in text.splitlines() if l.startswith("encoding ")]
         expect(len(start) == 1 and "compressed route" in start[0] and "kit default" in start[0],
                f"start line {start}")
+
+
+@case(18, "route - fallback takes the uncompressed options")
+def t18_route_fallback_options():
+    opts = ["--direct-transport-factor", "1.1", "--stall-budget", "measured"]
+    kw = dict(transport_factor=1.1, stall_budget="measured")
+    best = enc.uncompressed_best_fit(320, 256, 25, "auto", **kw)
+    expect(best[0] < _BF, f"options move the best fit: {best}")
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, _c = run("a", opts)
+        expect(rc == 0 and r["mode"] == "allfull" and r["route_fallback"] is True
+               and r["fps"] == best[0] == r["uncompressed_fps"]
+               and "no effect" not in text, f"fallback {r['mode']} {r['fps']}:\n{text}")
+        rc, text2, out2, r2, _c = run("b", ["--direct"] + opts)
+        # the fake source's sound is random per extraction: header and pictures compared
+        pics = [[img for _p, img in dec.decode(p)] for p in (out, out2)]
+        expect(rc == 0 and out2.read_bytes()[:512] == out.read_bytes()[:512]
+               and len(pics[0]) == len(pics[1])
+               and all(np.array_equal(a, b) for a, b in zip(*pics)), "fallback differs from --direct")
+        rc, text3, _o, r3, _c = run("c", ["--compressed", "--direct-transport-factor", "1.1"])
+        expect(rc == 0 and r3["mode"] == "sparse" and "have no effect on a clip kept compressed"
+               in text3, f"--compressed:\n{text3}")
+        msg = _exit_text(run, "d", ["--compressed", "--stall-budget", "measured"])
+        expect(msg == "error: --stall-budget needs --direct", f"--compressed --stall-budget: {msg!r}")
+
+
+@case(18, "route - auto sound takes mono where stereo has no pad")
+def t18_route_auto_sound_pad():
+    # stereo s 767 at 20.37: 1534 sound bytes leave 2 pad bytes; mono leaves room
+    with _route_run(n=6) as run:
+        for extra in (["--compressed"], []):
+            rc, text, out, r, calls = run("a", extra + ["--shape", "320x64", "--fps", "20.37"])
+            expect(rc == 0 and out.read_bytes()[9] == 1 and r["sparse_sound"] == "mono"
+                   and all(c[3] == 1 for c in calls["extract"])
+                   and "note: stereo sound leaves no room for its pad bytes at 20.37 fps; "
+                       "encoding mono sound." in text, f"{extra}:\n{text}")
+        msg = _exit_text(run, "b", ["--compressed", "--shape", "320x64", "--fps", "20.37",
+                                    "--direct-sound", "stereo"])
+        expect(msg.startswith("error: the compressed route cannot carry stereo sound at 20.37"),
+               f"forced stereo: {msg!r}")
+
+
+@case(18, "videnc - author errors in one line")
+def t18_videnc_one_line_errors():
+    import videnc
+    with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+        td = Path(td)
+        out = td / "x.vid"
+        for extra, want in ((["--fps", "0"], "error: --fps must be above 0, got 0"),
+                            (["--fps", "-3"], "error: --fps must be above 0, got -3"),
+                            (["--aspect", "0"], "error: --aspect must be above 0, got 0")):
+            msg = _exit_text(videnc.main, _videnc_base(out) + extra)
+            expect(msg == want, f"{extra}: {msg!r}")
+        argv = ["videnc", str(LIB / "videnc.py")]
+        for dest, more, want in ((td, [], f"error: output {td} is a folder; give a file name"),
+                                 (td / "no" / "x.vid", [],
+                                  f"error: output {td / 'no' / 'x.vid'}: the folder {td / 'no'} does not exist"),
+                                 (out, ["--report", str(td)],
+                                  f"error: --report {td} is a folder; give a file name")):
+            msg = _exit_text(videnc.main, argv + [str(dest), "--ffmpeg", sys.executable] + more)
+            expect(msg == want, f"{dest}: {msg!r}")
+        expect(not list(td.iterdir()), f"files left: {list(td.iterdir())}")
+    # a write that fails mid-encode: one line, no partial clip left behind
+    with _route_run(n=6) as run:
+        real = enc._encode_sparse
+
+        def failing(ex, w, h, fps, out_path, **kw):
+            Path(out_path).write_bytes(b"partial")
+            raise OSError(28, "No space left on device")
+        enc._encode_sparse = failing
+        try:
+            msg = _exit_text(run, "f", ["--compressed", "--shape", "320x64"])
+        finally:
+            enc._encode_sparse = real
+        expect(msg.startswith("error: cannot write ") and msg.endswith("f.vid: No space left on device"),
+               f"disk full: {msg!r}")
+        rc, text, out, _r, _c = run("g", ["--compressed", "--shape", "320x64"])
+        files = sorted(p.name for p in out.parent.iterdir())
+        expect(rc == 0 and "f.vid" not in files and not any(n.endswith(".part") for n in files)
+               and "(compressed)" in text, f"files {files}:\n{text}")
 
 
 @case(18, "route - default compressed keeps sparse")

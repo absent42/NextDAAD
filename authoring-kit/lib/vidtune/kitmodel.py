@@ -117,6 +117,13 @@ def parse_config(config_path, local_path=None, game_cfg=None):
             suffix = name[len("VIDAUTO_"):]
             if suffix.isdigit() and len(suffix) == 3 and value:
                 cfg.auto_accepted[suffix] = value
+    # VIDROUTE_NNN (vidtune 0.12) marked kit defaults chosen, written only with
+    # no options: read as VIDAUTO_NNN; the next save of the clip removes it.
+    for name, value in vals.items():
+        suffix = name[len("VIDROUTE_"):]
+        if name.startswith("VIDROUTE_") and suffix.isdigit() and len(suffix) == 3 and value \
+                and suffix not in cfg.per_clip:
+            cfg.auto_accepted.setdefault(suffix, "accepted")
     return cfg
 
 

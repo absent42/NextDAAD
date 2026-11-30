@@ -4405,14 +4405,10 @@ def audio_layout(fps, channels=2, raw=False):
     if real > AUD_FRAME_MAX:
         import math as _math
         raise SystemExit(
-            f"error: {real} audio bytes/frame at {float(fps):g} "
-            f"fps exceeds the NXV player's per-frame audio bound "
-            f"of {AUD_FRAME_MAX} bytes (the T10 circular feed's "
-            f"per-frame section bound - a bigger frame is rejected at "
-            f"open with VID FMT?). The lowest playable rate is "
-            f"fps >= {_math.ceil(min_fps_for() * 100) / 100:.2f} "
-            f"(the floor itself fits - 3b re-review wording fix); "
-            f"raise --fps.")
+            f"error: {float(fps):g} fps is below the lowest rate the player can play: a "
+            f"frame's sound would take {real} bytes, over the player's per-frame audio bound "
+            f"of {AUD_FRAME_MAX} bytes. The lowest playable rate is "
+            f"{_math.ceil(min_fps_for() * 100) / 100:.2f} fps; raise --fps.")
     return rate, samples, real, audio_pad_bytes(real, raw)
 
 
@@ -5625,7 +5621,7 @@ class SparseClock:
         self.tax = 1.0 / (1.0 - self.c["share"])
         self.cpu = self.k["armed"][form] * self.tax      # elapsed T a T of switch code
         self.palette_wait = palette_wait
-        # a poll pass of 0 T (prototype parity) polls every T
+        # a poll pass of 0 T polls every T
         self.model = sparse_switch_model(height, form, raster, self.k, self.cpu)
         self.t_cpu = 0.0
         self.prev = None                                # last switched picture
@@ -6090,7 +6086,7 @@ def _encode_sparse(ex, width, height, fps_val, out_path, *, sound, hold="hidden"
     secs = sparse_sections(tl, ex["audio_bytes"], ex["abytes_real"], ex["abytes_pad"])
     n = tl.frames
     total = HEADER_SIZE + sum(len(s) for s in secs)
-    total_size_check(total, n, "uncompressed" if all_full else "sparse", width, height, fps_val,
+    total_size_check(total, n, "uncompressed" if all_full else "compressed", width, height, fps_val,
                      channels)
     header = pack_header(
         width=320, height=height, fps=fps_val, channels=channels, arate=ex["rate"],
@@ -6316,12 +6312,14 @@ def _encode_allfull_route(src_path, out_path, width, height, fps, *, start, dura
 
 def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration, ffmpeg,
                          dither, dither_mode, retime, prefilter, sound, hold,
-                         direct_transport_factor, route=None, fallback=False):
+                         direct_transport_factor, route=None, fallback=False, stall_budget="off"):
     """encode() without direct: extract, walk, pick the sound, write sparse.
     route None: sparse, no comparison. "compressed": the plan (after auto
     sound) against uncompressed_best_fit: below its rate, or under
     ROUTE_ON_TIME_MIN on time, fallback writes all-full at the best fit instead
-    (kept sparse when that refuses, _try_allfull_route), else a warning."""
+    (kept sparse when that refuses, _try_allfull_route), else a warning. With
+    fallback, direct_transport_factor and stall_budget reach the best fit and
+    the all-full encode, as --direct with them writes."""
     if sound not in ("auto", "stereo", "mono"):
         raise ValueError(f"sound must be auto, stereo or mono, got {sound!r}")
     if route not in (None, "compressed"):
@@ -6335,24 +6333,38 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
            if not _allfull_pad_ok(fps_val, f)]
     if len(pad) == (2 if sound == "auto" else 1):
         raise SystemExit(_pad_refusal("compressed", fps_val, pad))
-    best = uncompressed_best_fit(width, height, fps_val, sound) if route else None
+    raw_kw = {}
+    if fallback and route:
+        if direct_transport_factor is not None:
+            raw_kw["transport_factor"] = float(direct_transport_factor)
+        if stall_budget != "off":
+            raw_kw["stall_budget"] = stall_budget
+    elif direct_transport_factor is not None or stall_budget != "off":
+        print("  note: --direct-transport-factor and --stall-budget have no effect on a clip "
+              "kept compressed")
+    best = uncompressed_best_fit(width, height, fps_val, sound, **raw_kw) if route else None
     full_kw = dict(start=start, duration=duration, ffmpeg=ffmpeg, dither_amp=amp,
-                   dither_mode=dmode, retime=retime, prefilter=prefilter, report_path=report_path)
-    if direct_transport_factor is not None:
-        print("  note: --direct-transport-factor has no effect without --direct")
+                   dither_mode=dmode, retime=retime, prefilter=prefilter, report_path=report_path,
+                   direct_transport_factor=direct_transport_factor if raw_kw else None,
+                   stall_budget=raw_kw.get("stall_budget", "off"))
 
     def extract(channels):
         return _extract_source(src_path, width, height, fps_val, start, duration, ffmpeg, amp,
                                dither_mode=dmode, retime=retime, prefilter=prefilter, raw=True,
                                channels=channels)
 
-    form = "mono" if sound == "mono" else "stereo"
+    # auto sound: mono where stereo leaves no pad bytes, stereo where mono leaves none
+    form = "mono" if sound == "mono" or (sound == "auto" and "stereo" in pad) else "stereo"
+    if sound == "auto" and form == "mono":
+        print(f"  note: stereo sound leaves no room for its pad bytes at {fps_val:g} fps; "
+              f"encoding mono sound.")
     ex = extract(2 if form == "stereo" else 1)
     scenes = sparse_scenes(ex, amp, dmode)
     tl = sparse_timeline(ex["orig"], scenes[0], form, amp, hold, palettes=scenes[1],
                          dither_mode=dmode, fps=fps_val)
     mono_from = None
-    if sound == "auto" and tl.on_time < SPARSE_AUTO_STEREO:
+    if sound == "auto" and form == "stereo" and "mono" not in pad \
+            and tl.on_time < SPARSE_AUTO_STEREO:
         mono_from, form = tl, "mono"
         ex = extract(1)
         tl = sparse_timeline(ex["orig"], scenes[0], form, amp, hold, palettes=scenes[1],
@@ -6385,7 +6397,7 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
             print(f"  note: {body}, but {held}{ROUTE_NOTE_KEPT}")
     if form in pad:
         raise SystemExit(_pad_refusal("compressed", fps_val, (form,)))
-    print(f"  sparse: {width}x{height}, {form} sound, colours held steady against the "
+    print(f"  compressed: {width}x{height}, {form} sound, colours held steady against the "
           f"{'screen being painted' if hold == 'hidden' else 'previous picture'}")
     return _encode_sparse(ex, width, height, fps_val, out_path, sound=form, hold=hold,
                           report_path=report_path, dither_amp=amp, dither_mode=dmode,
@@ -6685,12 +6697,11 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     route, route_fallback, uncompressed_fps, route_reason.
 
     dither (--dither): dither strength, a float 0.0-1.0. In the default
-    MIXTURE mode (Yliluoma positional mixture dithering) it is the
-    fraction of each pixel's quantization error the dither is asked to
-    correct - 0.0 is pure nearest-colour, 1.0 full mixture; in OFFSET
-    mode (--dither-mode offset, the pre-2026-07-28 escape hatch) it is
-    the blue-noise offset depth as a fraction of one lattice
-    quantization step. None (and either legacy boolean value - the old
+    OFFSET mode it is the blue-noise offset depth as a fraction of one
+    lattice quantization step; in MIXTURE mode (--dither-mode mixture,
+    Yliluoma positional mixture dithering) it is the fraction of each
+    pixel's quantization error the dither is asked to correct - 0.0 is
+    pure nearest-colour, 1.0 full mixture. None (and either legacy boolean value - the old
     --dither flag was an accepted-for-compatibility no-op) means
     DITHER_AMP_DEFAULT (0.5). dither_mode (--dither-mode): "mixture" or
     "offset". One (amplitude, mode) pair threads through extraction
@@ -6754,16 +6765,15 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     (--direct-sound, "auto"/"stereo"/"mono") and stall_budget
     (--stall-budget, "off"/"measured"): all-full and raw layouts, see
     raw_surface, raw_pick_sound and raw_frame_t; all-full refuses surface
-    "256". A non-default value without direct is a ValueError.
+    "256". A non-default value without direct is a ValueError, except
+    stall_budget with route "compressed" and fallback (the fallback's rate).
 
-    direct_transport_factor (--direct-transport-factor): the EXPERT
-    OVERRIDE for the direct gate's per-byte transport factor - None
-    (the default) is 1.0 for the raw gate and DIRECT_TRANSPORT_FACTOR
-    for the old one; a number replaces it for THIS encode only,
-    for staging probe files against a candidate rate before a fresh
-    silicon round moves the default. Only meaningful with direct=True;
-    ignored (with a note) otherwise - the delta pipeline's gate does
-    not use it.
+    direct_transport_factor (--direct-transport-factor): the direct gate's
+    per-byte transport factor - None (the default) is 1.0 for the raw
+    gate and DIRECT_TRANSPORT_FACTOR for the old one; a number replaces it
+    for this encode only. With direct, or with route "compressed" and
+    fallback (the fallback's rate and encode); ignored with a note
+    otherwise.
 
     kf_cadence (--kf-cadence): keyframe cadence window in SECONDS -
     whenever no natural keyframe (cut / dissolve / staleness / drift)
@@ -6790,7 +6800,9 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
     if quality_profile != "max":
         raise ValueError(f"quality_profile {quality_profile!r} not implemented - only 'max'")
     sparse = not direct and COMPRESSED_LAYOUT == "sparse"
-    if (direct_surface, stall_budget) != ("auto", "off") or (direct_sound != "auto" and not sparse):
+    stall_fallback = sparse and route == "compressed" and fallback    # reaches the fallback
+    if direct_surface != "auto" or (stall_budget != "off" and not stall_fallback) \
+            or (direct_sound != "auto" and not sparse):
         if not direct:
             raise ValueError("direct_surface, direct_sound and stall_budget need direct=True")
         if DIRECT_LAYOUT == "old":
@@ -6813,7 +6825,8 @@ def encode(src_path, out_path, *, shape=None, fps=None, quality_profile="max",
                              f"route takes none of them")
         return _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration,
                                     ffmpeg, dither, dither_mode, retime, prefilter, direct_sound,
-                                    sparse_hold, direct_transport_factor, route, fallback)
+                                    sparse_hold, direct_transport_factor, route, fallback,
+                                    stall_budget=stall_budget)
 
     raw_direct = direct and DIRECT_LAYOUT in ("raw", "allfull")
     if raw_direct and shape is not None and not isinstance(shape, str):

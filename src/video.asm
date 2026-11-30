@@ -7534,7 +7534,7 @@ nxbSesRd1End:
 
 ; RS1: sparse frames through KQ, slots 1-4 real pairs (any clip; reps for a heavy frame),
 ; Y tiny and G big (synthetic); each a sum row then a timed row; then slot 2 and tiny timed
-; again under the clip's sound. No IDEN row. Param 1 (KQ) as sitting SPA1's rows.
+; again under the clip's sound. No IDEN row. Param 1 on each row: the KQ reader.
 nxbSesRs1:
     NXBSTAB 0
     NXBSROW "S1QU", NXB_K_SPSUM, 1, 1, 0
@@ -12872,7 +12872,8 @@ vid_spa_kqn:
 
 ; DE past the stop op, IX and IY given back: the reads since the last pixel sector open
 ; summed back to the list start or a sector op, then spa_tail; the guard op below
-; VR_SPA_RBUF is a pixel sector op. B and its jr kept as benched (B = 0 was KR's rel form).
+; VR_SPA_RBUF is a pixel sector op. B = 1: j in slide form; ld b and jr stay, the stop
+; path's T was measured with them.
 spa_stopq:
     pop iy
     pop ix

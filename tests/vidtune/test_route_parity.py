@@ -176,7 +176,9 @@ def test_compressed_knob_stays_compressed_with_the_warning(route_kit, qtbot, mon
                                     win.kit_base)
     win.on_encode_full()
     _wait(win, qtbot)
-    assert _flags(win.scratch_dir / "full_001.vid") == 0x73
+    full = win.scratch_dir / "full_001.vid"
+    # flags $73 on both routes: the compressed route wrote it, not the all-full fallback
+    assert _flags(full) == 0x73 and not Path(str(full) + ".allfull").exists()
     assert any(l.startswith("warning: compressed plays this clip at") for l in _box(win).splitlines())
 
     box = win.settings_panel._rows["compressed"]["widget"]
@@ -184,7 +186,7 @@ def test_compressed_knob_stays_compressed_with_the_warning(route_kit, qtbot, mon
     box.setChecked(True)                                # an edit: queued and saved
     win.on_encode_all_stale()
     _wait(win, qtbot)
-    assert _flags(vid) == 0x73
+    assert _flags(vid) == 0x73 and not Path(str(vid) + ".allfull").exists()
     assert parse_config(kit / "CONFIG.BAT").per_clip["001"] == "--compressed"
     assert any(l.startswith("001: warning: compressed plays this clip at")
                for l in _box(win).splitlines()), _box(win)

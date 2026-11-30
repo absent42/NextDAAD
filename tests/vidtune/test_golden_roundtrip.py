@@ -31,10 +31,10 @@ def test_accept_then_video_ps1_finds_nothing_stale(tmp_path):
     (tmp_path / "lib").mkdir(); (tmp_path / "VIDEO").mkdir()
     (tmp_path / "tools").mkdir()
     for f in ("video.ps1", "kitplatform.ps1", "videnc.py", "nxv2enc.py",
-              "nxv2path.py", "nxv2dec.py"):
+              "nxv2path.py", "nxv2dec.py", "nxv2sparse.py", "nxv2switch.py"):
         shutil.copy(KIT / "lib" / f, tmp_path / "lib" / f)
     shutil.copytree(KIT / "tools" / "ffmpeg", tmp_path / "tools" / "ffmpeg")
-    src = KIT / "VIDEO" / "002.mp4"
+    src = KIT / "STARTER" / "VIDEO" / "002.mp4"
     if not src.is_file():
         pytest.skip("kit demo clip missing")
     shutil.copy(src, tmp_path / "VIDEO" / "001.mp4")

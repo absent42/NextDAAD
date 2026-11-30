@@ -41,7 +41,7 @@ each into the kit's `tools\` folder at the path shown:
 |---|---|---|---|
 | Arkos Tracker 3 | `SongToAky.exe`, `SongToSoundEffects.exe`, `SongToYm.exe` | `tools\ArkosTracker3\tools\` | only with `.aks` audio |
 | CSpect | emulator, to play the result without hardware | `tools\CSpect\` | to run the build |
-| jNext | optional second emulator that also plays cutscenes and streamed sound | `tools\jnext\` | to run the build in jNext |
+| jNext | optional second emulator; no release yet runs a core 3.03.03 game (see [Running in jNext](#running-in-jnext)) | `tools\jnext\` | to run the build in jNext |
 | ffmpeg | reads your video sources | `tools\ffmpeg\` | only when encoding an `.mp4` cutscene |
 | sjasmplus | Z80 assembler | `tools\sjasmplus\` | only to rebuild an extern with `EXTERNS.BAT` |
 

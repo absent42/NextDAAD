@@ -120,6 +120,24 @@ def test_configs_from_older_vidtune_load_and_build_unchanged(fixture_kit, qtbot)
     assert {p: p.read_bytes() for p in files} == files
 
 
+def test_beta_route_marker_opens_as_accepted_auto_and_is_replaced(fixture_kit, qtbot):
+    local = fixture_kit / "CONFIG.local.BAT"
+    local.write_bytes(b"@echo off\r\nSET VIDROUTE_001=quiet\r\n")
+    win = _fresh(fixture_kit, qtbot)
+    win.select_clip("001")
+    assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")
+    assert win.full_argv("001") == [] and _status(win, "001") != "edited"
+    assert win.revert_button.isEnabled()                 # as a VIDAUTO_001 marker
+    win.full_ok["001"] = win.full_argv("001")
+    (win.scratch_dir / "full_001.vid").write_bytes(b"FAKEVID")
+    win.on_accept()
+    text = local.read_bytes()
+    assert b"VIDROUTE_001" not in text and b"SET VIDAUTO_001=accepted" in text
+    win.on_revert()
+    assert b"VIDAUTO_001" not in local.read_bytes()
+    assert parse_config(fixture_kit / "CONFIG.BAT").auto_accepted == {}
+
+
 def _report(**over):
     r = dict(mode="allfull", fps=18.92, frames=10, total_bytes=1000, route="allfull",
              route_fallback=True, uncompressed_fps=18.92, route_reason="rate")

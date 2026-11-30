@@ -30,7 +30,7 @@ no op moves the position across more than one page boundary (advances split
 at page ends); a next-page op immediately precedes the op whose target lies
 in the next page; none at p = 9. The last pixel sector is zero-padded.
 
-page_ops=False plans and walks the part 2 list (no page ops, linear position,
+page_ops=False plans and walks the list without page ops (linear position,
 code 3 an end) for refits of old bench logs only.
 
 Surfaces here are numpy uint8 (320, 256) indexed [x][y], the surface memory. A
@@ -286,7 +286,7 @@ def walk_picture(surface, data, area=None, page_ops=True):
         pos += n
         return data[pos - n:pos]
 
-    dst = 0                                     # linear position (part 2 list)
+    dst = 0                                     # linear position (list without page ops)
     page, hl = 0, HL0                           # (p, HL), never reset
     while True:
         lst = take(SECTOR)

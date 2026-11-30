@@ -35,7 +35,7 @@ PER_CLIP = {
 }
 
 
-def _kit(tmp_path, per_clip, vidopts="", vidroute=""):
+def _kit(tmp_path, per_clip, vidopts="", vidroute="", vidaspect=""):
     (tmp_path / "lib").mkdir()
     (tmp_path / "VIDEO").mkdir()
     (tmp_path / "tools").mkdir()
@@ -46,15 +46,15 @@ def _kit(tmp_path, per_clip, vidopts="", vidroute=""):
         (tmp_path / "VIDEO" / f"{n}.mp4").write_bytes(b"x")
     lines = "".join(f"SET VIDOPTS_{n}={v}\r\n" for n, v in per_clip.items())
     (tmp_path / "CONFIG.BAT").write_text(
-        "SET TOOLSDIR=tools\r\nSET VIDASPECT=\r\nSET VIDFPS=\r\n"
+        f"SET TOOLSDIR=tools\r\nSET VIDASPECT={vidaspect}\r\nSET VIDFPS=\r\n"
         f"SET VIDOPTS={vidopts}\r\nSET VIDROUTE={vidroute}\r\n" + lines, newline="")
 
 
-def _run(tmp_path, per_clip, vidopts="", vidroute=""):
+def _run(tmp_path, per_clip, vidopts="", vidroute="", vidaspect=""):
     ffmpeg = tmp_path / "ffmpeg.exe"
     ffmpeg.write_bytes(b"x")
     env = "".join(f"$env:VIDOPTS_{n}='{v}';" for n, v in per_clip.items())
-    cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT=''; $env:VIDFPS='';"
+    cmd = (f"$env:TOOLSDIR='tools'; $env:VIDASPECT='{vidaspect}'; $env:VIDFPS='';"
            f"$env:VIDOPTS='{vidopts}'; $env:VIDROUTE='{vidroute}'; $env:VIDPROFILE='';"
            f"$env:FFMPEG='{ffmpeg}';"
            f"{env} & '{tmp_path / 'lib' / 'video.ps1'}'; exit $LASTEXITCODE")
@@ -116,17 +116,23 @@ def test_parity_hold_256_wide_direct_preset(tmp_path):
     assert got["003"] == ["--direct", "--shape", "280x224", "--fps", "25"]
 
 
-@pytest.mark.parametrize("opts, named", [
-    ("--shape classic --compressed", "--compressed"),
-    ("--shape 256x192 --sparse-hold previous", "--sparse-hold previous"),
+@pytest.mark.parametrize("opts, vidaspect, vidopts, shape, named", [
+    ("--shape classic --compressed", "", "", "classic (from VIDOPTS_001)",
+     "--compressed (from VIDOPTS_001)"),
+    ("--shape 256x192 --sparse-hold previous", "", "", "256x192 (from VIDOPTS_001)",
+     "--sparse-hold previous (from VIDOPTS_001)"),
+    ("--compressed", "classic", "", "classic (from VIDASPECT)", "--compressed (from VIDOPTS_001)"),
+    ("--dither 0", "", "--shape 256x144 --compressed", "256x144 (from VIDOPTS)",
+     "--compressed (from VIDOPTS)"),
 ])
-def test_compressed_on_the_256_screen_names_what_the_author_wrote(tmp_path, opts, named):
+def test_compressed_on_the_256_screen_names_what_the_author_wrote(tmp_path, opts, vidaspect,
+                                                                  vidopts, shape, named):
     per = {"001": opts}
-    _kit(tmp_path, per)
-    r = _run(tmp_path, per)
+    _kit(tmp_path, per, vidopts=vidopts, vidaspect=vidaspect)
+    r = _run(tmp_path, per, vidopts=vidopts, vidaspect=vidaspect)
     assert r.returncode == 1
-    shape = opts.split()[1]
     assert (f"ERROR: 001: shape {shape} plays only on the 256-wide screen, which the "
-            f"compressed route does not use, and {named} asks for the compressed route") in r.stdout
+            f"compressed route does not use, and {named} asks for the compressed route - "
+            f"remove one of them, or choose a 320-wide shape") in r.stdout
     assert "--direct" not in r.stdout
     assert not (tmp_path / "VIDEO" / "001.vid").exists()

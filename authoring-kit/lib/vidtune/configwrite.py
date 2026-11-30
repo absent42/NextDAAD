@@ -84,14 +84,15 @@ def _split_lines(raw, default_eol):
 
 
 def _auto_re(num3):
-    return re.compile(rb'^\s*set\s+"?VIDAUTO_' + num3.encode() + rb"=.*$",
+    # VIDROUTE_NNN: the same marker as vidtune 0.12 wrote it, replaced on save
+    return re.compile(rb'^\s*set\s+"?VID(?:AUTO|ROUTE)_' + num3.encode() + rb"=.*$",
                       re.IGNORECASE)
 
 
 def write_vidopts_line(config_path, num3, opts, expected_stamp=None,
                        target_path=None, auto=None):
     """Writes VIDOPTS_NNN=opts, and SET VIDAUTO_NNN=auto beside it when
-    auto is given (any marker line is removed otherwise). The build only
+    auto is given (any marker line, VIDROUTE_NNN too, is removed otherwise). The build only
     reads VIDOPTS_NNN, so the marker never changes an encode."""
     config_path = Path(config_path)
     local = local_path_for(config_path)

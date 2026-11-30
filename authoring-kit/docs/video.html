@@ -248,10 +248,12 @@ note says so and the clip stays compressed.</p>
 out:</p>
 <ul>
 <li><code>--compressed</code> keeps a clip compressed. Where uncompressed would play
-  it at a higher rate, the encoder prints a warning, and encodes it
+  it at a higher rate, or compressed would show fewer than 10 in 100
+  pictures on time, the encoder prints a warning, and encodes it
   compressed anyway:</li>
 </ul>
-<p><code>warning: compressed plays this clip at 17.30 frames a second on average, below the 18.92 the uncompressed route gives it at 320x256.</code></p>
+<p><code>warning: compressed plays this clip at 17.30 frames a second on average, below the 18.92 the uncompressed route gives it at 320x256.
+    warning: compressed shows 2 in 100 frames of this clip on time, under the 10 in 100 the kit's default route accepts; the uncompressed route gives it 18.92 frames a second at 320x256.</code></p>
 <ul>
 <li><code>--direct</code> makes a clip uncompressed, at <code>--fps</code> if you give one or
   at the fastest steady rate if you do not.</li>
@@ -310,7 +312,11 @@ and a global setting disagree, the clip's line decides for that clip.
 That includes the route: if <code>VIDOPTS</code> chooses one route
 for the game (<code>--compressed</code>, say) and a clip's <code>VIDOPTS_NNN</code> chooses
 the other (<code>--direct</code>, or an uncompressed preset from the tuner), that
-clip is encoded the way its own line says.</p>
+clip is encoded the way its own line says. The one exception: a clip
+cannot be compressed at a 256-wide shape of 192 lines or fewer, so
+<code>--compressed</code> in a clip's line with such a shape from <code>VIDASPECT</code> or
+<code>VIDOPTS</code> stops the build with an error naming where each came from;
+give the clip its own 320-wide <code>--shape</code>, or drop one of the two.</p>
 <p>Put <code>VIDOPTS_NNN</code> lines, and any <code>VIDASPECT</code>, <code>VIDFPS</code> or <code>VIDOPTS</code>
 line, in your game's own settings file, <code>&lt;GAME&gt;\&lt;GAME&gt;.CFG</code>.
 Each game then keeps its own: video 001 in one game never shares
@@ -335,7 +341,11 @@ it saves the matching <code>VIDOPTS_NNN</code> line into that game's
 Stale + Edited also does when it saves a clip) and never edits
 <code>CONFIG.BAT</code>, so the settings survive a kit update. Resetting a clip
 removes its line, or writes an empty <code>SET VIDOPTS_NNN=</code> when a
-<code>CONFIG.BAT</code> line needs clearing.</p>
+<code>CONFIG.BAT</code> line needs clearing. Accepting a clip on the kit defaults
+(Auto, no options) writes <code>SET VIDAUTO_NNN=accepted</code> instead, a note
+for the tuner that the build never reads; a <code>SET VIDROUTE_NNN=</code> line
+left by a tuner from the v0.14.0 betas means the same and is replaced
+the next time the clip is saved.</p>
 <p>The tuner refuses to save in two cases, and says why:</p>
 <ul>
 <li><strong>The game is the shipped <code>STARTER\</code>.</strong> A kit update would replace
@@ -370,7 +380,7 @@ from your <code>.CFG</code>, or reset the clip in the tuner.</p>
 </tr>
 <tr>
 <td><code>VIDFPS</code></td>
-<td>Frames per second for every encode. Blank = 25 compressed; an uncompressed clip takes the fastest steady rate up to 25.</td>
+<td>Frames per second for every encode. Blank = 25 compressed; an uncompressed clip takes the fastest steady rate up to 25. <code>VIDFPS=25</code> is not the same as blank: it holds every uncompressed clip to 25, which the larger shapes (320x256 among them) cannot keep, so the encoder refuses those clips.</td>
 </tr>
 <tr>
 <td><code>VIDOPTS</code></td>
@@ -390,7 +400,8 @@ from your <code>.CFG</code>, or reset the clip in the tuner.</p>
 the build's rule in section 2. To keep every clip compressed with no
 fallback, put <code>--compressed</code> in <code>VIDOPTS</code>; to make every clip
 uncompressed, put <code>--direct</code> there. Either way, a clip whose own
-<code>VIDOPTS_NNN</code> chooses the other route is encoded that way.</p>
+<code>VIDOPTS_NNN</code> chooses the other route is encoded that way, except
+<code>--compressed</code> against a 256-wide global shape (above).</p>
 <p>For most repeated options the encoder takes the last occurrence, so
 <code>VIDOPTS_NNN</code> wins over <code>VIDOPTS</code>. Shape is guaranteed rather than left
 to order: a <code>VIDOPTS_NNN</code> that sets its own <code>--shape</code>, <code>--width</code> or
@@ -786,7 +797,7 @@ carries on as if it had played. The causes, most likely first:</p>
 </tr>
 <tr>
 <td>The file is not one this interpreter can read</td>
-<td>A damaged copy, a file made by a newer kit than the interpreter on the card, or a compressed clip made by a development build of this kit before three-screen playback. Re-encode it with this kit (a build does it by itself when the <code>.mp4</code> is there) and re-copy it.</td>
+<td>A damaged copy, or a file made by a newer kit than the interpreter on the card. Re-encode it with this kit (a build does it by itself when the <code>.mp4</code> is there) and re-copy it.</td>
 </tr>
 </tbody>
 </table>
@@ -867,7 +878,7 @@ document uses:</p>
 </tr>
 <tr>
 <td><code>--compressed</code></td>
-<td>The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second.</td>
+<td>The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second, or where fewer than 10 in 100 pictures are on time.</td>
 </tr>
 <tr>
 <td><code>--direct</code></td>
@@ -895,11 +906,11 @@ document uses:</p>
 </tr>
 <tr>
 <td><code>--direct-transport-factor F</code></td>
-<td>Moves the uncompressed limits for a card slower or faster than the one they were measured on. Default 1.00.</td>
+<td>Moves the uncompressed limits for a card slower or faster than the one they were measured on. Default 1.00. With <code>--direct</code>, or with no route given (the uncompressed fallback uses it).</td>
 </tr>
 <tr>
 <td><code>--stall-budget M</code></td>
-<td><code>off</code> (default) or <code>measured</code>: allow for the bench card's longest pause on every uncompressed frame.</td>
+<td><code>off</code> (default) or <code>measured</code>: allow for the bench card's longest pause on every uncompressed frame. With <code>--direct</code>, or with no route given.</td>
 </tr>
 <tr>
 <td><code>--start HH:MM:SS</code>, <code>--duration S</code></td>

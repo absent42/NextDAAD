@@ -1,6 +1,6 @@
 """Host tests for the sparse frame reference (tests/sparse_proto.py).
 
-python .superpowers/run_named.py sparse_proto_test "*"
+Run its test_* functions with pytest: python -m pytest tests/sparse_proto_test.py
 """
 import numpy as np
 

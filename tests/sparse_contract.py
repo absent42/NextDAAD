@@ -19,7 +19,7 @@ two screens against nxv2dec with two screens, the switch and paint times against
 loop mode with vid_loop_rewind modelled). The vidraw_contract Z80 model gains the IX/IY
 opcodes KQ uses.
 
-    .\\build.ps1   then   python .superpowers\\run_named.py sparse_contract "*"
+    .\\build.ps1   then   python tests\\sparse_contract.py
 """
 import bisect
 import random

@@ -7,7 +7,7 @@ Shared by the encoder timeline and the player agreement test. Times are T
 import math
 from collections import namedtuple
 
-START_LAT_T = 700           # clock start after the ULA field tick (provisional)
+START_LAT_T = 700           # T from the ULA field tick to the play clock's start; stereo PH agrees
 COPPER_T = 52               # line start to NR $12: WAIT at hc_ula 12, NOP, MOVE, 2 cycles
 COPPER_PAL_T = 1            # more when the NOP is MOVE NR $43 (a MOVE leaves an idle cycle)
 COPPER_NOW_T = 5            # start write to NR $12 when the WAIT is already met

@@ -163,11 +163,7 @@ if (-not $sources) { exit 0 }
 # sample period), so it admits different shapes and picks the sound form
 # differently (280x224@25 is now stereo). Raw bytes per form unchanged.
 # raw3: BUMP - --direct-sound auto encodes mono when the clip's scene cuts outrun stereo; explicit stereo warns and encodes.
-# sp1: BUMP - the compressed route writes sparse clips (flags $33); old compressed options dropped, 256-wide compressed shapes get --direct.
-# sp2: BUMP - sparse timeline recalibrated to KS3 playback (kind 2 work priced 3% higher): more frames left out on heavy clips.
-# sp3: BUMP - three-screen sparse clips (flags $73) with page steps; a clip without a route follows the route default, falling back to uncompressed.
-# sp4: BUMP - refit of the KS3 bench 2026-11-30; uncompressed clips written as all-full sparse; fallback on rate or on-time share.
-# sp5: BUMP - uncompressed clips leave out the picture of a one-frame scene (its sound kept).
+# sp5: BUMP - three-screen compressed clips (flags $73); uncompressed clips written as full pictures in the same layout; a clip with no route falls back to uncompressed on rate or on-time share.
 $encoderGeneration = 'sp5'
 
 # vidtune's settingsmodel.normalize_args mirrors this: same vector, same hash.
@@ -204,7 +200,7 @@ function Convert-RetiredArgs([string[]]$argList) {
         if ($shape -match '^(classic|classic-wide)$' -or
             ($shape -match '^256x(\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le 192)) {
             # an explicit compressed route is never rewritten to --direct
-            if ($asked) { $conflict = "shape $shape plays only on the 256-wide screen, which the compressed route does not use, and $asked asks for the compressed route" }
+            if ($asked) { $conflict = @($shape, $asked) }
             else { $shape256 = $shape; $kept.Add('--direct') }
         }
     }
@@ -377,7 +373,9 @@ foreach ($clip in $sources) {
     $aside = Set-AsideGlobal @($effShapeArgs + $fpsArgs + $globalOpts) $perOpts
     $conv = Convert-RetiredArgs @(@($aside.Args) + $perOpts)
     if ($conv.Conflict) {
-        Write-Host "ERROR: ${num3}: $($conv.Conflict) - remove it from VIDOPTS / VIDOPTS_$num3, or choose a 320-wide shape"
+        $shapeFrom = if ($perOpts -contains '--shape') { "VIDOPTS_$num3" } elseif ($globalOpts -contains '--shape') { 'VIDOPTS' } else { 'VIDASPECT' }
+        $askedFrom = if (($perOpts -contains '--compressed') -or ($perOpts -contains '--sparse-hold')) { "VIDOPTS_$num3" } else { 'VIDOPTS' }
+        Write-Host "ERROR: ${num3}: shape $($conv.Conflict[0]) (from $shapeFrom) plays only on the 256-wide screen, which the compressed route does not use, and $($conv.Conflict[1]) (from $askedFrom) asks for the compressed route - remove one of them, or choose a 320-wide shape"
         exit 1
     }
     $videoArgs = @($conv.Args)
@@ -454,7 +452,7 @@ foreach ($item in $plan) {
     $clip = $item.Src
     $vid = $item.Vid
     $desc = ($item.Args -join ' ')
-    if (-not $desc) { $desc = 'defaults: full 320x256 @25' }
+    if (-not $desc) { $desc = 'no options: full 320x256, the encoder chooses the route and rate' }
     if ($item.PerRaw) {
         Write-Host "  $($item.Num3): applying VIDOPTS_$($item.Num3)=$($item.PerRaw)"
     }
