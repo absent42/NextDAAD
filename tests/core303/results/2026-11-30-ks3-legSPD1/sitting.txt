@@ -1,0 +1,58 @@
+date: 2026-11-30 (second sitting of the day)
+board: ks3
+core: 3.03.03
+legs: LEGSPD1A (DEBUG, play log), LEGSPD1B (Release, no log); sparse part 4 sitting (uncompressed clips written as all-full sparse)
+stamp: 3f5def0 (clean tree, branch video-sparse)
+nex_sha256: DEBUG 9db1ff21e506e209332b53c1f97368551445655401b906e7ee897db6af3cba09; Release 96c50a199be9e65e2cf5849a4659da3aa7eb374be3d80147848c6dea1f37879e (both byte-identical to the legSPC1 interpreter; only the encoder changed)
+game_ddb_sha256: 3f7d0d1af36e91965ed03b794af73abcd44a06f22a89cceffdf9e471694e740a (both legs)
+xmb_sha256: 0caa46ded7d03516d108f12030668456b4bf95be50fe67254c5a3015eb4e3f84 (both legs)
+clips: 040-052, 054, 055 sparse (tests\build-tests.ps1 -VidSparse, encoder era sp4), 052 byte-identical to 041; 057-059, 061, 062 all-full twins of 040, 045, 054, 044, 041 (--default-route uncompressed); 063-066 all-full --direct; 056 a part 2 file (refusal stimulus); controls 129 (raw 320x192, sound), 100 (raw 256x192, silent), 004 (delta); predictions in PREDICT.TXT (era sp4, late column)
+leg A play order: 046 040 050 051 041 052 042 043 048 047 044 045 054 055 049 057 058 059 061 062 063 064 065 066 056 049(LOOP) 129 100 004
+leg B play order: 040 057, 045 058, 054 059, 044 061, 129 064, 100 066, 063, 065, 004
+clip_sha256:
+  004 380f99f9f8c20e9268df428ab52e5ef9dba1b41627f4afa898c4ec1e9425b9f4
+  040 b903f635b659baa4d70a1f4aca3e0dd5985070e6f4f9bcc31153da6fc87aa681
+  041 610d317071f053240825c56d2ceed9f950d753c13cebc46d15a1337a7ddb32b5 (= 052)
+  042 7487e05140952d2c29c1a7725bee7183243dcaf78d19830249f40196202f23bc
+  043 dd9e6773296e4e6f34c97a892f10805691aa0cc5cbb9ba012b809bc12e5f5343
+  044 04c0e323ab66f2734202d1843b97b0e0a487e89f44e50263b671fb2970c9d466
+  045 7a05db7d899c4cd5e23ef2f55699ff4e503d90763c90e48e8d6ee4a30650a1b1
+  046 b4db6f8257a6307a1412c5417153488ab4210f85eb34766b0309ddf20dbfd006
+  047 a93e761221f0a26572dd09b948a84130bd977857f41e4eef3ede22be30330600
+  048 c91e143b2df57b4bd77c180f071f9beacef856f04e1d3b5509998c1f4d393b8c
+  049 9730bcf32c1b23c7fd0b25e19611fe5e484926a9d28cd1c365fa09a6085bc90b
+  050 4f643ffd483193e2241b951c3c94c2102300bf994435a4421abfaf0274f65749
+  051 9e14f6346f1dacda22cd4c6af6c18910cd2c5a845138b0fac1bf1b24ebc82280
+  054 962fccd8866e051901669f2155e040882e602254b08803aa36afddd90209409e
+  055 a0eb948e12d6471bb978fb2568ea3df1e5a001ee546e6e198141a902d7443067
+  056 8baddb26e182e3f43df98410148434bec20ae3de8f8b9dd54bbc733d78a8e926
+  057 d53ed0a1a82405b06e924f9a9075d095b75713890d246acfb827fd6f201c9321
+  058 84e00541cfed21adeedd07096fe916f0a7dd9356bf57bd57515968b419ddf2ec
+  059 95c73553783db67e3f018f0dd7092fc398e4813160656d3ca7ae5700af5c7447
+  061 3585387cfdbf669c57a8a1a8750fa191041be0072b63116b72c94a24f5c91245
+  062 b339b310a56e3af85ce4c7058d8e7780fd0169766ca0aafa07af18a99fd862ed
+  063 cfb551fa2fca689b7d6ff03f2794b0b42c45f9296ec0ab807a015824eb0f1516
+  064 09e1214cb7443a43041c565a68c56064b08bd2d2c8fbc7823a165bf38c68c94c
+  065 7058da0fcaaa6a92cedf52a86fc496d900955d61f7680ca09a946d76f6fffa55
+  066 b746023935eff9301999216df0ff8e408aa74a8b3eefe101a74342894f55493d
+  100 a45fa2c1615db858a96a09cac1d5d29c83ead1bd365704aab3c09500a171bb8d
+  129 8f00d81502dc9fce9a1357582fa0ecb9ae60f47aa0ea3f49c7783c9502d1ad11
+predict_sha256: 52363d1201066ce7aa17882476b35c84530ce416bce1c60c5779a49a44b768bf
+card_slot: external
+timing_from: +3, 50 Hz, 311 x 1824 T a field (LN=137 on every sparse and all-full play)
+logs: NXPLAY.TXT (leg A, 29 captures in play order, sha256 764727cd6dfdfea7402b2223b9f731660dc65420c19b3fbb799354811181e041); PREDICT.TXT
+log notes: the header frame counter rises through every capture (03E2 to 667E): one session, no reset. The LOOP capture of 049 reads PASS=03; the sheet (A.28) expected PASS=04; no note was written at A.28.
+owner notes, leg A: none written.
+owner notes, leg B (verbatim):
+  B.4 40, slight more judder on 57,no tear
+  B.5 58, no tear
+  B.8 same, no tear
+  B.10 same, no tear
+  B.12 same, maybe 129, no tear
+  B.14 same, no tear
+  B.15 no tear, even
+  B.16 no tear, clean, slightly uneven
+
+  log in folder
+absent notes are absences of a note, not observations.
+ingest: python tests\core303\playlog.py NXPLAY.TXT --out playback.md
