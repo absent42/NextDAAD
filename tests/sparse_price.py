@@ -6,8 +6,8 @@ palettes are the encoder's (nxv2enc.sparse_scenes) at each dither, and the
 timeline is nxv2enc.sparse_timeline in stereo and mono: the encoder's cost
 model (SPARSE_K and the raw model's terms), its quantiser hold rule, its
 three-screen switch and its leave-out rule. FIT.json (tests/sparse_fit.py
---json) is checked against SPARSE_K, which carries the same fit rounded (te
-less the dropped per-entry check).
+--json) is checked against SPARSE_K, which carries the same fit rounded (tf
+less the bench frames' page ops).
 
 Usage: python tests/sparse_price.py --fit FIT.json [--out RESULTS.json]
            [--jobs N] [--dither 0.5,0] [--hold hidden]
@@ -36,14 +36,19 @@ SECONDS = "10"
 FORMS = ("stereo", "mono")
 
 
-TE_CHECK_T = 18.0      # the per-entry bound check the fit includes and the player dropped
+TE_CHECK_T = 18.0      # the per-entry bound check a SPA1 fit includes and the player dropped
 
 
 def fit_check(fit):
-    """Lines naming any SPARSE_K term that is not the fit's, rounded."""
+    """Lines naming any SPARSE_K term that is not the fit's, rounded. A SPA1 fit's te holds
+    the bound check; an RS1 fit's tf holds the bench frames' page ops (SPARSE_K page_t)."""
     q, k, bad = fit["fit"]["QA"], E.SPARSE_K, []
+    spa1 = not fit["geo"].get("page_ops", False)       # part 2 lists: SPA1
+    pg = [g["Q"].get("page_ops", 0) for g in fit["geo"]["slots"].values()]
+    less = {"te": TE_CHECK_T if spa1 else 0.0, "tb": 0.0,
+            "tf": 0.0 if spa1 else k["page_t"] * sum(pg) / len(pg)}
     for name, tol in (("te", 0.01), ("tb", 0.001), ("tf", 1.0)):
-        if abs(q[name] - (TE_CHECK_T if name == "te" else 0.0) - k[name]) > tol:
+        if abs(q[name] - less[name] - k[name]) > tol:
             bad.append(f"SPARSE_K {name} {k[name]} against the fit's {q[name]:.4f}")
     for form in FORMS:
         if abs(fit["armed"][form] - k["armed"][form]) > 1e-5:

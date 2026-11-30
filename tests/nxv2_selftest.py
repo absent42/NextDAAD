@@ -10292,14 +10292,15 @@ def t18_sparse3_gate():
     import json
     import nxv2sparse as sps
     import nxv2switch as sw
-    fit = json.loads((ROOT / "tests" / "core303" / "results" / "2026-11-27-ks3-legSPA1"
+    fit = json.loads((ROOT / "tests" / "core303" / "results" / "2026-11-30-ks3-legSPC1"
                       / "fit.json").read_text())
     q, k = fit["fit"]["QA"], enc.SPARSE_K
-    # te: the fit's less the removed per-entry check (ld a,h 4 + cp $5F 7 + jr nc 7)
-    expect(abs(q["te"] - 18 - k["te"]) < 0.01 and k["te"] == 74.83 and abs(q["tb"] - k["tb"]) < 0.001
-           and abs(q["tf"] - k["tf"]) < 1.0
+    # tf: the fit's less the bench frames' page ops (9 a slot), priced apart at page_t
+    pg = {g["Q"]["page_ops"] for g in fit["geo"]["slots"].values()}
+    expect(pg == {9} and abs(q["te"] - k["te"]) < 0.01 and k["te"] == 70.50
+           and abs(q["tb"] - k["tb"]) < 0.001 and abs(q["tf"] - 9 * k["page_t"] - k["tf"]) < 1.0
            and all(abs(fit["armed"][f] - k["armed"][f]) < 1e-5 for f in ("stereo", "mono")),
-           f"SPARSE_K {k} against the fit")
+           f"SPARSE_K {k} against the fit (page ops {pg})")
     expect((k["open_t"], k["fast_open"]) == (50.0, 104.0), "the part 2 listing terms")
     # the section and switch path terms: measured on the DEBUG player (sparse_contract's pin
     # case, which skips on other builds); held here on any build
@@ -10322,30 +10323,27 @@ def t18_sparse3_gate():
            and mono["path"]["topm_wr"] == 410.0 and "by_form" not in mono, "mono terms merged")
     expect(k["play"] == 1.03 and enc.SPARSE_LATE_MARGIN == 0.1,
            f"KS3 playback terms: play {k['play']}, margin {enc.SPARSE_LATE_MARGIN}")
-    old_k = dict(k, te=92.83)
     worst = 0.0
     glue = enc.TMODEL_COEFFS["glue_t"] / enc.TMODEL_COEFFS["audio_factor"]
     for slot, geo in fit["geo"]["slots"].items():
         g = geo["Q"]
         sec = g["list_sectors"] + g["pixel_sectors"]
-        t = enc.sparse_kq_t(g["entries"], sec, fast=False, task4=False, k=old_k)
+        t = enc.sparse_kq_t(g["entries"], sec, fast=False, task4=False, page_ops=g["page_ops"])
         dev = abs(t / fit["frames"]["Q" + slot] - 1)
         worst = max(worst, dev)
         expect(dev < 0.005, f"slot {slot}: {t:.0f} T against the bench {fit['frames']['Q' + slot]:.0f}")
         plan = sps.Plan(entries=g["entries"], list_sectors=g["list_sectors"],
-                        pixel_sectors=g["pixel_sectors"])
+                        pixel_sectors=g["pixel_sectors"], page_ops=g["page_ops"])
         for form in ("stereo", "mono"):
             a = k["armed"][form]
             old = (a * (g["entries"] * q["te"] + sec * (512 * q["tb"] - 104) + q["tf"] + enc.RAW_FRAME_OV_T)
                    + enc.RAW_K[form]["tf"] + glue)
-            new = enc.sparse_picture_t(plan, form, old_k) / k["play"] - a * (50 * sec + k["sec_sparse"])
+            new = enc.sparse_picture_t(plan, form) / k["play"] - a * (50 * sec + k["sec_sparse"])
             expect(abs(new / old - 1) < 2e-4, f"slot {slot} {form}: {new:.0f} against {old:.0f}")
-            plan.page_ops = 3
             more = enc.sparse_picture_t(plan, form) - enc.sparse_picture_t(
                 sps.Plan(entries=g["entries"], list_sectors=g["list_sectors"],
-                         pixel_sectors=g["pixel_sectors"]), form)
-            expect(abs(more - k["play"] * a * 3 * k["page_t"]) < 1e-6, f"slot {slot} {form}: page ops {more}")
-            plan.page_ops = 0
+                         pixel_sectors=g["pixel_sectors"], page_ops=g["page_ops"] + 3), form)
+            expect(abs(more + k["play"] * a * 3 * k["page_t"]) < 1e-6, f"slot {slot} {form}: page ops {more}")
     print(f"    note: worst bench deviation {100 * worst:.2f} percent")
 
 
@@ -10402,7 +10400,8 @@ def t18_sparse3_parity():
     paths = {c: cache / f"VIDEO_{c}_ex.npz" for c in want}
     if not all(p.exists() for p in paths.values()):
         skip(f"extraction cache absent: {cache}")
-    proto = dict(te=92.83, play=1.0, page_t=0.0, pre_t=0.0, post_t=0.0, arm_t=0.0, poll_t=0.0,
+    proto = dict(te=92.83, tb=16.539, tf=30052.0, armed={"stereo": 1.06177, "mono": 1.00747},
+                 play=1.0, page_t=0.0, pre_t=0.0, post_t=0.0, arm_t=0.0, poll_t=0.0,
                  w2_t=None, path={}, pend_t=0.0, scr_t=0.0,
                  sec_sparse=720.0, sec_full=430.0, sec_none=200.0)
     for c, (fps, out) in want.items():

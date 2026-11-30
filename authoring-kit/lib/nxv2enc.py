@@ -5511,19 +5511,19 @@ def _encode_raw(ex, width, height, fps_val, out_path, *, surface="auto",
 
 
 # ---------------------------------------------------------------------
-# SPARSE TIMELINE. KQ decoder terms fitted at the KS3 bench sitting SPA1
-# 2026-11-27 (tests/core303/results/2026-11-27-ks3-legSPA1/fit.json, model
+# SPARSE TIMELINE. KQ decoder terms fitted at the KS3 bench sitting SPC1
+# 2026-11-30 (tests/core303/results/2026-11-30-ks3-legSPC1/fit.json, model
 # QA); section terms from the sparse frame routine's listing (src/video.asm
 # vid_spa_frame, spa_sec). Full pictures, sound reading, the per-frame
 # remainder and glue are the raw model's (raw_frame_t, RAW_K).
 # ---------------------------------------------------------------------
 SPARSE_K = dict(
-    te=74.83,            # T a list entry: the fit's 92.83 less the per-entry bound check
-    tb=16.539,           # T a card byte, the bench's sector open included
-    tf=30052.0,          # T a picture, fixed
+    te=70.50,            # T a list entry
+    tb=16.665,           # T a card byte, the bench's sector open included
+    tf=25293.0,          # T a picture, fixed: the fit's 28218 less its 9 page ops at page_t
     fast_open=104.0,     # T less a sector: the player's open (VR_ENT_FAST)
     open_t=50.0,         # T more a sector: spa_sec counts spaLeft
-    armed={"stereo": 1.06177, "mono": 1.00747},
+    armed={"stereo": 1.06182, "mono": 1.00767},
     play=1.03,           # kind 2 work over these terms: KS3 playback 2026-11-28 slips
     # the DEBUG player's section and switch path, unarmed CPU T measured on the clocked
     # machine (tests/sparse_contract.py, "sparse costs - pinned to the player")
