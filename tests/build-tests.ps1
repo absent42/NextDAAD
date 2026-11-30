@@ -6301,7 +6301,7 @@ if ($VidSparse) {
     $spLines = [ordered]@{}
     foreach ($k in @($spRes.Keys) + @($spAll.Keys) | Sort-Object) { $spLines[$k] = $(if ($spRes.Contains($k)) { $spRes[$k] } else { $spAll[$k] }) }
     $L = New-Object System.Collections.Generic.List[string]
-    $L.Add("# -VidSparse predictions, sd\VIDSP (encoder era $vidLegSettlementTag); direct, copper and next_window are compared on the DEBUG leg only")
+    $L.Add("# -VidSparse predictions, sd\VIDSP (encoder era $vidLegSettlementTag); the switch counts (direct, copper, next_window) are read on the DEBUG leg only")
     $L.Add('# late, direct, copper, next_window, screen_waits, palette_waits = the shipped (Release) build; dbg_* = the same for the DEBUG build - the DEBUG leg is compared against dbg_*')
     $L.Add('# route = sparse or allfull; fps = the header rate; frames = sections after the opening one; late = pictures painted past their due point (SPA middle field)')
     $L.Add('# on_time = share of pictures painted by their due time (sparse: unforced only); worst_late in periods')

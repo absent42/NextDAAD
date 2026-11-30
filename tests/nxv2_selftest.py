@@ -10876,23 +10876,65 @@ def t18_allfull_one_frame_first():
 
 @case(18, "allfull - no back-to-back kind 1")
 def t18_allfull_no_back_to_back():
-    # random cut patterns (fixed seed), every frame a cut candidate; 320x256 at 18.92 also leaves
-    # frames out for lateness. No two shown pictures in a row are kind 1, none waits on a palette.
+    # random cut patterns (fixed seed), every frame a cut candidate, at 25 fps: 320x192 keeps up,
+    # 320x256 does not (frames left out for lateness too). No two shown pictures in a row are
+    # kind 1, none waits on a palette.
     rng = np.random.default_rng(11)
     n = 10
     frames = _blocky(n, 3)
+    late_out = 0
     for t in range(6):
         cuts = sorted(int(c) for c in np.flatnonzero(rng.random(n) < (0.3 + 0.1 * t)) if c)
         scene_of = np.searchsorted(cuts, np.arange(n), side="right")
-        for fps, kw in ((18.92, {}), (18.92, {"transport_factor": 1.1}), (25.0, {})):
-            f = frames[:, :192] if fps == 25.0 else frames
-            tl = _walk(f, list(scene_of), fps=fps, all_full=True, **kw)
+        lone = {k for k in range(n) if (k == 0 or scene_of[k - 1] != scene_of[k])
+                and (k == n - 1 or scene_of[k + 1] != scene_of[k])}
+        for h in (192, 256):
+            tl = _walk(frames[:, :h], list(scene_of), fps=25.0, all_full=True)
             shown = [s for s in tl.sections[1:] if s.kind != 3]
             pairs = [a.src for a, b in zip(shown, shown[1:]) if a.kind == b.kind == 1]
+            none = [s.src for s in tl.sections[1:] if s.kind == 3]
+            late_out += len(set(none) - lone)
             expect(not pairs and tl.palette_waits == 0 and shown and shown[0].kind == 1
-                   and tl.left_out == n - len(shown),
-                   f"cuts {cuts} {fps} {kw}: kind 1 pairs at {pairs}, palette waits "
+                   and tl.left_out_frames == none and len(tl.sections) == n + 1,
+                   f"cuts {cuts} 320x{h}: kind 1 pairs at {pairs}, palette waits "
                    f"{tl.palette_waits}, kinds {[s.kind for s in tl.sections]}")
+    expect(late_out > 0, "no frame left out for lateness in any pattern")
+
+
+@case(18, "allfull - rollback over frames left out late")
+def t18_allfull_rollback_late():
+    # 320x256 at 25 is over its rate: frame 5 (scene 4-5) is left out late after the kind 1 at
+    # frame 4; frame 6 opens scene 6, so the rollback removes and re-walks both frames
+    rel = []
+    real = enc.SparseClock.none
+
+    def none(self, release):
+        rel.append(round(release / self.P, 6))
+        return real(self, release)
+    enc.SparseClock.none = none
+    try:
+        with _allfull_clip(320, 256, n=8, cuts=(4, 6)) as (ex, tl, buf, _raw, rep, _t):
+            pass
+    finally:
+        enc.SparseClock.none = real
+    expect(rel[:4] == [2, 5, 4, 5], f"kind 3 releases {rel}: frame 5 left out late, then frame 4 by the rule")
+    kinds = [k for k, _p, _x in _sections(buf)]
+    shown = [k for k in kinds[1:] if k != 3]
+    expect(kinds == [3, 1, 0, 3, 0, 3, 3, 1, 0] == [s.kind for s in tl.sections]
+           and len(kinds) == ex["nframes"] + 1 and shown[0] == 1
+           and not any(a == b == 1 for a, b in zip(shown, shown[1:])), f"kinds {kinds}")
+    expect(tl.left_out_frames == [2, 4, 5] and rep.sparse_left_out == kinds[1:].count(3) == 3
+           and tl.palette_waits == 0 and rep.sparse_palette_waits == 0,
+           f"left out {tl.left_out_frames}, report {rep.sparse_left_out}, waits {tl.palette_waits}")
+    real_b = ex["abytes_real"]
+    snd = _section_sound(buf, real_b)
+    expect(all(snd[i + 1] == ex["audio_bytes"][i * real_b:(i + 1) * real_b] for i in range(8)),
+           "a section's sound differs from its source frame's")
+    expect(len(list(dec._iter_sparse_frames(buf, enc.unpack_header(buf)))) == 9, "decode")
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "a.vid"
+        p.write_bytes(buf)
+        expect(dec.validate(p) == [], f"validate {dec.validate(p)}")
 
 
 @case(18, "allfull - steady timeline agrees with the price")
