@@ -5982,9 +5982,9 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
             work = c["full"][new_pal]
             picture = None
         else:
-            plan = sp.plan_picture(screens[slot], tgt, gap=sp.GAP)
-            ws = sparse_picture_t(plan, form, k_)
-            if c["full"][False] <= ws or plan.sectors > full_sectors:
+            plan = sp.plan_picture(screens[slot], tgt, gap=sp.GAP, height=h)
+            ws = sparse_picture_t(plan, form, k_) if plan is not None else None
+            if plan is None or c["full"][False] <= ws or plan.sectors > full_sectors:
                 kind, work, picture = sp.KIND_FULL, c["full"][False], None
             else:
                 kind, work, picture = sp.KIND_SPARSE, ws, sp.picture_bytes(plan)

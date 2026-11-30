@@ -116,18 +116,28 @@ def from_memory(surface, width, height):
     return s[x0:x0 + width, 0:height].copy()
 
 
-def _runs(pos, start, gap):
+def _runs(pos, start, gap, height=SURFACE_H, minlen=1):
     """Merged change runs from linear address `start`: changed bytes at most
-    `gap` apart join; runs never cross a page and are at most READ_MAX long."""
+    `gap` apart join; runs never cross a page and are at most READ_MAX long.
+    height < SURFACE_H: runs stay in one column's rows 0..height-1, each made
+    at least `minlen` long where the column allows."""
     i = int(np.searchsorted(pos, start))
+    short = height < SURFACE_H
+    low = start                                 # end of the last run
     while i < len(pos):
         a = int(pos[i])
-        page_end = (a // PAGE + 1) * PAGE
+        end = (a // SURFACE_H + 1) * SURFACE_H if short else (a // PAGE + 1) * PAGE
         b = a + 1
         i += 1
-        while i < len(pos) and pos[i] < page_end and pos[i] - (b - 1) <= max(gap, 1):
+        while i < len(pos) and pos[i] < end and pos[i] - (b - 1) <= max(gap, 1):
             b = int(pos[i]) + 1
             i += 1
+        if b - a < minlen:
+            col = a - a % SURFACE_H
+            b = min(col + height, a + minlen)
+            a = max(col, low, b - minlen)
+            i = int(np.searchsorted(pos, b))
+        low = b
         while a < b:
             n = min(READ_MAX, b - a)
             yield a, n
@@ -154,12 +164,12 @@ def _move(ops, lin, page, a, page_ops):
     return delta, page
 
 
-def _fill_sector(pos, flat, cursor, state, gap, page_ops):
+def _fill_sector(pos, flat, cursor, state, gap, page_ops, height=SURFACE_H, minlen=1):
     """One pixel sector from `cursor`: (ops, data, cursor, state); state is
     (linear position after the last read, page)."""
     ops, data, budget = [], bytearray(), SECTOR
     lin, page = state
-    for a, n in _runs(pos, cursor, gap):
+    for a, n in _runs(pos, cursor, gap, height, minlen):
         take = min(n, budget)
         skip, page = _move(ops, lin, page, a, page_ops)
         ops.append(("read", skip, take))
@@ -171,10 +181,13 @@ def _fill_sector(pos, flat, cursor, state, gap, page_ops):
     return ops, bytes(data), SURFACE, (lin, page)
 
 
-def plan_picture(hidden, tgt, gap=GAP, page_ops=True):
+def plan_picture(hidden, tgt, gap=GAP, page_ops=True, height=SURFACE_H):
     """The sparse picture turning `hidden` into `tgt`. A sector whose ops pass
     SECTOR_OPS is redone with the gap widened (2g + 1) until it fits.
-    page_ops=False: the part 2 list (old bench log refits only)."""
+    height < SURFACE_H: no read leaves rows 0..height-1 of its column; past a
+    column-wide gap, reads lengthen instead (doubling); None when no list fits
+    (the picture goes full). page_ops=False: the list without page ops (old
+    bench log refits only)."""
     hidden = np.ascontiguousarray(hidden, np.uint8).reshape(-1)
     flat = np.ascontiguousarray(tgt, np.uint8).reshape(-1)
     if hidden.size != SURFACE or flat.size != SURFACE:
@@ -182,15 +195,23 @@ def plan_picture(hidden, tgt, gap=GAP, page_ops=True):
     pos = np.flatnonzero(hidden != flat)
     plan = Plan()
     sectors = []                                # (ops, data) per pixel sector
+    height = int(height)
+    short = height < SURFACE_H
     cursor, state = 0, (0, 0)
     while cursor < SURFACE and np.searchsorted(pos, cursor) < len(pos):
-        g = gap
-        ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops)
+        g, m = gap, 1
+        ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops, height, m)
         if len(ops) > SECTOR_OPS:
             plan.widened += 1
             while len(ops) > SECTOR_OPS:
-                g = g * 2 + 1
-                ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops)
+                if short and g > SURFACE_H:     # one run a column already
+                    if m >= height:
+                        return None
+                    m = min(height, m * 2)
+                else:
+                    g = g * 2 + 1
+                ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops,
+                                                      height, m)
         sectors.append((ops, data))
         cursor, state = nxt, nstate
     if not sectors:                             # no change: an end op and one zero sector

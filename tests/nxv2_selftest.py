@@ -9618,6 +9618,53 @@ def t17_sparse3_read_in_page():
     expect(np.array_equal(sps.apply_picture(prev, sps.picture_bytes(plan)), tgt), "round trip")
 
 
+def _short_pair(sps, w, h, rng, dens=None, rows=None):
+    """A noisy picture and a change of it: random bits flipped at `dens`, or
+    every column's `rows` flipped (a horizontal edge moving)."""
+    pic = rng.integers(0, 256, (w, h), dtype=np.uint8)
+    prev = sps.to_memory(pic, w, h)
+    new = pic.copy()
+    if dens is not None:
+        new[rng.random((w, h)) < dens] ^= 1
+    else:
+        new[:, rows] ^= 1
+    return prev, sps.to_memory(new, w, h, base=prev)
+
+
+@case(17, "sparse3 layout - reads stay in a short picture")
+def t17_sparse3_short_picture():
+    import nxv2sparse as sps
+    rng = np.random.default_rng(31)
+    cases = [(320, 255, 0.05, None), (320, 252, 0.3, None), (320, 250, 0.3, None),
+             (320, 248, 0.5, None), (320, 200, 0.9, None), (320, 192, 0.1, None),
+             (280, 224, 0.1, None), (320, 136, 0.04, None), (320, 136, 0.008, None),
+             (320, 136, None, slice(70, 72)), (320, 64, 0.2, None), (320, 8, None, slice(3, 4))]
+    for w, h, dens, rows in cases:
+        tag = f"{w}x{h} {dens if rows is None else rows}"
+        prev, tgt = _short_pair(sps, w, h, rng, dens, rows)
+        plan = sps.plan_picture(prev, tgt, height=h)
+        expect(plan is not None, f"{tag}: no plan")
+        _sparse3_check_layout(sps, plan, tag)
+        out = sps.apply_picture(prev, sps.picture_bytes(plan), area=(w, h))
+        expect(np.array_equal(out, tgt), f"{tag}: round trip")
+        reads = [op for ch in plan.chunks for op in ch.ops if op[0] == "read"]
+        expect(plan.entries == len(reads), f"{tag}: entries {plan.entries}, list has {len(reads)}")
+    # the edge case widens past the column gap (120 unchanged rows under each column)
+    prev, tgt = _short_pair(sps, 320, 136, np.random.default_rng(5), rows=slice(70, 72))
+    expect(sps.plan_picture(prev, tgt, height=136).widened > 0, "edge: not widened")
+    # 256 high: the height changes nothing
+    import sparse_proto
+    for kind in ("tiny", "big"):
+        prev, tgt = sparse_proto.synthetic(kind)
+        expect(sps.picture_bytes(sps.plan_picture(prev, tgt, height=256))
+               == sps.picture_bytes(sps.plan_picture(prev, tgt)), f"{kind}: 256 high moved")
+    # 2 rows, every column changed: no list fits a sector, the caller sends it full
+    z = np.zeros((320, 256), np.uint8)
+    t = z.copy()
+    t[:, 0:2] = 1
+    expect(sps.plan_picture(z, t, height=2) is None, "2-row picture: a plan")
+
+
 @case(17, "sparse3 layout - refusals")
 def t17_sparse3_refusals():
     import nxv2sparse as sps
@@ -10468,6 +10515,40 @@ def t18_sparse3_encode_decodes():
                f"report {rep}")
         _first_three_full(tl, list(scene_of), "encode")
         expect("frames a second on average" in text, f"author line missing:\n{text}")
+
+
+@case(18, "sparse3 encode - short picture validates")
+def t18_sparse3_short_validates():
+    import nxv2sparse as sps
+    src = _raw_demo_src()
+    with tempfile.TemporaryDirectory() as td:
+        for w, h in ((320, 252), (320, 250)):
+            ex, _ = _quiet(enc._extract_source, str(src), w, h, 25.0, "00:00:00", "1.2", str(FFMPEG),
+                           None, raw=True, channels=2)
+            out = Path(td) / f"s{h}.vid"
+            _quiet(enc._encode_sparse, ex, w, h, 25.0, out, sound="stereo")
+            buf = out.read_bytes()
+            hdr = enc.unpack_header(buf)
+            kinds = [buf[start - 1] for *_x, start, _u in dec._iter_sparse_frames(buf, hdr)]
+            expect(sps.KIND_SPARSE in kinds, f"{w}x{h}: no sparse picture")
+            expect(dec.validate(out) == [], f"{w}x{h}: validate {dec.validate(out)}")
+            expect(len(list(dec.decode(out))) == hdr["frame_count"], f"{w}x{h}: decoded frame count")
+    # widening past the column gap at 320x136: an edge moving over a noisy picture
+    w, h = 320, 136
+    rng = np.random.default_rng(7)
+    pic = rng.integers(0, 256, (w, h), dtype=np.uint8)
+    s0 = sps.to_memory(pic, w, h)
+    nxt = pic.copy()
+    nxt[:, 60:62] ^= 0x11
+    plan = sps.plan_picture(s0, sps.to_memory(nxt, w, h, base=s0), height=h)
+    expect(plan is not None and plan.widened > 0, f"edge: plan {plan}")
+    full = (sps.KIND_FULL, pic.tobytes(), None)
+    buf, _ = _sparse_clip_bytes([(sps.KIND_NONE, b"", None), (sps.KIND_FULL_PAL, pic.tobytes(), bytes(512)),
+                                 full, full, (sps.KIND_SPARSE, sps.picture_bytes(plan), None)], w, h)
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "e.vid"
+        path.write_bytes(buf)
+        expect(dec.validate(path) == [], f"320x136 edge clip: validate {dec.validate(path)}")
 
 
 @case(18, "sparse3 timeline - prototype parity")
