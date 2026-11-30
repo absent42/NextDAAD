@@ -1257,7 +1257,8 @@ def spa_session(buf, w, h, ch, loop=False, passes=1, lines=311, line_t=1824, cop
     if loop:
         for _ in range(passes):
             sectors += [buf[:512]] + blocks(buf[512:])
-    _r, _n, real, padded = nxv2enc.audio_layout(25, ch, raw=True)
+    real = hdr["audio_bytes_per_frame"]
+    padded = nxv2enc.audio_pad_bytes(real, raw=True)
     sec = -(-w * h // 512)
     for name, v in (("l2BackBank", BACK_BANK), ("l2FrontBank", vc.FRONT_BANK),
                     ("vidStreaming", 0), ("vidDsCrcDue", 0), ("vidDsFrmBlk", 0),
@@ -3632,6 +3633,225 @@ def case_raw_no_copper():
             raise Fail(f"{'raw' if raw else 'delta'} session wrote {hw_writes(mc.nrlog)}")
 
 
+# --------------------------------------------------------------------------- all-full rates
+
+ALLFULL_N = 39                      # source frames: 40 sections with the opening one
+ALLFULL_PAINT_TOL = 1000            # T: a section's paint and glue against its target
+ALLFULL_LAG = 4                     # bytes: a release past the first section's lag
+ALLFULL_APART = 3                   # pictures whose return may be a step 3 pass apart
+_ALLFULL = {}
+
+
+def allfull_tl(fps, form, scene_of):
+    """nxv2enc.sparse_timeline(all_full=True) of 320x256 random frames, one scene id a frame."""
+    key = ("tl", fps, form, tuple(scene_of))
+    if key not in _ALLFULL:
+        rng = np.random.default_rng(len(scene_of))
+        frames = rng.integers(0, 256, (len(scene_of), 256, 320, 3), dtype=np.uint8)
+        _ALLFULL[key] = nxv2enc.sparse_timeline(frames, np.asarray(scene_of), form, fps=fps,
+                                                all_full=True)
+    return _ALLFULL[key]
+
+
+def allfull_buf(tl, hdr_fps=None):
+    """The file _encode_sparse writes for tl, each section's sound distinct; the header's
+    fps x 10 from hdr_fps when given."""
+    ch = 2 if tl.form == "stereo" else 1
+    _r, _n, real, padded = nxv2enc.audio_layout(tl.fps, ch, raw=True)
+    snd = bytes((j * 11 + j // 997 + 1) & 0x7F for j in range(tl.frames * real))
+    cap = nxv2enc.raw_layout(320, 256, 320)["cap_blocks"]
+    hdr = nxv2enc.pack_header(width=320, height=256, fps=hdr_fps or tl.fps, channels=ch,
+                              arate=15625, frame_count=tl.frames, audio_bytes_per_frame=real,
+                              ring_start_margin_blocks=cap, per_frame_cap_blocks=cap,
+                              raw_width=320, flags=0x13, sparse=True)
+    return hdr + b"".join(nxv2enc.sparse_sections(tl, snd, real, padded))
+
+
+def paced_labels():
+    return {S("vid_run.frameloop"): ("loop", None), S("vid_run.paced"): ("paced", None),
+            S("vid_run.rclamp"): ("rclamp", None)}
+
+
+def paint_t(r):
+    """{section: T from its release (vid_run.paced) to spa_post}."""
+    t0, out = {}, {}
+    for name, s, now, _c in r["marks"]:
+        if name == "paced":
+            t0.setdefault(s, now)
+        elif name == "spa_post" and s in t0:
+            out.setdefault(s, now - t0[s])
+    return out
+
+
+def glue_t(r):
+    """{section: T from its return to the frame loop to the next section's .frameloop}: the
+    sound staging and pump, the key check, which SparseClock counts in a picture's work."""
+    marks = [(n, s, t) for n, s, t, _c in r["marks"] if n in ("dec_ret", "loop")]
+    out = {}
+    for (n, s, t), (n2, s2, t2) in zip(marks, marks[1:]):
+        if n == "dec_ret" and n2 == "loop" and s2 == s + 1:
+            out.setdefault(s, t2 - t)
+    return out
+
+
+def machine_paint(fps, form):
+    """{kind: paint_t, "glue": glue_t} of an undelayed kind 1 and kind 0 section on the
+    clocked machine."""
+    key = ("paint", fps, form)
+    if key not in _ALLFULL:
+        tl = allfull_tl(fps, form, (0, 0, 0))
+        buf = allfull_buf(tl)
+        kw, _tpb = form_session(form)
+        mc, card, info = spa_session(buf, 320, 256, **kw)
+        labels = cost_labels(mc)
+        labels.update(paced_labels())
+        r = spa_run(mc, card, info, stop_loops=999, extra=labels)
+        p = paint_t(r)
+        _ALLFULL[key] = {1: p[1], 0: p[2], "glue": glue_t(r)[2]}
+    return _ALLFULL[key]
+
+
+def allfull_run(fps, form, scene_of, extra=None, hdr_fps=None, poke=None):
+    """allfull_tl's clip through vid_run on the clock, each picture's paint_t + glue_t made
+    the timeline's end - start by a delay, plus extra {section: T}; poke(mc)
+    after the open; cost_labels and vid_run.paced / .rclamp recorded. Cached without extra or
+    poke. -> dict(tl, buf, mc, card, info, r, kinds, model)."""
+    tl = allfull_tl(fps, form, scene_of)
+    buf = allfull_buf(tl, hdr_fps)
+    key = ("run", fps, form, tuple(scene_of), buf[:512])
+    if extra is None and poke is None and key in _ALLFULL:
+        return _ALLFULL[key]
+    mp = machine_paint(fps, form)
+    kw, _tpb = form_session(form)
+    mc, card, info = spa_session(buf, 320, 256, **kw)
+    if poke:
+        poke(mc)
+    delays, model = {}, {}
+    for i, s in enumerate(tl.sections):
+        if s.kind != sps.KIND_NONE:
+            # the machine's own T stands where it is the longer (unarmed, no card waits)
+            own = mp[s.kind] + mp["glue"]
+            model[i] = max(int(round(s.end - s.start)), own)
+            if own > 1.005 * (s.end - s.start):
+                raise Fail(f"{fps} {form}: section {i} machine paint {own} T, model "
+                           f"{s.end - s.start:.0f}")
+            delays[i] = model[i] - own + (extra or {}).get(i, 0)
+    labels = cost_labels(mc)
+    labels.update(paced_labels())
+    r = spa_run(mc, card, info, stop_loops=999, delays=delays, extra=labels)
+    out = dict(tl=tl, buf=buf, mc=mc, card=card, info=info, r=r, model=model,
+               kinds=tuple(s.kind for s in tl.sections))
+    if extra is None and poke is None:
+        _ALLFULL[key] = out
+    return out
+
+
+def check_allfull_steady(fps, form):
+    """A steady all-full clip at fps (ALLFULL_N full pictures, one scene) with the model's
+    paint times: the model leaves nothing out and has no late picture; the player shows every
+    picture (check_switches: outside rows y1..y2, one a window, three screens), each against
+    its due point (check_timing); no under-run, no SLIP, no vid_run.paced clamp of vidPaceRem,
+    no release later than the first's lag plus ALLFULL_LAG bytes; each section's paint and
+    glue its target; SwitchModel agrees on how, the write (AGREE_S) and the return
+    (AGREE_RET, or one step 3 pass for at most ALLFULL_APART pictures)."""
+    what = f"{fps} {form}"
+    x = allfull_run(fps, form, (0,) * ALLFULL_N)
+    tl, mc, info, r, buf, kinds = (x[k] for k in ("tl", "mc", "info", "r", "buf", "kinds"))
+    if kinds != (3, 1) + (0,) * (ALLFULL_N - 1) or tl.late or tl.left_out:
+        raise Fail(f"{what}: model kinds {kinds}, late {tl.late}, left out {tl.left_out}")
+    if r["why"] is None or r["why"][0] != "vid_run.restore" or x["card"].pos != len(
+            x["card"].stream) or r["urun"]:
+        raise Fail(f"{what}: ended {r['why']}, card at {x['card'].pos}, {r['urun']} under-runs")
+    check_switches(mc, r, info, ref_pictures(buf), what)
+    check_timing(mc, r, info, kinds, what)
+    check_counts(mc, r, kinds, info["nsec"], what)
+    names = [m[0] for m in r["marks"]]
+    if names.count("rclamp") or names.count("paced") < info["nsec"] - 1:
+        raise Fail(f"{what}: vid_run.paced {names.count('paced')} times, clamped "
+                   f"{names.count('rclamp')}")
+    p, g = paint_t(r), glue_t(r)
+    off = {s: (p[s] + g[s], t) for s, t in x["model"].items() if s in g
+           and abs(p[s] + g[s] - t) > ALLFULL_PAINT_TOL}
+    if off or len(g) < ALLFULL_N - 1:
+        raise Fail(f"{what}: paint + glue (machine, model) T {dict(list(off.items())[:4])}")
+    a = info["real"]
+    lag = {s: c - (s - 1) * a for name, s, _t, c in r["marks"] if name == "paced" and s > 0}
+    lag = [lag[s] for s in sorted(lag)]
+    if max(lag) > lag[0] + ALLFULL_LAG:
+        raise Fail(f"{what}: releases drift: bytes past (g - 1) periods {lag}")
+    k = (nxv2enc.sparse_form_k(nxv2enc.SPARSE_K, form) if pinned_image()
+         else player_costs(form))
+    out, rows = walk_sections(mc, r, kinds, info)
+    rows = model_rows((mc, info, r, out, rows), k)
+    hows = {h: sum(y[3] == h for y in rows) for h in ("direct", "copper", "next")}
+    # a due read can land one step 3 pass apart (the read phase; the first picture's
+    # passes are shorter, the stop key unarmed): its return then differs by that pass
+    apart = [y for y in rows if abs(y[5] - y[6]) > AGREE_RET
+             and abs(abs(y[5] - y[6]) - k["poll_t"]) <= AGREE_RET]
+    print(f"    {what}: {len(rows)} pictures {hows}, write within "
+          f"{max(abs(y[1] - y[2]) for y in rows):.0f} T, return within "
+          f"{max(abs(y[5] - y[6]) for y in rows if y not in apart):.0f} T, "
+          f"{len(apart)} a pass apart {[(y[0], round(y[5] - y[6])) for y in apart]}")
+    bad = [y for y in rows if y[3] != y[4] or abs(y[1] - y[2]) > AGREE_S
+           or (abs(y[5] - y[6]) > AGREE_RET and y not in apart)]
+    if bad or len(rows) < ALLFULL_N - 1 or len(apart) > ALLFULL_APART:
+        raise Fail(f"{what}: {len(rows)} pictures, disagreements (section, machine s, model s, "
+                   f"how, model how, machine ret, model ret): {bad[:4]}")
+
+
+def case_allfull_stereo():
+    """320x256 all-full at 18.92 fps stereo: check_allfull_steady."""
+    check_allfull_steady(18.92, "stereo")
+
+
+def case_allfull_mono():
+    """320x256 all-full at 20.27 fps mono (the DMA path): check_allfull_steady."""
+    check_allfull_steady(20.27, "mono")
+
+
+def case_allfull_cut_pair():
+    """Scene cuts on consecutive frames at 18.92 stereo with the model's paint times: the
+    timeline gives kinds 3, 1, 1, 0, 0 and one palette wait (section 2, section 1's copper
+    switch pending at its release); no NR $40, $41, $43, $44 write by the CPU while a
+    palette-carrying program is armed; every switch invariant holds; DEBUG spaWPal 1, SLIP 0."""
+    x = allfull_run(18.92, "stereo", (0, 1, 1, 1))
+    mc, r, info, buf, tl = x["mc"], x["r"], x["info"], x["buf"], x["tl"]
+    waits = [i for i, s in enumerate(tl.sections) if s.wait_pal > 0]
+    if x["kinds"] != (3, 1, 1, 0, 0) or tl.left_out or waits != [2]:
+        raise Fail(f"cut pair: model kinds {x['kinds']}, left out {tl.left_out}, palette "
+                   f"waits at {waits}")
+    sws = check_switches(mc, r, info, ref_pictures(buf), "cut pair")
+    check_counts(mc, r, x["kinds"], info["nsec"], "cut pair")
+    armed = []
+    for tp, words in mc.progs:
+        if cm.move(0x43, 0) >> 8 in [w >> 8 for w in words]:
+            b = [w & 0xFF for w in words if w >> 8 == NR_L2_BANK][0]
+            land = [t for t, v, *_ in sws if v == b and t > tp]
+            armed.append((tp, land[0] if land else 1 << 60))
+    for n, _v, _c, _s, t, src in mc.wlog:
+        if src == "cpu" and n in PAL_NRS and any(a < t < b for a, b in armed):
+            raise Fail(f"cut pair: NR ${n:02X} written by the CPU at {t} while a palette "
+                       f"program was armed {armed}")
+    if len(armed) < 2 or ("spaWPal" in SYMS and dbg(mc, "spaWPal") != 1):
+        raise Fail(f"cut pair: {len(armed)} palette programs, spaWPal {dbg(mc, 'spaWPal')}")
+
+
+def case_allfull_header_rate():
+    """The 18.92 stereo clip with its header fps x 10 at 189 and at 250: identical NR $12
+    changes (T, bank, writer), drain end and sound consumed."""
+    runs = [allfull_run(18.92, "stereo", (0,) * ALLFULL_N, hdr_fps=f) for f in (18.9, 25.0)]
+    off = nxv2enc.HDR_OFF_FPSX10
+    a, b = (x["buf"] for x in runs)
+    if (a[off], b[off]) != (189, 250) or a[:off] + a[off + 1:] != b[:off] + b[off + 1:]:
+        raise Fail(f"header rate: fps bytes {a[off]}, {b[off]}, or the clips differ elsewhere")
+    got = [([s[:3] for s in l2_switches(x["mc"])], x["r"]["restore_t"], x["r"]["consumed"])
+           for x in runs]
+    if not got[0][0] or got[0] != got[1]:
+        d = next((i for i, (p, q) in enumerate(zip(got[0][0], got[1][0])) if p != q), None)
+        raise Fail(f"header rate: {len(got[0][0])} and {len(got[1][0])} switches, first "
+                   f"difference at {d}; drain {got[0][1:]} against {got[1][1:]}")
+
+
 CASES = [
     (3, "installer entries", case_install),
     (3, "kq matches the reference", case_reference),
@@ -3694,6 +3914,10 @@ CASES = [
     (40, "cache flush - part switch cancels", case_pend_part),
     (40, "cache flush - boot clears it", case_pend_boot),
     (40, "cache flush - deferred load fails quietly", case_pend_fails),
+    (54, "allfull - 18.92 stereo steady", case_allfull_stereo),
+    (54, "allfull - 20.27 mono steady", case_allfull_mono),
+    (54, "allfull - cut pair", case_allfull_cut_pair),
+    (54, "allfull - header rate is display only", case_allfull_header_rate),
 ]
 
 def main():
