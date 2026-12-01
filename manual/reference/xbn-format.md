@@ -174,12 +174,6 @@ throughout.
 
 ## Limits
 
-- **16384 bytes (`$4000`) maximum**, header included, for the whole
-  `GAME.XBN` file.
-- **256 bytes maximum** for a single `SVC_GETMSG` result; longer
-  messages are truncated, not rejected.
-- **One `GAME.XBN` per game.** There is no per-part extern file - the
-  same binary stays loaded across every part switch.
-
-See [Limits](limits.md) for these alongside the interpreter's other
-size ceilings.
+The file size (16384 bytes), one `GAME.XBN` per game and the 256-byte
+`SVC_GETMSG` result are listed with every other ceiling in
+[Limits](limits.md#at-a-glance).

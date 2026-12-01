@@ -389,16 +389,9 @@ releases:</p>
 <code>SVC_FITWORD</code> (row 20); rows 0-9 kept their addresses and signatures
 throughout.</p>
 <h2 id="limits">Limits</h2>
-<ul>
-<li><strong>16384 bytes (<code>$4000</code>) maximum</strong>, header included, for the whole
-  <code>GAME.XBN</code> file.</li>
-<li><strong>256 bytes maximum</strong> for a single <code>SVC_GETMSG</code> result; longer
-  messages are truncated, not rejected.</li>
-<li><strong>One <code>GAME.XBN</code> per game.</strong> There is no per-part extern file - the
-  same binary stays loaded across every part switch.</li>
-</ul>
-<p>See <a href="limits.html">Limits</a> for these alongside the interpreter's other
-size ceilings.</p>
+<p>The file size (16384 bytes), one <code>GAME.XBN</code> per game and the 256-byte
+<code>SVC_GETMSG</code> result are listed with every other ceiling in
+<a href="limits.html#at-a-glance">Limits</a>.</p>
 </main>
 </body>
 </html>
