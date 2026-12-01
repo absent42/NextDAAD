@@ -1,0 +1,17 @@
+date: 2026-12-01
+board: ks3
+core: 3.03.03
+legs: LEGSFXPA (DEBUG, fixed interpreter), LEGSFXPB (DEBUG, interpreter before the fix - control); samples across parts
+stamp: 3855978 (branch sfx-part-cache, merged to main 9f8c3ef)
+nex_sha256: LEGSFXPA 69ea17cd928b9f002da05fcfd7cc9e7fba42c523116923580bacb3c637d2cdaa (= main d8bc92c DEBUG build); LEGSFXPB 271c692bceb2fa7c34e3a94dc839983b26dfb57c93e9c19ff0ba9f8b2285a7be (src/audio/streamfx.asm from 51e9b25)
+game_ddb_sha256: abaa86ed9af7762820971cb01699efc6eb76be83cc66912ff196d5eedb1f6b46 (tests/sfxparta.dsf, both legs)
+game2_ddb_sha256: f41e6b7abd84319ea2038bb88d925bd4079d2dafff111730fb6ffc95c6af2c25 (tests/sfxpartb.dsf, both legs)
+wav_sha256:
+  001.WAV 0d8f5df2caa4a60f8909ed836d9d8e1cb5348ad1c046ff0b611474d9d948f2ec (220 Hz, 1 s, COMPLETE)
+  002.WAV e8b06493b8f7cf63d71a7e905ed0bb6d6575bc67ed8ab303ff96552f08a6a4a2 (440 Hz loop, COMPLETE)
+  003.WAV 265dbdc1bdd698ef82d352b4ecc1c7e91ab94157e80882dbaac087f19a417020 (220 Hz, 3 s, STREAMING)
+  PART2\001.WAV 61823edb0278fb698891361c4470e6b9a417951d092f695a2b593b8726634319 (880 Hz, 1 s, COMPLETE)
+  PART2\003.WAV 2dea96bc21db9376bdd0c40273716b669712c72f6ba9b740138e0f1e6c01ad84 (880 Hz, 3 s, STREAMING)
+vid_sha256: 001.VID 3bb49926e8280a093aad083bb16ea5eedeeede85077c748cc3df2358d6b87ba3 (= authoring-kit/STARTER/VIDEO/001.vid)
+staged by: tests/build-tests.ps1 -SfxPart
+observation: by ear; no log on the card
