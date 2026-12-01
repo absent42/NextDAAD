@@ -398,6 +398,7 @@ without a word. Each warning names the line and the file:
 | `warning: MYGAME.CFG line 8 is not read: 'SET VIDOPTS_001 =--direct' - write it as SET NAME=value, with no space before the =` | A line the build cannot read, so it has no effect. |
 | `warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'` | The same name twice in one file. Only the last one counts; remove the other. |
 | `warning: VIDOPTS in MYGAME.CFG uses %VIDOPTS%, which the build does not expand - it is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line` | The build reads each value as written and does not expand a `%NAME%` in it, so `SET VIDOPTS=%VIDOPTS% --prefilter` does not add to an earlier `VIDOPTS`. Put all the options on one line. |
+| `ERROR: clip 001 has more than one source in VIDEO (001.mkv and 001.mp4) - keep one of them` | Two files in `VIDEO` give the same clip number, so the build stops rather than pick one. Keep one and move or delete the other. |
 
 A clip whose options give neither `--compressed` nor `--direct` takes
 the build's rule in section 2. To keep every clip compressed with no

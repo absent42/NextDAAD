@@ -483,6 +483,10 @@ without a word. Each warning names the line and the file:</p>
 <td><code>warning: VIDOPTS in MYGAME.CFG uses %VIDOPTS%, which the build does not expand - it is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line</code></td>
 <td>The build reads each value as written and does not expand a <code>%NAME%</code> in it, so <code>SET VIDOPTS=%VIDOPTS% --prefilter</code> does not add to an earlier <code>VIDOPTS</code>. Put all the options on one line.</td>
 </tr>
+<tr>
+<td><code>ERROR: clip 001 has more than one source in VIDEO (001.mkv and 001.mp4) - keep one of them</code></td>
+<td>Two files in <code>VIDEO</code> give the same clip number, so the build stops rather than pick one. Keep one and move or delete the other.</td>
+</tr>
 </tbody>
 </table>
 <p>A clip whose options give neither <code>--compressed</code> nor <code>--direct</code> takes

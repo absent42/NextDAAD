@@ -118,6 +118,17 @@ foreach ($file in $Config) {
 }
 if (-not $sources) { exit 0 }
 
+# Two sources for one clip number are refused, never picked between (kitmodel.duplicate_sources mirrors).
+$dupSources = $false
+foreach ($g in @($sources | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+    $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
+    [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
+    $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
+    Write-Host "ERROR: clip $($g.Name) has more than one source in VIDEO ($list) - keep one of them"
+    $dupSources = $true
+}
+if ($dupSources) { exit 1 }
+
 # Encoder GENERATION stamp, salted into the sidecar hash below. The
 # arg-vector hash alone cannot see encoder-INTERNAL output changes (a
 # re-tuned constant re-shapes the bytes with an identical CLI), so bump
@@ -586,7 +597,7 @@ if (-not $plan) { exit 0 }
 # and drifting from it; the fallback only matters if this script is run
 # directly rather than from BUILD.BAT.
 $ffmpeg = if ($env:FFMPEG) { $env:FFMPEG } else { Join-KitPath @($env:TOOLSDIR, 'ffmpeg', 'bin', "ffmpeg$ExeSuffix") }
-if (-not (Test-Path $ffmpeg)) {
+if (-not (Test-Path -LiteralPath $ffmpeg)) {
     Write-Host "ERROR: ffmpeg not found at $ffmpeg (needed to encode VIDEO\*.mp4)"
     Write-Host "       Download it - see tools\README.txt - or set FFMPEGDIR in"
     Write-Host "       CONFIG.BAT to an ffmpeg you already have installed"
@@ -614,7 +625,7 @@ foreach ($exe in $exeCandidates) {
     # >1MB check: a clone made without git-lfs leaves a tiny text
     # POINTER file at this path, not the real (5MB) launcher - skip it
     # and fall through to the Python script rather than "running" text.
-    if ((Test-Path $exe) -and (Get-Item $exe).Length -gt 1MB) { $enc = @($exe); break }
+    if ((Test-Path -LiteralPath $exe) -and (Get-Item -LiteralPath $exe).Length -gt 1MB) { $enc = @($exe); break }
 }
 if (-not $enc) {
     $py = Find-Python @('PIL', 'numpy')
@@ -648,8 +659,8 @@ foreach ($item in $plan) {
     & $enc[0] $enc[1..($enc.Length)] $clip.FullName $vid --ffmpeg $ffmpeg @encArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Host "ERROR: videnc failed on $($clip.Name)"
-        if (Test-Path $vid) { Remove-Item $vid -Force }
-        if (Test-Path $item.Sidecar) { Remove-Item $item.Sidecar -Force }
+        if (Test-Path -LiteralPath $vid) { Remove-Item -LiteralPath $vid -Force }
+        if (Test-Path -LiteralPath $item.Sidecar) { Remove-Item -LiteralPath $item.Sidecar -Force }
         exit 1
     }
     [IO.File]::WriteAllText($item.Sidecar, "$($item.Hash) $($item.SrcStamp)", [Text.Encoding]::ASCII)

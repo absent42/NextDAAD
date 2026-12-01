@@ -1,6 +1,7 @@
 """video.ps1 lines for config the build would otherwise pass over in silence:
 unknown or malformed VID keys, duplicates, per-clip keys with no source,
-VIDPROFILE beside VIDASPECT; and the cache rule for a replaced source."""
+VIDPROFILE beside VIDASPECT, two sources for one clip; the cache rule for a
+replaced source; paths with wildcard characters."""
 import os
 import shutil
 import subprocess
@@ -10,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from vidtune.kitmodel import (Clip, clip_state, config_warnings, parse_config,
-                              read_generation_stamp, source_stamp)
+from vidtune.kitmodel import (Clip, clip_state, config_warnings, duplicate_sources, list_clips,
+                              parse_config, read_generation_stamp, source_stamp)
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "authoring-kit" / "lib"
@@ -40,14 +41,21 @@ def _kit(tmp, lines, clips=("001",)):
     (tmp / "CONFIG.BAT").write_text("".join(l + "\r\n" for l in lines), newline="")
 
 
-def _run(tmp, env):
+def _run_any(tmp, env, src=None, ffmpeg=None):
+    """(exit code, stripped stdout lines, all output) of video.ps1 for the kit at tmp;
+    src: the game folder holding VIDEO (default tmp)."""
     sets = "".join(f"$env:{k}='{v}';" for k, v in env.items())
-    cmd = (f"$env:TOOLSDIR='tools'; $env:FFMPEG='{tmp / 'ffmpeg.exe'}';{sets}"
-           f"& '{tmp / 'lib' / 'video.ps1'}' -Src '{tmp}'; exit $LASTEXITCODE")
+    cmd = (f"$env:TOOLSDIR='tools'; $env:FFMPEG='{ffmpeg or tmp / 'ffmpeg.exe'}';{sets}"
+           f"& '{tmp / 'lib' / 'video.ps1'}' -Src '{src or tmp}'; exit $LASTEXITCODE")
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
                        cwd=tmp, capture_output=True, text=True, timeout=300)
-    assert r.returncode == 0, r.stdout + r.stderr
-    return [l.strip() for l in r.stdout.splitlines()]
+    return r.returncode, [l.strip() for l in r.stdout.splitlines()], r.stdout + r.stderr
+
+
+def _run(tmp, env):
+    code, out, text = _run_any(tmp, env)
+    assert code == 0, text
+    return out
 
 
 def test_config_keys_the_build_would_ignore(tmp_path):
@@ -132,3 +140,58 @@ def test_append_idiom_is_named_not_expanded(tmp_path):
             "is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line")
     assert out[0] == line and not [l for l in out if "more than once" in l], out
     assert config_warnings(tmp_path / "CONFIG.BAT", {"001"}) == [line]
+
+
+@pytest.mark.parametrize("extra, line", [
+    (("001.mkv",), "ERROR: clip 001 has more than one source in VIDEO (001.mkv and 001.mp4) - "
+                   "keep one of them"),
+    (("1.mp4",), "ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 1.mp4) - "
+                 "keep one of them"),
+    (("001.mkv", "1.mkv"), "ERROR: clip 001 has more than one source in VIDEO (001.mkv, 001.mp4 "
+                           "and 1.mkv) - keep one of them"),
+])
+def test_two_sources_for_one_clip_are_refused(tmp_path, extra, line):
+    _kit(tmp_path, [], clips=("001", "002"))
+    for name in extra:
+        (tmp_path / "VIDEO" / name).write_bytes(b"x")
+    code, out, text = _run_any(tmp_path, {})
+    assert code == 1 and out == [line], text
+    assert not list((tmp_path / "VIDEO").glob("*.vid"))
+    # vidtune shows the same line with its config notes
+    assert duplicate_sources(list_clips(tmp_path)) == [line]
+
+
+def test_one_source_per_clip_has_no_refusal(tmp_path):
+    _kit(tmp_path, [], clips=("001", "002"))
+    assert duplicate_sources(list_clips(tmp_path)) == []
+    assert len(_encodes(_run(tmp_path, {}))) == 2
+
+
+FAILING_VIDENC = (
+    "import sys\n"
+    "from pathlib import Path\n"
+    "Path(sys.argv[2]).write_bytes(b'PART')\n"
+    "sys.exit(1)\n"
+)
+
+
+def test_wildcard_characters_in_paths(tmp_path):
+    # [ ] in the game folder and the ffmpeg folder are names, not patterns
+    _kit(tmp_path, [], clips=())
+    src = tmp_path / "my [game]"
+    (src / "VIDEO").mkdir(parents=True)
+    (src / "VIDEO" / "001.mp4").write_bytes(b"x")
+    ff = tmp_path / "ff [1]" / "ffmpeg.exe"
+    ff.parent.mkdir()
+    ff.write_bytes(b"x")
+    vid, side = src / "VIDEO" / "001.vid", src / "VIDEO" / "001.vid.args"
+    code, out, text = _run_any(tmp_path, {}, src=src, ffmpeg=ff)
+    assert code == 0 and len(_encodes(out)) == 1, text
+    assert vid.read_bytes() == b"FAKEVID" and side.is_file()
+    assert _encodes(_run_any(tmp_path, {}, src=src, ffmpeg=ff)[1]) == []
+    # a failed encode removes its partial clip and sidecar
+    (src / "VIDEO" / "001.mp4").write_bytes(b"another clip")
+    (tmp_path / "lib" / "videnc.py").write_text(FAILING_VIDENC)
+    code, out, text = _run_any(tmp_path, {}, src=src, ffmpeg=ff)
+    assert code == 1 and "ERROR: videnc failed on 001.mp4" in out, text
+    assert not vid.exists() and not side.exists()

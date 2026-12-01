@@ -214,6 +214,20 @@ def list_clips(src_root):
     return clips
 
 
+def duplicate_sources(clips):
+    """video.ps1's refusal lines for a clip number with more than one source."""
+    by_num = {}
+    for c in clips:
+        by_num.setdefault(c.num3, []).append(c.mp4.name)
+    out = []
+    for num, names in sorted(by_num.items()):
+        if len(names) > 1:
+            names = sorted(names, key=str.upper)
+            out.append(f"ERROR: clip {num} has more than one source in VIDEO "
+                       f"({', '.join(names[:-1])} and {names[-1]}) - keep one of them")
+    return out
+
+
 _STAMP_RE = re.compile(r"^\$encoderGeneration = '([A-Za-z0-9]+)'", re.MULTILINE)
 
 

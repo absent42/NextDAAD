@@ -55,8 +55,8 @@ from .configwrite import (ConfigConflict, LocalOverride, StarterProtected,
                           write_vidopts_line)
 from .encoderun import (EncodeJob, encoder_warnings, resolve_encoder, summarize_report,
                         videnc_names)
-from .kitmodel import (KitConfig, clip_state, config_warnings, game_paths, list_clips,
-                       parse_config, read_generation_stamp)
+from .kitmodel import (KitConfig, clip_state, config_warnings, duplicate_sources, game_paths,
+                       list_clips, parse_config, read_generation_stamp)
 from .preview import (extract_source, probe_banner, probe_source_aspect, probe_source_seconds,
                       sound_form)
 from .previewpane import PreviewPane, SOURCE_PREVIEW_HINT
@@ -1283,7 +1283,7 @@ class MainWindow(QMainWindow):
         self._banner.setVisible(False)
         self._banner.setText("")
         notes = config_warnings(self.kit_root / "CONFIG.BAT", {c.num3 for c in self.clips},
-                                game_cfg=self.game_cfg)
+                                game_cfg=self.game_cfg) + duplicate_sources(self.clips)
         self._config_notes.setText("\n".join(notes))
         self._config_notes.setVisible(bool(notes))
         self.clip_list.clear()
