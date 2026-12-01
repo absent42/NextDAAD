@@ -1629,14 +1629,14 @@ function Assert-ManualIndexed {
     # build-out; the reverse would block incremental work.
     $src = Join-Path $root 'manual'
     if (-not (Test-Path $src)) { return }
-    $indexPath = Join-Path $src 'index.md'
-    if (-not (Test-Path $indexPath)) { throw "manual: no index.md" }
+    $indexPath = Join-Path $src 'introduction.md'
+    if (-not (Test-Path $indexPath)) { throw "manual: no introduction.md" }
     $index = Get-Content $indexPath -Raw
     foreach ($md in Get-ChildItem $src -Recurse -Filter *.md) {
-        if ($md.Name -eq 'index.md') { continue }
+        if ($md.Name -eq 'introduction.md') { continue }
         $rel = ($md.FullName.Substring($src.Length + 1) -replace '\\', '/')
         if ($index -notmatch [regex]::Escape($rel)) {
-            throw "manual: $rel is not linked from index.md - add it or nobody will find it"
+            throw "manual: $rel is not linked from introduction.md - add it or nobody will find it"
         }
     }
 }

@@ -1,6 +1,6 @@
 # Getting started
 
-This page has moved:
+This page has moved. Start at the [Introduction](introduction.md), then:
 
 - [Installing the kit](installing.md) - what you need, Windows and Linux setup, tools you already have
 - [Your first game](first-game.md) - your game folder, starting a game, building and running, what comes out

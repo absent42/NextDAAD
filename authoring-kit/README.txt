@@ -1,7 +1,7 @@
 NextDAAD Authoring Kit
 ======================
 
-Open docs\index.html for the manual.
+Open docs\introduction.html for the manual.
 
 AI coding assistants: see AGENTS.md. The skills are in .agents\skills\.
 
