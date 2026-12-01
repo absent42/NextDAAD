@@ -501,57 +501,9 @@ running at. A game knows its own width because it chose it with `GFX n
 
 ## GFX sub-commands
 
-`GFX n s` takes the sub-command in its **second** parameter, `s`. There
-are no symbolic names for these - DAAD Ready's Appendix D covers `SFX`
-and `MOUSE` only - so write the number.
-
-For every sub-command except 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19,
-20, 21, 22, 23, 24 and 25 the first parameter `n` is ignored: the buffer
-operations act on the whole surface and take no argument. For 9, 10 and
-11, `n` is a flag number, the first of a group of flags carrying the
-parameters; for 8 it is the X position in 8-pixel steps and for 15 the Y position in
-pixels; for 13 and 14, `n` is the video number; for 16, it is the
-font number; for 17, it is the layer-order selector; for 18, it is the
-text width selector; for 19 and 21, it is the sprite set number; for 20,
-it is the first of four flags carrying the set number and position; for
-22 it is a tile number, for 23 a frame count, for 24 an ink and for 25 a
-paper colour (26 ignores it).
-
-"Front" is the surface you can see; "back" is the off-screen one you
-draw into. A sub-command that is not in the table below is accepted and
-does nothing at all, so a game that uses one still runs (a DEBUG build
-prints a marker). That covers everything from 28 up.
-
-| s | Behaviour on this target |
-|---|---------------------------|
-| 0 | Copy the back surface onto the front one, in place. What you drew off-screen becomes visible; the two surfaces keep their identities. If a picture is staged behind a pending reveal (drawn while sub 4's buffer mode was open, below), the copy also applies its palette - but the copy is progressive, not atomic, and does not change surface resolution, so it does not support revealing a staged picture whose resolution differs from the one currently on screen. Use 2 for that case. |
-| 1 | Copy the front surface onto the back one, in place - the reverse of 0. |
-| 2 | Swap the front and back surfaces, and show the new front immediately. Nothing is copied, so this is the cheap way to present an off-screen frame. If a picture is staged behind a pending reveal, the swap lands the surface, its resolution and its palette together, atomically - this is the clean reveal, and the only supported way (besides re-issuing `DISPLAY`) to reveal a staged picture whose resolution differs from the one currently on screen. |
-| 3 | Graphics write to the physical screen - the default. `PICTURE`/`DISPLAY` draw and reveal on the visible surface directly; nothing is staged. Also closes buffer mode opened by sub 4. |
-| 4 | Graphics write to the back buffer. `DISPLAY 0` stages the incoming picture's pixels and palette into the hidden surface only - the screen stays exactly as it was until a reveal (sub 0 or 2, above). |
-| 5 | Clear the front surface - the visible one - in place. |
-| 6 | Clear the back surface. |
-| 7 | Clear both Layer 2 surfaces, the front and the back, in one call - the same as 5 followed by 6. `n` is ignored. See [Positioned pictures](#positioned-pictures). |
-| 8 | Arm a position override: the next `DISPLAY 0` draws its picture with the X position set to `n * 8` pixels. Takes indirection. See [Positioned pictures](#positioned-pictures). |
-| 9 | Set one Layer 2 palette entry from flags. Flag `n` holds the palette index, flags `n+1`, `n+2` and `n+3` hold red, green and blue as 0-255; the Next keeps the top three bits of each channel. Index 255 is the reserved transparent entry and is ignored, and a colour that would make the entry transparent is nudged one green step, exactly as the picture loader does. The entry lands in the palette the display shows, or in the staged palette while a `DISPLAY 0` reveal is pending under sub 4. `n` above 252 is ignored. See [Colour cycling and palette entries](#colour-cycling-and-palette-entries). |
-| 10 | Read one Layer 2 palette entry into flags: flag `n` holds the index, flags `n+1`, `n+2` and `n+3` receive red, green and blue as 0, 32, 64 ... 224 - three bits per channel, shifted up. Same bank rule as 9; index 255 is allowed and reads the transparent colour. `n` above 252 is ignored. |
-| 11 | Start colour cycling. Flag `n` holds the first palette index, `n+1` the last, `n+2` the frames per step. Every `frames` frames the entries from first to last shift one index down: entry first takes entry first+1's colour, and entry last takes what entry first had. Nothing starts when frames is 0, when last is not above first, or when `n` is above 253; a last index of 255 is treated as 254. Starting while a cycle runs replaces it. See [Colour cycling and palette entries](#colour-cycling-and-palette-entries). |
-| 12 | Stop colour cycling. `n` is ignored. The palette stays exactly where the last step left it. |
-| 13 | Play video `n` (`NNN.VID`) once. Identical to `SFX n 9` (`PLAYFLI`). See [Video](video.md). |
-| 14 | As 13, looped until a key is pressed. Identical to `SFX n 10` (`PLAYFLIL`). |
-| 15 | Arm a position override: the next `DISPLAY 0` draws its picture with the Y position set to `n` pixels. Together with 8, an axis you did not set is 0. See [Positioned pictures](#positioned-pictures). |
-| 16 | Install font `n`. `n` 0 is the base font - the embedded table, then `FONT.CHR` over it if one exists; 1-9 select `FONT1.CHR` to `FONT9.CHR`. A missing or wrong-size file is a silent no-op - the previously-installed font stays. See [Fonts](fonts.md). |
-| 17 | Text layer order. `n` 0 puts the picture on top (Layer 2 above the tilemap - the default, and what every existing game gets); `n` 1 puts the text layer on top. `n` 2 and above is a no-op - the previously-set order stays. See [Text over a picture](#text-over-a-picture) above for the transparent-paper technique this enables. |
-| 18 | Text mode width. `n` 0 selects 80x32 single-width text (the default); `n` 1 selects 40x32 double-width text. A same-width call does nothing. Switching resets the layout: the screen clears, all 8 windows reset to full screen at the new width, a pending word-wrap fragment is discarded, and every window's cursor homes - re-issue `WINAT`/`WINSIZE` after switching if your game uses custom windows. Every window keeps its `INK`, `PAPER` and `MODE`, and the cleared screen takes window 0's paper, so a blue screen stays blue (`PAPER 227` in window 0 clears to transparent). `n` 2 and above is a no-op. See [40-column games](#40-column-games) below. |
-| 19 | Start animated sprite set `n` (0-254) at the position baked into `NNN.ANI`. A set already running restarts from its first frame. Silently ignored when the file is missing or the set does not fit beside what is already running. See [Animated sprites](sprites.md). |
-| 20 | As 19, taking the set number from flag `n`, X from flags `n+1` (low) and `n+2` (high), Y from flag `n+3`. The flags are read once and never reserved. `n` above 252 is ignored. See [Animated sprites](sprites.md). |
-| 21 | Stop sprite set `n` and free its space; `n` 255 stops every set. Stopping a set that is not running does nothing. See [Animated sprites](sprites.md). |
-| 22 | Parser cursor glyph. `n` 0 is the default block - the cell at the insertion point drawn with the window's ink and paper swapped; 1-255 is the tile drawn after the typed text, the same number a printed character carries (32-127 ASCII, 128-255 the upper charset), taken as is - the window's upper-charset mode does not shift it, so the upper-charset underscore is 223. See [Parser cursor](#parser-cursor) below. |
-| 23 | Parser cursor blink. `n` 0 is steady (the default); 1-255 shows the cursor for `n` frames and hides it for `n`, at 50 or 60 frames a second by the machine's timing mode - `GFX 25 23` is a half-second blink at 50 Hz. Every keypress restarts the visible phase. |
-| 24 | Parser cursor ink `n`, any colour `INK` takes. Independent of 25: set alone, the paper still follows the window. |
-| 25 | Parser cursor paper `n`, any colour `PAPER` takes, including 227 for a see-through cursor over a picture. |
-| 26 | Parser cursor colours follow the window again (the default). `n` is ignored. |
-| 27 | Cancel an armed position override from 8 or 15 without drawing. `n` is ignored. `RESTART`, `LOAD` and part switches do not cancel an override; this does. |
+Every `GFX` value is listed, with what its first parameter means, in
+[Condacts on the Next](reference/condacts.md#gfx). The notes below
+cover the layer order and the text width.
 
 Sub 17 composes the layer priority only - it never enables or disables
 Layer 2, so it cannot bring back a picture surface the game has hidden.

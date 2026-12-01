@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Condacts on the Next - NextDAAD</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<h1 id="condacts-on-the-next">Condacts on the Next</h1>
+<p>Every value of the four condacts whose second parameter selects what
+they do here: <code>GFX</code>, <code>SFX</code>, <code>MOUSE</code> and <code>EXTERN</code>. Each row says what the
+value does; the page it links to explains how to use it.</p>
+<p><a href="https://www.ngpaws.com/daadready/doc_en.html">DAAD Ready's manual</a>
+lists, in its Appendix D, symbolic names for the sub-command argument
+of <code>SFX</code> and <code>MOUSE</code> (<code>PLAYSFX</code>, <code>SHOWMS</code>, and so on). The bundled ndrc
+compiler predefines every one of them, and a DSF written with the
+symbolic form compiles byte-identical to the same DSF written with the
+raw number - use whichever reads better. <code>GFX</code> has no symbolic names, so
+write the number. <strong>Typo warning:</strong> the DAAD Ready manual's own
+Appendix D table names <code>SFX</code> value 10 <code>FPLAYFLIL</code>. That is a
+documentation typo - <code>FPLAYFLIL</code> does not compile. The compiler defines
+<code>PLAYFLI</code> (9) and <code>PLAYFLIL</code> (10).</p>
+<h2 id="gfx">GFX</h2>
+<p><code>GFX n s</code> takes the sub-command in its <strong>second</strong> parameter, <code>s</code>; each
+row says what the first parameter, <code>n</code>, means for it. "Front" is the
+surface you can see; "back" is the off-screen one you draw into.</p>
+<table>
+<thead>
+<tr>
+<th>s</th>
+<th>What it does</th>
+<th>See</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Copy the back surface onto the front one, in place. What you drew off-screen becomes visible; the two surfaces keep their identities. If a picture is staged behind a pending reveal (drawn while sub 4's buffer mode was open), the copy also applies its palette - but the copy is progressive, not atomic, and does not change surface resolution, so it does not support revealing a staged picture whose resolution differs from the one currently on screen. Use 2 for that case. <code>n</code> is ignored.</td>
+<td><a href="../graphics.html#parser-cursor">Graphics</a> (buffer mode)</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Copy the front surface onto the back one, in place - the reverse of 0. <code>n</code> is ignored.</td>
+<td></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Swap the front and back surfaces, and show the new front immediately. Nothing is copied, so this is the cheap way to present an off-screen frame. If a picture is staged behind a pending reveal, the swap lands the surface, its resolution and its palette together, atomically - this is the clean reveal, and the only supported way (besides re-issuing <code>DISPLAY</code>) to reveal a staged picture whose resolution differs from the one currently on screen. <code>n</code> is ignored.</td>
+<td><a href="../graphics.html#parser-cursor">Graphics</a> (buffer mode)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Graphics write to the physical screen - the default. <code>PICTURE</code>/<code>DISPLAY</code> draw and reveal on the visible surface directly; nothing is staged. Also closes buffer mode opened by sub 4. <code>n</code> is ignored.</td>
+<td></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Graphics write to the back buffer. <code>DISPLAY 0</code> stages the incoming picture's pixels and palette into the hidden surface only - the screen stays exactly as it was until a reveal (sub 0 or 2). <code>n</code> is ignored.</td>
+<td><a href="../graphics.html#parser-cursor">Graphics</a> (buffer mode)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Clear the front surface - the visible one - in place. <code>n</code> is ignored.</td>
+<td></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Clear the back surface. <code>n</code> is ignored.</td>
+<td></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Clear both Layer 2 surfaces, the front and the back, in one call - the same as 5 followed by 6. <code>n</code> is ignored.</td>
+<td><a href="../graphics.html#positioned-pictures">Positioned pictures</a></td>
+</tr>
+<tr>
+<td>8</td>
+<td>Arm a position override: the next <code>DISPLAY 0</code> draws its picture with the X position set to <code>n * 8</code> pixels. Takes indirection.</td>
+<td><a href="../graphics.html#drawing-at-a-different-place">Positioned pictures</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td>Set one Layer 2 palette entry from flags. Flag <code>n</code> holds the palette index, flags <code>n+1</code>, <code>n+2</code> and <code>n+3</code> hold red, green and blue as 0-255; the Next keeps the top three bits of each channel. Index 255 is the reserved transparent entry and is ignored, and a colour that would make the entry transparent is nudged one green step, exactly as the picture loader does. The entry lands in the palette the display shows, or in the staged palette while a <code>DISPLAY 0</code> reveal is pending under sub 4. <code>n</code> above 252 is ignored.</td>
+<td><a href="../graphics.html#colour-cycling-and-palette-entries">Colour cycling and palette entries</a></td>
+</tr>
+<tr>
+<td>10</td>
+<td>Read one Layer 2 palette entry into flags: flag <code>n</code> holds the index, flags <code>n+1</code>, <code>n+2</code> and <code>n+3</code> receive red, green and blue as 0, 32, 64 ... 224 - three bits per channel, shifted up. Same bank rule as 9; index 255 is allowed and reads the transparent colour. <code>n</code> above 252 is ignored.</td>
+<td><a href="../graphics.html#colour-cycling-and-palette-entries">Colour cycling and palette entries</a></td>
+</tr>
+<tr>
+<td>11</td>
+<td>Start colour cycling. Flag <code>n</code> holds the first palette index, <code>n+1</code> the last, <code>n+2</code> the frames per step. Every <code>frames</code> frames the entries from first to last shift one index down: entry first takes entry first+1's colour, and entry last takes what entry first had. Nothing starts when frames is 0, when last is not above first, or when <code>n</code> is above 253; a last index of 255 is treated as 254. Starting while a cycle runs replaces it.</td>
+<td><a href="../graphics.html#colour-cycling-and-palette-entries">Colour cycling and palette entries</a></td>
+</tr>
+<tr>
+<td>12</td>
+<td>Stop colour cycling. <code>n</code> is ignored. The palette stays exactly where the last step left it.</td>
+<td></td>
+</tr>
+<tr>
+<td>13</td>
+<td>Play video <code>n</code> (<code>NNN.VID</code>) once. Identical to <code>SFX n 9</code> (<code>PLAYFLI</code>).</td>
+<td><a href="../video.html">Video</a></td>
+</tr>
+<tr>
+<td>14</td>
+<td>As 13, looped until a key is pressed. Identical to <code>SFX n 10</code> (<code>PLAYFLIL</code>).</td>
+<td><a href="../video.html">Video</a></td>
+</tr>
+<tr>
+<td>15</td>
+<td>Arm a position override: the next <code>DISPLAY 0</code> draws its picture with the Y position set to <code>n</code> pixels. Together with 8, an axis you did not set is 0.</td>
+<td><a href="../graphics.html#drawing-at-a-different-place">Positioned pictures</a></td>
+</tr>
+<tr>
+<td>16</td>
+<td>Install font <code>n</code>. <code>n</code> 0 is the base font - the embedded table, then <code>FONT.CHR</code> over it if one exists; 1-9 select <code>FONT1.CHR</code> to <code>FONT9.CHR</code>. A missing or wrong-size file is a silent no-op - the previously-installed font stays.</td>
+<td><a href="../fonts.html#numbered-fonts-and-switching-at-runtime">Fonts</a></td>
+</tr>
+<tr>
+<td>17</td>
+<td>Text layer order. <code>n</code> 0 puts the picture on top (Layer 2 above the tilemap - the default); <code>n</code> 1 puts the text layer on top. <code>n</code> 2 and above is a no-op - the previously-set order stays.</td>
+<td><a href="../graphics.html#text-over-a-picture">Text over a picture</a></td>
+</tr>
+<tr>
+<td>18</td>
+<td>Text mode width. <code>n</code> 0 selects 80x32 single-width text (the default); <code>n</code> 1 selects 40x32 double-width text. A same-width call does nothing. Switching resets the layout: the screen clears, all 8 windows reset to full screen at the new width, a pending word-wrap fragment is discarded, and every window's cursor homes - re-issue <code>WINAT</code>/<code>WINSIZE</code> after switching if your game uses custom windows. Every window keeps its <code>INK</code>, <code>PAPER</code> and <code>MODE</code>, and the cleared screen takes window 0's paper, so a blue screen stays blue (<code>PAPER 227</code> in window 0 clears to transparent). <code>n</code> 2 and above is a no-op.</td>
+<td><a href="../graphics.html#40-column-games">40-column games</a></td>
+</tr>
+<tr>
+<td>19</td>
+<td>Start animated sprite set <code>n</code> (0-254) at the position baked into <code>NNN.ANI</code>. A set already running restarts from its first frame. Silently ignored when the file is missing or the set does not fit beside what is already running.</td>
+<td><a href="../sprites.html">Animated sprites</a></td>
+</tr>
+<tr>
+<td>20</td>
+<td>As 19, taking the set number from flag <code>n</code>, X from flags <code>n+1</code> (low) and <code>n+2</code> (high), Y from flag <code>n+3</code>. The flags are read once and never reserved. <code>n</code> above 252 is ignored.</td>
+<td><a href="../sprites.html">Animated sprites</a></td>
+</tr>
+<tr>
+<td>21</td>
+<td>Stop sprite set <code>n</code> and free its space; <code>n</code> 255 stops every set. Stopping a set that is not running does nothing.</td>
+<td><a href="../sprites.html">Animated sprites</a></td>
+</tr>
+<tr>
+<td>22</td>
+<td>Parser cursor glyph. <code>n</code> 0 is the default block - the cell at the insertion point drawn with the window's ink and paper swapped; 1-255 is the tile drawn after the typed text, the same number a printed character carries (32-127 ASCII, 128-255 the upper charset), taken as is - the window's upper-charset mode does not shift it, so the upper-charset underscore is 223.</td>
+<td><a href="../graphics.html#parser-cursor">Parser cursor</a></td>
+</tr>
+<tr>
+<td>23</td>
+<td>Parser cursor blink. <code>n</code> 0 is steady (the default); 1-255 shows the cursor for <code>n</code> frames and hides it for <code>n</code>, at 50 or 60 frames a second by the machine's timing mode - <code>GFX 25 23</code> is a half-second blink at 50 Hz. Every keypress restarts the visible phase.</td>
+<td><a href="../graphics.html#parser-cursor">Parser cursor</a></td>
+</tr>
+<tr>
+<td>24</td>
+<td>Parser cursor ink <code>n</code>, any colour <code>INK</code> takes. Independent of 25: set alone, the paper still follows the window.</td>
+<td><a href="../graphics.html#parser-cursor">Parser cursor</a></td>
+</tr>
+<tr>
+<td>25</td>
+<td>Parser cursor paper <code>n</code>, any colour <code>PAPER</code> takes, including 227 for a see-through cursor over a picture.</td>
+<td><a href="../graphics.html#parser-cursor">Parser cursor</a></td>
+</tr>
+<tr>
+<td>26</td>
+<td>Parser cursor colours follow the window again (the default). <code>n</code> is ignored.</td>
+<td><a href="../graphics.html#parser-cursor">Parser cursor</a></td>
+</tr>
+<tr>
+<td>27</td>
+<td>Cancel an armed position override from 8 or 15 without drawing. <code>n</code> is ignored. <code>RESTART</code>, <code>LOAD</code> and part switches do not cancel an override; this does.</td>
+<td><a href="../graphics.html#drawing-at-a-different-place">Positioned pictures</a></td>
+</tr>
+</tbody>
+</table>
+<p>A sub-command not in the table - everything from 28 up - is accepted
+and does nothing at all, so a game that uses one still runs (a DEBUG
+build prints a marker).</p>
+<h2 id="sfx">SFX</h2>
+<p><code>SFX n s</code>: <code>n</code> is the sample, song or video number, <code>s</code> the
+sub-command.</p>
+<table>
+<thead>
+<tr>
+<th>s</th>
+<th>Symbol</th>
+<th>What it does</th>
+<th>See</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>PLAYSFX</code></td>
+<td>Play <code>NNN.WAV</code> once. If no matching WAV exists, the same number plays as an AY sound effect from the effects bank instead. Numbers 1-254 may resolve to a WAV or fall back to an AY effect; 255 is reserved and always plays from the AY effects bank.</td>
+<td><a href="../audio.html#digital-samples">Digital samples</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>PLAYSFXL</code></td>
+<td>As 1, looped.</td>
+<td></td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>PLAYSFXF</code></td>
+<td>Same as <code>PLAYSFX</code> (1) - the DOS-specific file-rate byte does not exist in this toolchain's DDB output, so the WAV's own header rate plays.</td>
+<td></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>PLAYSFXFL</code></td>
+<td>Same as <code>PLAYSFXL</code> (2), for the same reason.</td>
+<td></td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>STOPSFX</code></td>
+<td>Stop whichever effect kind is currently active (sample and AY), and release both channel reservations. Also resets both channels' volume and pan to full volume and centre.</td>
+<td><a href="../audio.html#two-sample-channels">Two sample channels</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>PLAYDRO</code></td>
+<td>Play music once - a GAME-numbered AYS stream is tried first, an AKY song plays if none exists. On DOS these condacts played OPL music; on this target they are the music surface.</td>
+<td><a href="../audio.html#music">Music</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>PLAYDROL</code></td>
+<td>As 6, looped.</td>
+<td><a href="../audio.html#music">Music</a></td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>STOPDRO</code></td>
+<td>Stop music of both kinds (AYS stream and AKY song).</td>
+<td><a href="../audio.html#music">Music</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>PLAYFLI</code></td>
+<td>Play video <code>NNN.VID</code> once - identical to <code>GFX n 13</code>.</td>
+<td><a href="../video.html">Video</a></td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>PLAYFLIL</code></td>
+<td>As 9, looped until a key is pressed - identical to <code>GFX n 14</code>.</td>
+<td><a href="../video.html">Video</a></td>
+</tr>
+<tr>
+<td>11</td>
+<td>-</td>
+<td>Play <code>NNN.WAV</code> once, reserved to sample channel 1.</td>
+<td><a href="../audio.html#two-sample-channels">Two sample channels</a></td>
+</tr>
+<tr>
+<td>12</td>
+<td>-</td>
+<td>As 11, looped.</td>
+<td><a href="../audio.html#two-sample-channels">Two sample channels</a></td>
+</tr>
+<tr>
+<td>13</td>
+<td>-</td>
+<td>Play <code>NNN.WAV</code> once, reserved to sample channel 2.</td>
+<td><a href="../audio.html#two-sample-channels">Two sample channels</a></td>
+</tr>
+<tr>
+<td>14</td>
+<td>-</td>
+<td>As 13, looped.</td>
+<td><a href="../audio.html#two-sample-channels">Two sample channels</a></td>
+</tr>
+<tr>
+<td>15</td>
+<td>-</td>
+<td>Stop sample channel 1 and release its reservation.</td>
+<td><a href="../audio.html#two-sample-channels">Two sample channels</a></td>
+</tr>
+<tr>
+<td>16</td>
+<td>-</td>
+<td>Stop sample channel 2 and release its reservation.</td>
+<td><a href="../audio.html#two-sample-channels">Two sample channels</a></td>
+</tr>
+<tr>
+<td>17</td>
+<td>-</td>
+<td>Channel 1 volume, <code>n</code> 0 (silent) to 255 (full, the default).</td>
+<td><a href="../audio.html#volume-and-pan">Volume and pan</a></td>
+</tr>
+<tr>
+<td>18</td>
+<td>-</td>
+<td>Channel 2 volume, as 17.</td>
+<td><a href="../audio.html#volume-and-pan">Volume and pan</a></td>
+</tr>
+<tr>
+<td>19</td>
+<td>-</td>
+<td>Channel 1 pan, <code>n</code> 0 (left) to 255 (right), 128 centre (the default).</td>
+<td><a href="../audio.html#volume-and-pan">Volume and pan</a></td>
+</tr>
+<tr>
+<td>20</td>
+<td>-</td>
+<td>Channel 2 pan, as 19.</td>
+<td><a href="../audio.html#volume-and-pan">Volume and pan</a></td>
+</tr>
+</tbody>
+</table>
+<p>11 to 20 are NextDAAD extensions: they are not in DAAD Ready's Appendix
+D, and the compiler predefines no names for them, so write the number.
+Any other sub-command - 0, or 21 and up - does nothing (a DEBUG build
+prints a marker).</p>
+<h2 id="mouse">MOUSE</h2>
+<p><code>MOUSE n s</code>: <code>n</code> is a flag number, a shape number or an offset, as each
+row says. The pointer moves only while the game reads the mouse: each
+<code>MOUSE n 3</code> or <code>MOUSE n 4</code> reads the mouse and moves the pointer to
+match, so a game showing a pointer reads the mouse in a loop.</p>
+<table>
+<thead>
+<tr>
+<th>s</th>
+<th>Symbol</th>
+<th>What it does</th>
+<th>See</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><code>RESETMS</code></td>
+<td>Re-centre the pointer at (160,128), zero the buttons, clear the hotspot offset, and re-latch the movement baseline.</td>
+<td></td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>SHOWMS</code></td>
+<td>Show the hardware sprite pointer. It moves only when the game reads the mouse with 3 or 4.</td>
+<td></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>HIDEMS</code></td>
+<td>Hide the hardware sprite pointer.</td>
+<td></td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>GETMS</code></td>
+<td>Read the mouse, move the pointer, and write four flags starting at <code>n</code>: <code>flags[n]</code> = buttons (idle 0, left 1, right 2, middle 4, chords additive - jdaad parity, not the raw Kempston byte), <code>flags[n+1]</code> = column 0-79 (X/8), <code>flags[n+2]</code> = row 0-31 (Y/8), <code>flags[n+3]</code> = column 0-53 (X/6). In 40-column text mode (<code>GFX 1 18</code>) <code>flags[n+1]</code> clamps to 0-39 instead, so it always spans the full text grid at whichever width is current.</td>
+<td></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>GETFINEMS</code></td>
+<td>Read the mouse, move the pointer, and write the fine position into <strong>three</strong> flags: <code>flags[n]</code> = buttons (same convention as 3), <code>flags[n+1]</code> = X/2 (0-159), <code>flags[n+2]</code> = Y undivided (0-255). This is the DRC manual's VGA case, which is what a 320x256 pointer plane is; <code>flags[n+3]</code> is NOT written.</td>
+<td></td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>POINTERMS</code></td>
+<td>Install pointer shape <code>n</code> into hardware sprite slot 0 and re-arm it. <code>n</code> 0 always reaches a known shape - the built-in arrow, then <code>POINTER.SPR</code> over it if one exists; <code>n</code> 1-9 select <code>POINTER1.SPR</code> to <code>POINTER9.SPR</code>, and a missing or wrong-size file for that number is a silent no-op - the previously-installed shape stays. Every call re-uploads and re-arms regardless, so the documented <code>POINTERMS</code> then <code>SHOWMS</code> idiom always leaves slot 0 holding your pointer, whatever else used the slot meanwhile.</td>
+<td><a href="../mouse.html#custom-mouse-pointer">Custom mouse pointer</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>DELTAXMS</code></td>
+<td>Set the pointer's hotspot X offset within its bitmap - <strong>not</strong> a movement delta, despite the symbol name. The reported coordinates do not change; the bitmap shifts so the hotspot pixel lands on the reported position. Floors at the plane origin rather than wrapping.</td>
+<td><a href="../mouse.html#the-format">The format</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>DELTAYMS</code></td>
+<td>As 6, for the hotspot Y offset.</td>
+<td><a href="../mouse.html#the-format">The format</a></td>
+</tr>
+</tbody>
+</table>
+<p>A sub-command above 7 does nothing (a DEBUG build prints a marker).</p>
+<h2 id="extern">EXTERN</h2>
+<p><code>EXTERN n v</code>: <code>n</code> is a parameter passed on, <code>v</code> selects what runs.</p>
+<table>
+<thead>
+<tr>
+<th>v</th>
+<th>What it does</th>
+<th>See</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3</td>
+<td><code>XMESSAGE</code>: print external text from <code>0.XMB</code>, exactly like a database message. Its encoding is three bytes; never write <code>EXTERN n 3</code> by hand for anything else.</td>
+<td><a href="limits.html#xmessage-xmes">XMESSAGE / XMES</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>XPART</code>: switch the running game to part <code>n</code>.</td>
+<td><a href="../multi-part-games.html#switching-parts">Multi-part games</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>XUNDONE</code>: clear the current action's done stamp.</td>
+<td></td>
+</tr>
+<tr>
+<td>6, 8-14</td>
+<td>Reserved in a DEBUG build for the interpreter's own probes; in a Release build they reach <code>GAME.XBN</code> like any other value.</td>
+<td><a href="../externs.html#the-extern-contract">The EXTERN contract</a></td>
+</tr>
+<tr>
+<td>any other</td>
+<td>Calls your <code>GAME.XBN</code> with <code>v</code> as its function code; with no <code>GAME.XBN</code> loaded, nothing happens and play continues. An extern can make the entry fail, like a failed condition.</td>
+<td><a href="../externs.html#the-extern-contract">The EXTERN contract</a></td>
+</tr>
+</tbody>
+</table>
+</main>
+</body>
+</html>

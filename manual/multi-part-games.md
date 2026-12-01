@@ -73,7 +73,7 @@ not there:
 **Root-only, never shadowed:** the title screen (`DAAD.*`, shown once at
 cold boot), and the boot-autoplay default song (`GAME.AYS` /
 `GAME.AKY`). The music sub-commands' `n=255` sentinel - the "play
-`GAME.AYS`/`GAME.AKY`" case, see [Audio](audio.md#sfx-sub-commands) - is
+`GAME.AYS`/`GAME.AKY`" case, see [Audio](audio.md#music) - is
 also always root-only and behaves identically from every part. `SFX 255
 6` or `SFX 255 7` plays the game's theme from anywhere. That is by
 design, not an override that failed.

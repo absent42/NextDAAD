@@ -17,27 +17,15 @@ sits in the text cell `GETMS` reports.
 
 ## MOUSE sub-commands
 
-[DAAD Ready's manual](https://www.ngpaws.com/daadready/doc_en.html)
-lists, in its Appendix D, symbolic names for the sub-command
-argument of `MOUSE` (`SHOWMS`, `HIDEMS`, and so on). The bundled ndrc
-compiler predefines every one of them, and a DSF written with the
-symbolic form compiles byte-identical to the same DSF written with
-the raw number - use whichever reads better.
+All eight documented sub-commands, 0 to 7, are implemented; each is
+listed, with its symbolic name and the flags it writes, in
+[Condacts on the Next](reference/condacts.md#mouse).
 
-All eight documented sub-commands (0-7) are implemented. A sub-command
-number above 7 no-ops silently (a DEBUG build shows a marker), the same
-idiom `SFX` uses for a sub-command it does not recognise.
-
-| n | Symbol | Behaviour on this target |
-|---|--------|---------------------------|
-| 0 | `RESETMS` | Re-centre the pointer at (160,128), zero the buttons, clear the hotspot offset, and re-latch the movement baseline. |
-| 1 | `SHOWMS` | Show the hardware sprite pointer. |
-| 2 | `HIDEMS` | Hide the hardware sprite pointer. |
-| 3 | `GETMS` | Read mouse state into four flags starting at the first argument: `flags[n]` = buttons (idle 0, left 1, right 2, middle 4, chords additive - jdaad parity, not the raw Kempston byte), `flags[n+1]` = column 0-79 (X/8), `flags[n+2]` = row 0-31 (Y/8), `flags[n+3]` = column 0-53 (X/6). In 40-column text mode (`GFX 1 18`, see [Graphics](graphics.md#gfx-sub-commands)) `flags[n+1]` clamps to 0-39 instead, so it always spans the full text grid at whichever width is current. |
-| 4 | `GETFINEMS` | Fine position into **three** flags: `flags[n]` = buttons (same convention as 3), `flags[n+1]` = X/2 (0-159), `flags[n+2]` = Y undivided (0-255). This is the DRC manual's VGA case, which is what a 320x256 pointer plane is; `flags[n+3]` is NOT written. |
-| 5 | `POINTERMS` | Install pointer shape `n` (the first parameter) into hardware sprite slot 0 and re-arm it. `n` 0 always reaches a known shape - the built-in arrow, then `POINTER.SPR` over it if one exists; `n` 1-9 select `POINTER1.SPR` to `POINTER9.SPR`, and a missing or wrong-size file for that number is a silent no-op - the previously-installed shape stays. Classic `.PTR` pointer files remain unsupported: DOS DAAD loads their bytes as indices into a 256-colour palette it reloads per picture, so the same file renders in different colours depending on the current location graphic, with no fixed table here to translate against. Every call re-uploads and re-arms regardless, so the documented `POINTERMS` then `SHOWMS` idiom always leaves slot 0 holding your pointer, whatever else used the slot meanwhile. See [Custom mouse pointer](#custom-mouse-pointer) below. |
-| 6 | `DELTAXMS` | Set the pointer's hotspot X offset within its bitmap - **not** a movement delta, despite the symbol name. The reported coordinates do not change; the bitmap shifts so the hotspot pixel lands on the reported position. Floors at the plane origin rather than wrapping. |
-| 7 | `DELTAYMS` | As 6, for the hotspot Y offset. |
+**The pointer moves only while the game reads the mouse.** Each
+`MOUSE n 3` (`GETMS`) or `MOUSE n 4` (`GETFINEMS`) reads the mouse and
+moves the pointer to match. A game that shows a pointer reads the mouse
+in a loop until the player clicks; a loop that waits on a key instead
+leaves the pointer where it was.
 
 ## Custom mouse pointer
 
@@ -45,6 +33,11 @@ Put a `POINTER.SPR` in your game folder and the interpreter installs it
 into hardware sprite slot 0 in place of the default arrow. The next
 `MOUSE 1` (`SHOWMS`) in your game picks it up automatically; no source
 changes are needed.
+
+Classic `.PTR` pointer files are not supported: DOS DAAD loads their
+bytes as indices into a 256-colour palette it reloads per picture, so
+the same file renders in different colours depending on the current
+location graphic, with no fixed table here to translate against.
 
 ### The format
 
@@ -69,7 +62,7 @@ that appears; there is no pointer palette to load or match.
 The **hotspot is pixel (0,0)**, the pattern's top-left corner, so draw
 the business end of your pointer there. `MOUSE 6` and `MOUSE 7` shift
 the hotspot within the bitmap if you want it elsewhere - see
-[MOUSE sub-commands](#mouse-sub-commands) above.
+[Condacts on the Next](reference/condacts.md#mouse).
 
 ### Numbered pointer shapes
 

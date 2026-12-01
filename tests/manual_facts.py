@@ -166,12 +166,14 @@ def main():
                 f"manual describes a reserved index but L2_TRANSP_INDEX "
                 f"is {index}")
 
-    # --- GFX 9-12 rows (graphics.md) ----------------------------------
-    graphics = (MANUAL / "graphics.md").read_text(encoding="utf-8")
+    # --- GFX rows (reference/condacts.md, its GFX section only) ------
+    condacts = (MANUAL / "reference" / "condacts.md").read_text(encoding="utf-8")
+    m = re.search(r"(?ms)^## GFX\s*$(.*?)(?=^## )", condacts)
+    gfx_table = m.group(1) if m else ""
     for sub in ("9", "10", "11", "12", "22", "23", "24", "25", "26"):
-        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", graphics):
+        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", gfx_table):
             failures.append(
-                f"graphics.md: the GFX sub-command table has no row for sub {sub}")
+                f"reference/condacts.md: the GFX table has no row for sub {sub}")
 
     # --- text-over-picture reservation (colours.md) ----------------
     # TXT_TRANSP_COLOUR does not carry its own hex literal - it resolves
@@ -221,7 +223,6 @@ def main():
     # come from nextdaad.inc, not from a number typed in here: renumber a
     # sub and the manual has to move with it.
     sprites_text = (MANUAL / "sprites.md").read_text(encoding="utf-8")
-    graphics_text = (MANUAL / "graphics.md").read_text(encoding="utf-8")
     ani_text = (MANUAL / "reference" / "ani-format.md").read_text(
         encoding="utf-8")
 
@@ -234,9 +235,9 @@ def main():
             failures.append(
                 f"sprites.md never writes `GFX n {sub}` - {sym} is {sub} "
                 f"({what})")
-        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", graphics_text):
+        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", gfx_table):
             failures.append(
-                f"graphics.md's GFX table has no row for sub {sub} - "
+                f"reference/condacts.md's GFX table has no row for sub {sub} - "
                 f"{sym} is {sub} ({what})")
 
     # SPR_CHANS is how many sets run at once, and the manual says it in
