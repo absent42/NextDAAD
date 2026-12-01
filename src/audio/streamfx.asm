@@ -80,12 +80,15 @@ SFXS_SEEK     equ 9              ; db: 1 = the run cursor still has to be
 SFXS_DELIV    equ 10             ; db: 1 = this stream has delivered at
                                  ;     least one block through the wire
 SFXS_FAILCNT  equ 11             ; db: consecutive failed ticks
+SFXS_KPART    equ 12             ; db: curPart when SFXS_KEEP's file opened;
+                                 ;     a game trigger reuses the cache only
+                                 ;     in that part (PARTn\NNN.WAV differs)
  IFDEF DEBUG
-SFXS_BLKS     equ 12             ; dw: blocks refilled (SFX= row)
-SFXS_FAILS    equ 14             ; db: failed ticks, saturating (SFX= row)
-SFXS_CTX      equ 15
+SFXS_BLKS     equ 13             ; dw: blocks refilled (SFX= row)
+SFXS_FAILS    equ 15             ; db: failed ticks, saturating (SFX= row)
+SFXS_CTX      equ 16
  ELSE
-SFXS_CTX      equ 12
+SFXS_CTX      equ 13
  ENDIF
 ; Run context, laid out to match the shared working cells EXACTLY (the
 ; swap is one LDIR each way, so the orders must not drift; the ASSERT at
@@ -390,6 +393,8 @@ sfx_mf_restore:
 ; OTHER channel mid-call.
 sfx_stream_open:
     ld (sfxOpenNum), a
+    ld a, (curPart)              ; aud_open just probed this part's PARTn\
+    ld (sfxOpenPart), a
     ld (sfxChanPtr), ix
     ld (sfxPayLen), bc
     ld a, h
@@ -704,6 +709,8 @@ sfx_stream_open:
     call esx_fclose
     ld iy, (sfxCellPtr)
     ld (iy+SFXS_HANDLE), $FF
+    ld a, (sfxOpenPart)
+    ld (iy+SFXS_KPART), a
     ld a, (sfxOpenNum)
     ld (iy+SFXS_KEEP), a
     ld (ix+SMPB_KEEP), a         ; arm THIS CHANNEL's free rewind: with bit
@@ -729,6 +736,8 @@ sfx_stream_open:
     ld (iy+SFXS_SEEK), 1
     ld (iy+SFXS_DELIV), 0
     ld (iy+SFXS_FAILCNT), 0
+    ld a, (sfxOpenPart)
+    ld (iy+SFXS_KPART), a
     ld a, (sfxOpenNum)
     ld (iy+SFXS_KEEP), a         ; handle + hot filemap stay open as this
     ld (ix+SMPB_KEEP), a         ; channel's cached stream (spec keep-open
@@ -864,6 +873,8 @@ sfx_stream_rewind:
     ld a, (ix+SMPB_KEEP)
     ld (sfxOpenNum), a               ; the same number the tail re-writes
                                      ; into both keep cells
+    ld a, (iy+SFXS_KPART)            ; same file, so the same part
+    ld (sfxOpenPart), a
     ld hl, SFX_WIN_BYTES             ; a cached stream is over the window
     xor a                            ; by definition, so the stage length
                                      ; is the full window and sfxWhole is
@@ -1697,6 +1708,19 @@ sfx_alloc:
     ld a, (ix+SMPB_KEEP)
     cp c
     jr nz, .fresh
+    ; Cached in another part: that part's PARTn\ file may differ, so a
+    ; game trigger re-opens. A video resume (sfxTagSkip) keeps its loop.
+    ld a, (sfxTagSkip)
+    or a
+    jr nz, .tagok
+    ld l, (ix+SMPB_STRM)
+    ld h, (ix+SMPB_STRM+1)
+    ld a, SFXS_KPART
+    add hl, a                        ; Z80N
+    ld a, (curPart)
+    cp (hl)
+    jr nz, .fresh
+.tagok:
     ld a, (ix+SMPB_FLAGS)
     and %00001000                    ; COMPLETE: the whole effect is
     ld a, $80                        ; already in this channel's window -
@@ -1914,12 +1938,15 @@ sfx_vid_resume:
 .go:
     ld a, 1
     ld (audReqSmpLoop), a            ; a resume is always a loop resume
+    ld (sfxTagSkip), a               ; resume the loop even across a part switch
     ld a, e
     inc a                            ; request 1/2: THIS channel, named -
     push de                          ; auto-allocation could pick the
     call sfx_alloc                   ; other one, or the same one twice
     pop de
     ld c, a                          ; bit 7 free rewind / bit 6 cached
+    xor a
+    ld (sfxTagSkip), a
     call sfx_chan_block
     ld a, (sfxResPin)
     or a
@@ -2704,6 +2731,8 @@ sfxChanPtr:   dw 0               ; caller's channel block (IX is the
                                  ; esxDOS buffer register, so it cannot
                                  ; survive the reads)
 sfxOpenNum:   db 0               ; effect number this open is for
+sfxOpenPart:  db 0               ; part its file belongs to (SFXS_KPART)
+sfxTagSkip:   db 0               ; 1 = sfx_alloc ignores SFXS_KPART (resume)
 sfxNewHandle: db 0               ; incoming handle, held across the
                                  ; stale-handle eviction
 sfxPayLen:    dw 0               ; WAV data chunk size, bits 0-15 (from
@@ -2734,6 +2763,7 @@ sfxStrm0:
     db 0                         ; SFXS_KEEP
     dw 0, 0, 0                   ; SFXS_FILEBLK / SFXS_STAGED / SFXS_DATAOFF
     db 0, 0, 0, 0                ; SFXS_PROD / SEEK / DELIV / FAILCNT
+    db 0                         ; SFXS_KPART
  IFDEF DEBUG
     dw 0                         ; SFXS_BLKS
     db 0                         ; SFXS_FAILS
@@ -2749,6 +2779,7 @@ sfxStrm1:
     db 0
     dw 0, 0, 0
     db 0, 0, 0, 0
+    db 0
  IFDEF DEBUG
     dw 0
     db 0
