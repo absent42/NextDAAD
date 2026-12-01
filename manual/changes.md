@@ -58,7 +58,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   `--compressed` in a clip's line cannot override a 256-wide shape of
   192 lines or fewer set for the whole game (the build stops and says
   where each came from). See
-  [Video](video.md#2-how-the-build-chooses-and-when-to-choose-yourself).
+  [Video](video.md#how-the-build-chooses-and-when-to-choose-yourself).
 - **Your clips re-encode by themselves.** The next build re-encodes
   every clip with an `.mp4` beside it. Options of the old compressed
   format (`--tile-slack`, `--stream-budget` and the like) are dropped
@@ -358,7 +358,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   settings you gave it and saves them to `CONFIG.BAT` as Accept does.
   A clip with unsaved changes shows as `edited` in the clip list, and
   a new Revert button puts the open clip back to its saved settings.
-  See [Video](video.md#9-encoding-tools).
+  See [Video](video.md#encoding-by-hand).
 - **Externs can read and drive the parser.** Four new services let your
   extern see the line the player typed this turn, read text still
   queued after "and", inject a line as if the player had typed it, and
@@ -389,7 +389,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   kit's download. `CONFIG.BAT`'s `VIDENCDIR` and `VIDTUNEDIR` become one
   setting, `VIDTOOLSDIR`. The old `tools\videnc\` and `tools\vidtune\`
   folders are no longer used and can be deleted. See
-  [Video](video.md#9-encoding-tools).
+  [Video](video.md#encoding-by-hand).
 - **Typed messages.** The ticker extern's new `EXTERN n 39` types
   message n at the cursor a letter at a time, wrapping words exactly as
   `MES` does. A new extern service, `SVC_FITWORD`, makes that possible

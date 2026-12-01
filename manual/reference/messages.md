@@ -95,7 +95,7 @@ reset or power-cycle to try again.
 
 A cutscene that cannot start is skipped without a message in the
 interpreter the kit ships, and the game carries on - see
-[Video](../video.md#8-if-it-will-not-play).
+[Video](../video.md#if-it-will-not-play).
 
 ## Loader intro
 

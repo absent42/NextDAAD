@@ -21,10 +21,10 @@
 | Effects bank (`<GAME>_FX.aks`) | 2048 bytes | The build warns and leaves the bank out | [Audio](../audio.md#ay-sound-effects) |
 | Sample (`NNN.WAV`) | 8-bit unsigned PCM, mono or stereo, 3500 to 20000 Hz; any length | The sample does not play | [Audio](../audio.md#digital-samples) |
 | Sample held in memory | 24K per channel; larger samples stream from the card | - | [Audio](../audio.md#length-and-streaming) |
-| File pieces on the card | 8, for a sample or a cutscene read as it plays | It is refused; defragment the card | [Audio](../audio.md#length-and-streaming), [Video](../video.md#8-if-it-will-not-play) |
+| File pieces on the card | 8, for a sample or a cutscene read as it plays | It is refused; defragment the card | [Audio](../audio.md#length-and-streaming), [Video](../video.md#if-it-will-not-play) |
 | Video file | 256 MB (268,431,360 bytes) and 65535 frames | The encoder refuses it | [Video](../video.md#clip-length-limit) |
-| Video sound | 3072 bytes a frame, so stereo needs 10.17 fps or more | The encoder refuses it | [Video](../video.md#5-frame-rate-and-matching-your-source) |
-| Video frame rate | 25 frames a second tested | Encoded with a warning | [Video](../video.md#5-frame-rate-and-matching-your-source) |
+| Video sound | 3072 bytes a frame, so stereo needs 10.17 fps or more | The encoder refuses it | [Video](../video.md#frame-rate-and-matching-your-source) |
+| Video frame rate | 25 frames a second tested | Encoded with a warning | [Video](../video.md#frame-rate-and-matching-your-source) |
 | Video memory | A 2MB Next; 80K more while a clip plays | The clip is skipped | [Video](../video.md#memory) |
 | `GAME.XBN` | 16384 bytes, header included; one per game | Externs are off | [GAME.XBN](#gamexbn) |
 | `SVC_GETMSG` result | 256 bytes | Truncated | [GAME.XBN](#gamexbn) |

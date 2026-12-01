@@ -88,6 +88,28 @@ build made by an older kit:</p>
 </code></pre>
 <p>The build never deletes them for you. Delete them yourself, so they do
 not end up on your card.</p>
+<h3 id="video-from-earlier-kits">Video from earlier kits</h3>
+<p>Clips this kit has encoded from a <code>VIDEO\NNN.mp4</code> re-encode by
+themselves on the next build: the encoder's version is part of the
+cache key. Pre-encoded <code>.vid</code> files with no source beside them are used
+as they are - compressed and uncompressed clips made by earlier kits
+still play, with the playback of the kit that made them. To get
+tear-free three-screen playback for one of those, encode it again from
+its source with this kit.</p>
+<p>A
+delta-layout clip that fits the player's RAM bank pool (about 1.2 MB on
+a fresh boot) is loaded whole and played from RAM; a bigger one streams
+from SD through a prefetch ring of the same banks. Old direct and raw
+clips are read straight from the card. Such a clip is refused when it lies in more than 32 pieces on the card.</p>
+<p><strong>Options from earlier kits.</strong> <code>--tile-slack</code>, <code>--stream-budget</code>,
+<code>--budget-target</code>, <code>--byte-cap</code>, <code>--kf-cadence</code> and <code>--no-merge</code>
+belonged to the compressed format of earlier kits. The build drops
+them from <code>VIDOPTS</code> and <code>VIDOPTS_NNN</code> with a notice naming each one,
+and the encoder refuses them on the compressed route; take them out of
+your <code>.CFG</code>.</p>
+<p>A <code>SET VIDROUTE_NNN=</code> line left by a tuner from the v0.14.0 betas means
+the same as <code>SET VIDAUTO_NNN=accepted</code>, and is replaced the next time
+the clip is saved.</p>
 <h3 id="moving-from-v011-to-v0120">Moving from v0.11 to v0.12.0</h3>
 <p>Do this one update into a <strong>new, empty folder</strong>, not over the old kit.
 Unzipped over a v0.11 kit, v0.12.0 would leave the old starter files

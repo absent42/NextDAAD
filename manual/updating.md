@@ -72,6 +72,33 @@ build made by an older kit:
 The build never deletes them for you. Delete them yourself, so they do
 not end up on your card.
 
+### Video from earlier kits
+
+Clips this kit has encoded from a `VIDEO\NNN.mp4` re-encode by
+themselves on the next build: the encoder's version is part of the
+cache key. Pre-encoded `.vid` files with no source beside them are used
+as they are - compressed and uncompressed clips made by earlier kits
+still play, with the playback of the kit that made them. To get
+tear-free three-screen playback for one of those, encode it again from
+its source with this kit.
+
+A
+delta-layout clip that fits the player's RAM bank pool (about 1.2 MB on
+a fresh boot) is loaded whole and played from RAM; a bigger one streams
+from SD through a prefetch ring of the same banks. Old direct and raw
+clips are read straight from the card. Such a clip is refused when it lies in more than 32 pieces on the card.
+
+**Options from earlier kits.** `--tile-slack`, `--stream-budget`,
+`--budget-target`, `--byte-cap`, `--kf-cadence` and `--no-merge`
+belonged to the compressed format of earlier kits. The build drops
+them from `VIDOPTS` and `VIDOPTS_NNN` with a notice naming each one,
+and the encoder refuses them on the compressed route; take them out of
+your `.CFG`.
+
+A `SET VIDROUTE_NNN=` line left by a tuner from the v0.14.0 betas means
+the same as `SET VIDAUTO_NNN=accepted`, and is replaced the next time
+the clip is saved.
+
 ### Moving from v0.11 to v0.12.0
 
 Do this one update into a **new, empty folder**, not over the old kit.

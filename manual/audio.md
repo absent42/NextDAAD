@@ -134,19 +134,29 @@ either channel - and the AY effect too, and releases both
 reservations. It is the "make it quiet" reset to reach for between
 scenes.
 
-**A cutscene does not cost you a looping bed.** A [video](video.md)
-takes the sound hardware for as long as it runs, so both channels go
-quiet while it plays - but a loop that was ALREADY PLAYING when the clip
-started comes back on its own channel, with its reservation intact, as
-soon as the clip ends. One-shots are left stopped. There is nothing to
-re-trigger afterwards.
+**A cutscene does not cost you a looping bed.** A cutscene owns the sound hardware
+while it plays: a sampled effect is stopped for the duration, and a
+LOOPING one that was already playing when the clip started starts again
+by itself the moment the clip ends - a one-shot does not, since it was
+going to finish anyway; AY music is
+frozen in place (paused, not stopped) and resumes automatically the
+instant playback ends; and a BEEP still sounding when the video starts
+is cut short, staying silent for the rest of its nominal duration
+rather than resuming. No author action is needed for any of them.
 
-Start the bed a turn BEFORE the video, though. An effect triggered in
-the same turn as the video has not begun playing by the time the
-cutscene takes the hardware, so there is nothing there to notice and
-bring back: the video discards it, and the channel is silent when the
-clip ends. Put the `SFX` in an earlier entry than the video and it
-resumes as described.
+A resumed loop restarts from the beginning rather than from where the
+cutscene interrupted it, keeps whatever channel reservation it had, and
+comes back on the same channel it was playing on. It is the second
+sound to return, roughly a frame behind the music, and a loop that was
+streaming from the card (over 24K) takes a moment longer while its
+buffer refills. A video that refuses to play at all restores the loop
+the same way.
+
+The one case that does not resume is an effect triggered in the SAME
+turn as the video. It has not started playing by the time the cutscene
+takes the hardware, so the video discards it rather than let it start
+underneath the clip, and there is nothing left to bring back. Trigger
+the effect an entry earlier than the video and it resumes normally.
 
 ## Volume and pan
 

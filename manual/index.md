@@ -37,6 +37,5 @@ Everything you need to build a DAAD game for the ZX Spectrum Next.
 - [Picture format](reference/picture-format.md) - NX2, NXI and NX3, for tool authors
 - [ANI format](reference/ani-format.md) - animated sprite sets, for tool authors
 - [Video format](reference/video-format.md) - NXV and the encoder options
-- [Video delivery](reference/video-delivery.md) - how clips are loaded and played
 - [XBN format](reference/xbn-format.md) - the extern binary header, validation and service table
 - [Limits](reference/limits.md) - sizes and ceilings

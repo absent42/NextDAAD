@@ -66,7 +66,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   <code>--compressed</code> in a clip's line cannot override a 256-wide shape of
   192 lines or fewer set for the whole game (the build stops and says
   where each came from). See
-  <a href="video.html#2-how-the-build-chooses-and-when-to-choose-yourself">Video</a>.</li>
+  <a href="video.html#how-the-build-chooses-and-when-to-choose-yourself">Video</a>.</li>
 <li><strong>Your clips re-encode by themselves.</strong> The next build re-encodes
   every clip with an <code>.mp4</code> beside it. Options of the old compressed
   format (<code>--tile-slack</code>, <code>--stream-budget</code> and the like) are dropped
@@ -366,7 +366,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   settings you gave it and saves them to <code>CONFIG.BAT</code> as Accept does.
   A clip with unsaved changes shows as <code>edited</code> in the clip list, and
   a new Revert button puts the open clip back to its saved settings.
-  See <a href="video.html#9-encoding-tools">Video</a>.</li>
+  See <a href="video.html#encoding-by-hand">Video</a>.</li>
 <li><strong>Externs can read and drive the parser.</strong> Four new services let your
   extern see the line the player typed this turn, read text still
   queued after "and", inject a line as if the player had typed it, and
@@ -397,7 +397,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   kit's download. <code>CONFIG.BAT</code>'s <code>VIDENCDIR</code> and <code>VIDTUNEDIR</code> become one
   setting, <code>VIDTOOLSDIR</code>. The old <code>tools\videnc\</code> and <code>tools\vidtune\</code>
   folders are no longer used and can be deleted. See
-  <a href="video.html#9-encoding-tools">Video</a>.</li>
+  <a href="video.html#encoding-by-hand">Video</a>.</li>
 <li><strong>Typed messages.</strong> The ticker extern's new <code>EXTERN n 39</code> types
   message n at the cursor a letter at a time, wrapping words exactly as
   <code>MES</code> does. A new extern service, <code>SVC_FITWORD</code>, makes that possible

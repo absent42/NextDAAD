@@ -16,7 +16,7 @@ The player paints each picture on one of three Layer 2 screens that is
 not showing and switches to it when it is complete, so both routes play
 tear-free. Older NXV v2 files - the delta layout of earlier kits, the
 old direct layout, and the raw layout (flags $13) - still play; the
-encoder no longer writes them. NXV v1 files do not play - re-encode
+encoder writes only the sparse layout. NXV v1 files do not play - re-encode
 from the original source.
 
 The CLI front-end is `videnc.py`; the pipeline lives beside it in
@@ -145,7 +145,7 @@ python lib\videnc.py source.mp4 VIDEO\001.vid --shape 16:9 --start 00:00:02 --du
 ```
 
 In the kit, BUILD.BAT runs this automatically for any numeric-named
-`VIDEO\NNN.mp4` (see `lib\build.ps1` / `lib\video.ps1`; configured by
+`VIDEO\NNN.mp4` (configured by
 `VIDASPECT`/`VIDFPS`/`VIDOPTS`/`VIDOPTS_NNN` in the game's
 `<GAME>\<GAME>.CFG`; `CONFIG.BAT` lists the defaults); run it
 by hand for per-file control or clipping. A 256-wide shape of 192 lines or fewer
@@ -195,22 +195,17 @@ have to be resampled in TIME on the way in, and how that is done is
 visible:
 
 - **drop** (nearest source frame) is what ffmpeg does by default. A 30
-  fps source loses every 6th frame, which lands as a 73 percent motion
-  spike on every 5th OUTPUT frame - a 5 Hz stutter. A 24 fps source is
-  worse: it gains one DUPLICATED frame per second (measured at a
-  dead-regular 25-frame spacing), and a periodic freeze reads worse than
-  a periodic jump.
+  fps source loses every 6th frame, a regular 5 Hz stutter, and a 24 fps
+  source gains one duplicated frame a second, a periodic freeze.
 - **blend** (the default) linearly blends the two neighbouring source
-  frames, at 4x the target resolution and then scaled down. On a
-  cadence-folded judder metric it cuts the periodic component by 91-97
-  percent on every genuinely-30 fps source measured, and removes 24 fps
-  duplicates entirely.
+  frames, at 4x the target resolution and then scaled down. It removes
+  most of the periodic judder of a 30 fps source, and the duplicates of
+  a 24 fps one.
 - **mci** (`--retime mci`, opt-in) motion-compensates instead of
-  blending. It is the best method measured on slow global motion -
-  pans, zooms, drifting camera - and the worst thing to point at
-  non-rigid motion, where optical flow tears and it loses to plain
-  blending. Try it on a locked-off pan; do not reach for it by default.
-  It costs roughly 5-7 s per clip on top of the extraction.
+  blending. It is the best method on slow global motion - pans, zooms,
+  drifting camera - and the worst on non-rigid motion, where optical
+  flow tears. Try it on a locked-off pan; do not reach for it by
+  default. It adds a few seconds per clip to the encode.
 
 **A source already at the target rate is not touched at all** - no
 filter is inserted and the frames go through exactly as they are. The
@@ -279,11 +274,9 @@ mono does not, else mono's. A rate given with `--fps` is held to the
 fitted cost itself, and refused when it does not hold, naming the
 fastest rate in each sound form and the tallest picture at that width,
 both priced 1 percent above the fitted cost as the automatic rate is.
-The figures below are for the fastest steady rate (no `--fps`).
-At 25 fps the tallest pictures are 320x192, 280x217 and 256x238 with stereo sound and
-320x203, 280x232 and 256x256 with mono; at 16.67 and 12.5 fps every
-shape up to 320x256 passes. 320x256 itself plays at 18.92 stereo or
-20.27 mono.
+The rates and heights this gives are tabled in
+[Video](../video.md#the-two-routes) and
+[Uncompressed limits and your card](../video.md#uncompressed-limits-and-your-card).
 
 A picture of a one-frame scene (a palette picture the next shown
 picture would follow with another) is left out, so no picture waits for
@@ -401,12 +394,8 @@ inside it uses the article's luminance-weighted "RGBL" colour metric
 better on some pictures than others and can scatter yellow pixels).
 In this mode `--dither` means the fraction of each pixel's
 quantization error to correct. It is OPT-IN: without `--dither-mode
-mixture` nothing about your encode changes. Measured on the earlier
-delta layout it lost 0.4-3.6 dB of per-pixel PSNR on every test clip,
-was split on local-mean fidelity, carried a per-channel mean bias the
-offset dither does not, and changed more bytes on colourful moving
-content. Worth trying per title on gradient-heavy material; measure
-before shipping it.
+mixture` nothing about your encode changes. Worth trying per title on gradient-heavy material;
+measure before shipping it.
 
 Both modes are a pure function of (x mod 32, y mod 32, source colour,
 palette, amplitude): no frame index, no randomness, no error diffusion,
@@ -441,7 +430,7 @@ layout only) is row-major.
 ### Raw layout
 
 The raw layout (flags $13) is the base of the sparse layout. The
-encoder no longer writes raw clips, and the player still plays them.
+encoder writes only the sparse layout, and the player also plays raw clips.
 
 Header (the 512-byte NXV v2 header, little-endian fields):
 
@@ -537,7 +526,7 @@ at p = 9. Reads stay inside the picture's area in memory.
 
 The delta layout of earlier kits - SKIP, RUN, COPY and palette opcodes
 over the Layer 2 surface, keyframes composed hidden and flipped - and
-the old direct layout still play, as they always did. `lib\nxv2dec.py` decodes them. Nothing in the
+the old direct layout play. `lib\nxv2dec.py` decodes them. Nothing in the
 current encoder writes them.
 
 ## Known limitations

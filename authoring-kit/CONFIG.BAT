@@ -153,5 +153,5 @@ REM the shape, whichever of --shape/--width/--aspect you set. The encode
 REM pass echoes each VIDOPTS_NNN it applies. Set them in <GAME>\<GAME>.CFG;
 REM vidtune saves its per-video overrides there, which wins over this file
 REM (STARTER\STARTER.CFG holds worked examples for the demo clips).
-REM How clips play and what memory they take:
-REM docs\reference\video-delivery.html.
+REM How clips play and what memory they take: docs\video.html
+REM "How a clip plays" and "Memory".
