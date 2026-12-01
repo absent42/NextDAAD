@@ -748,14 +748,17 @@ def test_encode_all_stale_cancel_after_current_stops_queue(fixture_kit, qtbot, m
     # clip1's job writes its output synchronously inside start(); its
     # finished signal is deferred one event-loop tick, so cancelling
     # here (before any qtbot.wait spins the loop) is guaranteed to land
-    # before _advance_all_queue would otherwise start clip2.
-    assert clip1.vid.is_file()
-    assert not clip2.vid.is_file()
+    # before _advance_all_queue would otherwise start clip2. Batch encodes
+    # land in scratch and are copied over clip.vid on success.
+    aside = win.scratch_dir / "all"
+    assert (aside / clip1.vid.name).is_file()
+    assert not (aside / clip2.vid.name).is_file()
     win._on_cancel_requested()
 
     qtbot.waitUntil(lambda: win._job is None, timeout=5000)
     qtbot.wait(50)   # give a stray second job a chance to prove it wrong
 
+    assert clip1.vid.read_bytes() == b"FAKEVID"
     want = arg_hash(win.stamp or "", build_arg_vector(win.cfg, clip1.num3))
     assert clip1.sidecar.read_text().split()[0] == want
     assert not clip2.vid.is_file()

@@ -77,8 +77,10 @@ def test_accept_then_video_ps1_finds_nothing_stale(tmp_path):
     # 4. Negative control: phase 3's silence could mean "cache fresh" or
     #    "video.ps1 saw no sources at all". Force staleness by deleting
     #    the sidecar and re-run; it must re-encode, proving phase 3 saw
-    #    a real, priced source rather than nothing.
+    #    a real, priced source rather than nothing. The .vid goes too: a
+    #    .vid with no build record is refused as possibly hand-made.
     clip.sidecar.unlink()
+    clip.vid.unlink()
     r3 = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy",
                          "Bypass", "-Command", env_ps],
                         cwd=tmp_path, capture_output=True, text=True,
