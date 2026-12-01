@@ -155,3 +155,16 @@ def test_one_probe_per_source_file(fixture_kit, qtbot, monkeypatch):
     assert win._source_seconds(clip) == 4.0
     assert win._source_aspect(clip) == (16 / 9, "16:9")
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("line, sar, dar", [
+    # Matroska: the container's SAR follows the codec's, unbracketed
+    ("Video: ffv1, bgr0(pc), 320x256, SAR 16:15 DAR 4:3, 25 fps", Fraction(16, 15), "4:3"),
+    ("Video: mpeg2video, yuv420p, 720x576 [SAR 16:15 DAR 4:3], SAR 64:45 DAR 16:9, 25 fps",
+     Fraction(64, 45), "16:9"),
+    ("Video: h264, yuv420p, 1920x1080, 25 fps", Fraction(1), "16:9"),
+])
+def test_banner_sample_aspect_forms(line, sar, dar):
+    banner = f"  Stream #0:0: {line}\n"
+    assert videnc.probe_sample_aspect(None, None, stderr=banner) == sar
+    assert videnc.probe_display_aspect(None, None, stderr=banner)[1] == dar

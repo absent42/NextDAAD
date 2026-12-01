@@ -205,9 +205,9 @@ def probe_display_aspect(ffmpeg, input_path, stderr=None):
     if stderr is None:
         stderr = _probe_stderr(ffmpeg, input_path)
     w, h = probe_dimensions(ffmpeg, input_path, stderr=stderr)
-    m = re.search(rf"{w}x{h}\s*\[SAR \d+:\d+ DAR (\d+):(\d+)\]", stderr)
-    if m and int(m.group(2)):
-        return int(m.group(1)) / int(m.group(2)), f"{m.group(1)}:{m.group(2)}"
+    m = _banner_sar(stderr, w, h)
+    if m and int(m[3]):
+        return int(m[2]) / int(m[3]), f"{m[2]}:{m[3]}"
     g = __import__("math").gcd(w, h)
     return w / h, f"{w // g}:{h // g}"
 
@@ -341,10 +341,19 @@ def probe_sample_aspect(ffmpeg, input_path, stderr=None):
     if stderr is None:
         stderr = _probe_stderr(ffmpeg, input_path)
     w, h = probe_dimensions(ffmpeg, input_path, stderr=stderr)
-    m = re.search(rf"{w}x{h}\s*\[SAR (\d+):(\d+) DAR \d+:\d+\]", stderr)
-    if m and int(m.group(1)) and int(m.group(2)):
-        return Fraction(int(m.group(1)), int(m.group(2)))
+    m = _banner_sar(stderr, w, h)
+    if m and int(m[0]) and int(m[1]):
+        return Fraction(int(m[0]), int(m[1]))
     return Fraction(1)
+
+
+def _banner_sar(stderr, w, h):
+    """(sar_n, sar_d, dar_n, dar_d) strings from the WxH stream line, or None.
+    ffmpeg prints the codec's "[SAR a:b DAR c:d]" and, when the container
+    differs (Matroska), a later ", SAR a:b DAR c:d"; the last one is used."""
+    line = re.search(rf"{w}x{h}\b[^\n]*", stderr)
+    found = re.findall(r"SAR (\d+):(\d+) DAR (\d+):(\d+)", line.group(0)) if line else []
+    return found[-1] if found else None
 
 
 def compute_center_crop(src_w, src_h, target_w, target_h, sar=1):
