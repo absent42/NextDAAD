@@ -267,17 +267,48 @@ def repeats(tokens, where):
     return notes
 
 
-def global_conflicts(vid_aspect, vid_fps, vid_opts):
-    """The build's notes for VIDASPECT or VIDFPS against VIDOPTS, and for an option
-    repeated in VIDOPTS (video.ps1, before the clip loop). --aspect wins over
-    --shape whatever the order; otherwise the later (VIDOPTS) one is used."""
+# VIDPROFILE (deprecated v1 name), honoured by video.ps1 without VIDASPECT: shape and own rate.
+PROFILE_SHAPES = {"n0": "full", "n1": "classic", "n2": "classic-wide", "n3": "16:9",
+                  "n4": "scope", "auto": ""}
+PROFILE_FPS = {"n0": 12.5, "n1": 20, "n2": 25, "n3": 16.67, "n4": 20}
+
+
+def profile_notes(vid_aspect, vid_fps, vid_profile):
+    """video.ps1's lines for a VIDPROFILE without VIDASPECT: the deprecation note,
+    or its refusal of an unknown name (the build stops there)."""
+    if vid_aspect or not vid_profile:
+        return []
+    prof = vid_profile.lower()
+    if prof not in PROFILE_SHAPES:
+        return [f"ERROR: VIDPROFILE '{vid_profile}' unknown (and deprecated) - set VIDASPECT "
+                f"instead (see CONFIG.BAT)"]
+    shape = f"shape '{PROFILE_SHAPES[prof] or 'full'}'"
+    if not vid_fps and prof in PROFILE_FPS:
+        # every v1 rate is above the 10.17 sound floor: never raised
+        return [f"note: VIDPROFILE is deprecated (v1 profiles are gone) - using {shape} and fps "
+                f"{PROFILE_FPS[prof]:g} (v1 {prof}'s own rate); set VIDASPECT/VIDFPS instead"]
+    return [f"note: VIDPROFILE is deprecated (v1 profiles are gone) - using {shape}; set "
+            f"VIDASPECT instead"]
+
+
+def global_conflicts(vid_aspect, vid_fps, vid_opts, vid_profile=""):
+    """The build's notes for VIDASPECT (or VIDPROFILE) or VIDFPS (or VIDPROFILE's
+    rate) against VIDOPTS, and for an option repeated in VIDOPTS (video.ps1, before
+    the clip loop). --aspect wins over --shape whatever the order; otherwise the
+    later (VIDOPTS) one is used. VIDFPS is compared as written, as video.ps1 does."""
     opts = split_opts(vid_opts)
     notes = []
+    prof = "" if vid_aspect else (vid_profile or "").lower()
+    aspect = vid_aspect or PROFILE_SHAPES.get(prof, "")
     try:
-        shape = _shape_args(vid_aspect) if vid_aspect else []
+        shape = _shape_args(aspect) if aspect else []
     except ValueError:
         shape = []
-    va = f"VIDASPECT={vid_aspect}"
+    va = f"VIDASPECT={vid_aspect}" if vid_aspect else f"VIDPROFILE={vid_profile or ''}"
+    fps_from = f"VIDFPS={vid_fps}"
+    if not vid_fps and prof in PROFILE_FPS:
+        vid_fps = f"{PROFILE_FPS[prof]:g}"
+        fps_from = f"the rate of VIDPROFILE={vid_profile}"
     if shape and shape[0] == "--shape":
         if _has(opts, "--aspect"):
             notes.append(f"{_last_unit(opts, '--aspect')} in VIDOPTS replaces {va}")
@@ -290,7 +321,7 @@ def global_conflicts(vid_aspect, vid_fps, vid_opts):
         elif _has(opts, "--shape"):
             notes.append(f"{va} replaces {_last_unit(opts, '--shape')} in VIDOPTS")
     if vid_fps and _has(opts, "--fps") and _last_value(opts, "--fps") != vid_fps:
-        notes.append(f"{_last_unit(opts, '--fps')} in VIDOPTS replaces VIDFPS={vid_fps}")
+        notes.append(f"{_last_unit(opts, '--fps')} in VIDOPTS replaces {fps_from}")
     return notes + repeats(opts, "VIDOPTS")
 
 
@@ -395,37 +426,40 @@ def picture_shape(tokens, source_aspect=None):
     follows the source and source_aspect ((ratio, text) as
     videnc.probe_display_aspect, or None) is unknown. None without --width or
     when the encoder refuses the width or the ratio."""
-    import nxv2enc
     import videnc
     try:
         a = _parse_vector(tokens)
         if a.width is None or width_error(a.width):
             return None
         ratio = None if a.aspect is None else videnc.aspect_ratio(a.aspect)
+        shape, notes = videnc.requested_shape(a, ratio, lambda: source_aspect)
     except SystemExit:
         return None
-    w = a.width
     if a.aspect is None and a.shape is not None:
-        return dict(dims=None, notes=[f"note: --shape {a.shape} sets both width and height; "
-                                      f"--width {w} is set aside"])
-    notes = []
-    if a.aspect is not None:
-        h, clamped = nxv2enc.free_height(w, ratio)
-        if a.shape is not None:
-            notes.append(f"note: --aspect {a.aspect} sets the shape; --shape {a.shape} is set aside")
-        notes.append(f"note: --aspect {a.aspect}: width {w} -> free height {h}")
-        if clamped:
-            notes.append(f"note: --aspect {a.aspect} asks for a picture taller than the screen; "
-                         f"the height is limited to {h} lines, so the picture is not at the asked ratio")
-        return dict(dims=(w, h), notes=notes)
-    if source_aspect is None:
-        return dict(dims=(w, None), notes=[])
-    h, clamped = nxv2enc.free_height(w, source_aspect[0])
-    notes.append(f"note: --width {w}: source is {source_aspect[1]} -> {w}x{h}")
-    if clamped:
-        notes.append(f"note: the source is too tall for {w} wide; the height is limited to "
-                     f"{h} lines, so the picture is not at the source's ratio")
-    return dict(dims=(w, h), notes=notes)
+        return dict(dims=None, notes=notes)     # the shape sets the picture, not --width
+    return dict(dims=shape, notes=notes)
+
+
+def picture_dims(tokens, source_aspect=None):
+    """(width, height) the encoder gives a vector (videnc.requested_shape, then a
+    preset's size); height None when it follows the source and source_aspect is
+    None; None when the encoder refuses the vector."""
+    import nxv2enc
+    import videnc
+    try:
+        a = _parse_vector(tokens)
+        if a.width is not None and width_error(a.width):
+            return None
+        ratio = None if a.aspect is None else videnc.aspect_ratio(a.aspect)
+        shape, _ = videnc.requested_shape(a, ratio, lambda: source_aspect)
+    except SystemExit:
+        return None
+    if isinstance(shape, tuple):
+        return shape
+    try:
+        return nxv2enc.resolve_shape(shape)
+    except ValueError:
+        return None
 
 
 def is_auto(tokens):

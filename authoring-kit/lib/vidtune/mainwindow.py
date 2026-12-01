@@ -56,7 +56,7 @@ from .configwrite import (ConfigConflict, LocalOverride, StarterProtected,
 from .encoderun import (EncodeJob, encoder_warnings, resolve_encoder, summarize_report,
                         videnc_names)
 from .kitmodel import (KitConfig, clip_state, config_warnings, duplicate_sources, game_paths,
-                       list_clips, parse_config, read_generation_stamp)
+                       list_clips, parse_config, read_generation_stamp, source_conflicts)
 from .preview import (extract_source, probe_banner, probe_source_aspect, probe_source_seconds,
                       sound_form)
 from .previewpane import DEFAULT_ZOOM, PreviewPane, SOURCE_PREVIEW_HINT, display_size
@@ -1419,7 +1419,7 @@ class MainWindow(QMainWindow):
             return
         _tuned, stale = state
         if clip.vid.is_file() and not stale:
-            dims = self._guarded(self._resolve_dims, settings)
+            dims = self._guarded(self._resolve_dims, settings, clip)
             width = dims[0] if dims is not None else 320
             # fresh means built from the saved argv
             self.metrics_bar.set_sound(sound_form(
@@ -1740,6 +1740,10 @@ class MainWindow(QMainWindow):
         stale = self._guarded(self._stale_clips)
         if stale is None:
             return
+        # A clip number with more than one source is left out, with the build's line.
+        refused = source_conflicts(self.clips)
+        notes = list(dict.fromkeys(refused[c.num3] for c, _ in stale if c.num3 in refused))
+        stale = [(c, s) for c, s in stale if c.num3 not in refused]
         # Refuse before any encode lands in STARTER\VIDEO, not at save.
         try:
             for clip, _ in stale:
@@ -1749,7 +1753,7 @@ class MainWindow(QMainWindow):
             return
         self._all_queue = stale
         self._all_cancelled = False
-        self._all_notes = []
+        self._all_notes = notes
         self._advance_all_queue()
 
     def _stale_clips(self):
@@ -1784,7 +1788,10 @@ class MainWindow(QMainWindow):
                 self.metrics_bar.show_warning("\n".join(self._all_notes))
             return
         self._all_settings = settings
-        self._start_job("all", clip.num3, clip, clip.vid, argv)
+        # encoded aside; copied over clip.vid only beside its sidecar (_on_all_success)
+        output = self.scratch_dir / "all" / clip.vid.name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        self._start_job("all", clip.num3, clip, output, argv)
 
     def _on_cancel_requested(self):
         if self._job is None:
@@ -1803,6 +1810,12 @@ class MainWindow(QMainWindow):
         current_full_argv = self._guarded(self.full_argv, num3)
         if current_full_argv is None or self.full_ok.get(num3) != current_full_argv:
             return   # guarded by the button state; defensive no-op
+        refused = source_conflicts(self.clips).get(num3)
+        if refused:
+            # as the build: a second source (a hand-made .vid too) is never overwritten
+            self.statusBar().showMessage(refused)
+            QMessageBox.critical(self, "vidtune", refused)
+            return
         if self.stamp is None:
             choice = QMessageBox.warning(
                 self, "vidtune",
@@ -1947,7 +1960,7 @@ class MainWindow(QMainWindow):
             self._on_full_success(num3, output, argv, summary)
             self._set_actions_enabled(True)
         elif kind == "all":
-            self._on_all_success(num3, argv, summary)
+            self._on_all_success(num3, output, argv, summary)
             self._advance_all_queue()
         if warnings and kind in ("preview", "full"):
             # a warned encode still succeeds: show the encoder's words, unparaphrased
@@ -2005,7 +2018,7 @@ class MainWindow(QMainWindow):
         self._load_preview(num3, output, argv)
         self._update_accept_enabled()
 
-    def _on_all_success(self, num3, argv, summary):
+    def _on_all_success(self, num3, output, argv, summary):
         clip = self._clip_by_num3(num3)
         # Unaccepted edits are saved too, else BUILD.BAT re-encodes the clip;
         # a line that means the same is kept as written, hashed as the build hashes it.
@@ -2018,6 +2031,8 @@ class MainWindow(QMainWindow):
                 return
         else:
             argv = saved
+        # clip.vid and its sidecar land together: a failed save leaves the old pair
+        shutil.copyfile(output, clip.vid)
         write_sidecar(clip.sidecar, self.stamp or "", argv, clip.mp4)
         self.metrics_bar.update_from(summary, num3 in self.pinned_budgets, num3)
         self.metrics_bar.set_sound(sound_form(clip.vid, argv))
@@ -2034,16 +2049,13 @@ class MainWindow(QMainWindow):
             self.preview.show_error(
                 f"source comparison unavailable: {self._last_source_error}")
 
-    def _resolve_dims(self, settings):
-        aspect = settings.get("aspect")
-        if aspect is not None:
-            width = int(settings.get("width")) if settings.get("width") else 320
-            return width, nxv2enc.derive_free_height(width, float(aspect))
-        shape = settings.get("shape")
-        if shape and "x" in shape.lower() and shape not in nxv2enc.PRESETS:
-            w_str, h_str = shape.lower().split("x", 1)
-            return int(w_str), int(h_str)
-        return nxv2enc.resolve_shape(shape)
+    def _resolve_dims(self, settings, clip):
+        """(width, height) the encode gives these settings, from the encoder's own shape
+        resolution of their vector (a bare --width from the source's ratio); None when
+        unknown or refused."""
+        dims = settingsmodel.picture_dims(self._argv_for_settings(settings),
+                                          self._source_aspect(clip) if clip else None)
+        return dims if dims and dims[1] is not None else None
 
     def _resolve_extraction_params(self, num3):
         """Resolves (ffmpeg, mp4, width, height, fps, retime) from the
@@ -2061,7 +2073,10 @@ class MainWindow(QMainWindow):
         if self.ffmpeg is None or not Path(self.ffmpeg).is_file():
             return None
         settings = self._current_settings(num3)
-        width, height = self._resolve_dims(settings)
+        dims = self._resolve_dims(settings, clip)
+        if dims is None:
+            return None
+        width, height = dims
         fps = float(settings.get("fps") or 25)
         retime = settings.get("retime") or "blend"
         return str(self.ffmpeg), clip.mp4, width, height, fps, retime

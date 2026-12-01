@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .settingsmodel import build_arg_vector, global_conflicts
+from .settingsmodel import build_arg_vector, global_conflicts, profile_notes
 
 _SET_RE = re.compile(r'^\s*set\s+"?([A-Za-z0-9_]+)=(.*?)"?\s*$', re.IGNORECASE)
 
@@ -132,11 +132,15 @@ def config_warnings(config_path, clip_nums, local_path=None, game_cfg=None):
                 out.append(f"warning: {name} (in {p.name}) is for clip {n}, but VIDEO has no "
                            f"{n}.mp4 or .mkv; it is ignored")
     aspect, profile = merged.get("VIDASPECT", ""), merged.get("VIDPROFILE", "")
+    fps = merged.get("VIDFPS", "")
     if aspect and profile:
         out.append(f"note: VIDPROFILE={profile} is set aside: VIDASPECT={aspect} sets the shape; "
                    f"remove VIDPROFILE (deprecated)")
-    out += ["note: " + n for n in global_conflicts(aspect, merged.get("VIDFPS", ""),
-                                                   merged.get("VIDOPTS", ""))]
+    prof = profile_notes(aspect, fps, profile)
+    out += prof
+    if prof and prof[0].startswith("ERROR"):
+        return out      # the build stops at an unknown VIDPROFILE
+    out += ["note: " + n for n in global_conflicts(aspect, fps, merged.get("VIDOPTS", ""), profile)]
     return out
 
 
@@ -214,9 +218,10 @@ def list_clips(src_root):
     return clips
 
 
-def duplicate_sources(clips):
-    """video.ps1's refusal lines for a clip number with more than one source; a .vid of a
-    source's number counts unless it is that source's own encode (same name, sidecar)."""
+def source_conflicts(clips):
+    """{clip number: video.ps1's refusal line} for a number with more than one source; a
+    .vid of a source's number counts unless it is that source's own encode (same name,
+    sidecar). vidtune refuses to write a clip so named."""
     by_num = {}
     own = set()
     for c in clips:
@@ -228,13 +233,27 @@ def duplicate_sources(clips):
             if v.is_file() and v.suffix.lower() == ".vid" and v.stem.isdigit() \
                     and v.name.upper() not in own and f"{int(v.stem):03d}" in by_num:
                 by_num[f"{int(v.stem):03d}"].append(v.name)
-    out = []
+    out = {}
     for num, names in sorted(by_num.items()):
-        if len(names) > 1:
-            names = sorted(names, key=str.upper)
-            out.append(f"ERROR: clip {num} has more than one source in VIDEO "
-                       f"({', '.join(names[:-1])} and {names[-1]}) - keep one of them")
+        if len(names) < 2:
+            continue
+        names = sorted(names, key=str.upper)
+        vids = [n for n in names if n.lower().endswith(".vid")]
+        srcs = [n for n in names if not n.lower().endswith(".vid")]
+        if len(names) == 2 and len(vids) == 1 and Path(vids[0]).stem.upper() == Path(srcs[0]).stem.upper():
+            # the source's own name: an encode that lost its sidecar, or a hand-made clip
+            out[num] = (f"ERROR: clip {num}: {vids[0]} beside {srcs[0]} has no build record "
+                        f"({vids[0]}.args) - delete {vids[0]} if the build made it, or remove "
+                        f"{srcs[0]} to keep a hand-made clip")
+        else:
+            out[num] = (f"ERROR: clip {num} has more than one source in VIDEO "
+                        f"({', '.join(names[:-1])} and {names[-1]}) - keep one of them")
     return out
+
+
+def duplicate_sources(clips):
+    """video.ps1's refusal lines for clip numbers with more than one source."""
+    return [line for _num, line in sorted(source_conflicts(clips).items())]
 
 
 _STAMP_RE = re.compile(r"^\$encoderGeneration = '([A-Za-z0-9]+)'", re.MULTILINE)
