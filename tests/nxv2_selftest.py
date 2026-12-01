@@ -898,8 +898,9 @@ def t8_free_height():
     # (2.35:1) derives height 145 (a free height, distinct from the
     # 'scope' preset's fixed 144).
     expect(enc.derive_free_height(320, 2.35) == 145, f"320@2.35 -> {enc.derive_free_height(320, 2.35)}")
-    # width=256 (mode-0) uses NO pixel-aspect correction - square pixels.
-    expect(enc.derive_free_height(256, 256 / 131) == 131, "256 has no correction (roundtrip)")
+    # width=256 (mode-0) takes the same 1.067 correction as 320.
+    expect(enc.derive_free_height(256, 256 * 1.067 / 131) == 131, "256 corrected (roundtrip)")
+    expect(enc.derive_free_height(256, 16 / 9) == 154, "256@16:9 -> 154")
     # Clamps to the header's representable range.
     expect(enc.derive_free_height(320, 0.001) == 256, "clamped to max height 256")
     expect(enc.derive_free_height(320, 1000.0) == 1, "clamped to min height 1")
@@ -960,7 +961,7 @@ def t9_height_cap_by_width():
     expect(enc.resolve_shape((320, 256)) == (320, 256), "resolve_shape 320x256 still accepted")
 
     # derive_free_height: an aspect ratio that would derive a height
-    # past 192 for a 256-wide (square-pixel) shape must clamp to 192,
+    # past 192 for a 256-wide shape must clamp to 192,
     # not the old unconditional 256 ceiling.
     h256 = enc.derive_free_height(256, 0.1)   # tiny aspect -> huge raw height
     expect(h256 == 192, f"derive_free_height(256, 0.1) should clamp to 192, got {h256}")

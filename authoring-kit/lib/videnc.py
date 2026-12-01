@@ -17,8 +17,8 @@ classic-wide, see nxv2enc.PRESETS) or an explicit WIDTHxHEIGHT, width
 256-wide picture of 192 lines or fewer plays only uncompressed
 (--direct). --aspect derives a FREE height for a given width from a
 target displayed aspect ratio (e.g. --width 320 --aspect 2.35 for true
-cinema scope), correcting for Layer 2 mode-1's non-square pixels
-(nxv2enc.derive_free_height). --fps is independent of shape - default
+cinema scope), correcting for the Layer 2 pixel shape, 16:15 at both
+widths (nxv2enc.derive_free_height). --fps is independent of shape - default
 25 compressed; uncompressed (--direct, or the fallback) with no --fps,
 the fastest rate up to 25 the shape keeps on time
 (nxv2enc.uncompressed_best_fit). A given --fps is never changed: the

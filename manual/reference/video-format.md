@@ -60,7 +60,7 @@ python lib\videnc.py INPUT OUTPUT.VID [options]
   --width W          picture width, 4-320 in steps of 4. The height
                      follows --aspect, or without it the source's own
                      displayed ratio (note: --width 256: source is 16:9
-                     -> 256x144); set aside, with a note, by --shape
+                     -> 256x154); set aside, with a note, by --shape
   --fps N            frames per second. Compressed: the nominal rate,
                      default 25. Uncompressed: default the fastest
                      steady rate up to 25 the shape keeps up with;
@@ -159,14 +159,15 @@ with no route option gets `--direct` from the build, with a notice.
 | `full` | 320x256 | 4:3 full screen |
 | `16:9` | 320x192 | 16:9 |
 | `scope` | 320x144 | ~2.35:1 |
-| `classic` | 256x192 | 4:3 |
-| `classic-wide` | 256x144 | 16:9 |
+| `classic` | 256x192 | ~1.42:1 |
+| `classic-wide` | 256x144 | ~1.90:1 |
 
 Any explicit `WIDTHxHEIGHT` with a width of 4-320 that is a multiple
 of 4 and a height of 1-256 is also valid, and `--aspect` derives the
-height from a displayed aspect ratio, correcting for the 320-wide
-screen's non-square pixels (x1.067), which a 256-wide shape taller than
-192 lines also takes. Sources are centre-cropped to the target aspect as
+height from a displayed aspect ratio, correcting for the Layer 2 pixel
+shape (x1.067, slightly wider than tall), which is the same at every
+width: a 256-wide picture's pixels are no more square than a 320-wide
+one's. Sources are centre-cropped to the target aspect as
 they are displayed (a source's own non-square pixels counted), never
 distorted.
 

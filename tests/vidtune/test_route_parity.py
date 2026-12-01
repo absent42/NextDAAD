@@ -244,15 +244,15 @@ def test_bare_width_clip_encodes_as_the_build(route_kit, qtbot, monkeypatch):
     want_args = build_arg_vector(parse_config(kit / "CONFIG.BAT"), "001")
     assert want_args == ["--width", "256", "--direct"]
     out = _build(kit)
-    assert "note: --width 256: source is 16:9 -> 256x144" in out, out
+    assert "note: --width 256: source is 16:9 -> 256x154" in out, out
     ref, ref_hash = vid.read_bytes(), side.read_text().split()[0]
     vid.unlink()
     side.unlink()
     monkeypatch.setattr(videnc, "_probe_stderr", lambda *a, **k: BANNER)
     monkeypatch.setattr(videnc, "probe_dimensions", lambda *a, **k: (320, 256))
     win = _window(kit, qtbot, monkeypatch)
-    assert win.settings_panel.shape_note.text() == "picture 256x144"
-    assert "note: --width 256: source is 16:9 -> 256x144" in win.settings_panel.notes_label.text()
+    assert win.settings_panel.shape_note.text() == "picture 256x154"
+    assert "note: --width 256: source is 16:9 -> 256x154" in win.settings_panel.notes_label.text()
     assert win.full_argv("001") == want_args
     win.on_encode_full()
     _wait(win, qtbot)

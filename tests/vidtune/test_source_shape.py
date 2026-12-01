@@ -1,6 +1,6 @@
 """The crop follows the source as displayed (its sample aspect), square-pixel
-sources unchanged; 256-wide shapes taller than 192 take the 320 screen's pixel
-shape; the source probe runs once per file and is bounded."""
+sources unchanged; every width takes the one Layer 2 pixel shape; the source
+probe runs once per file and is bounded."""
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -71,14 +71,16 @@ def test_anamorphic_source_shows_its_displayed_proportions(tmp_path):
     assert np.abs(a - b).mean() < 12, np.abs(a - b).mean()
 
 
-def test_256_wide_taller_than_192_uses_the_320_screen():
-    corr = nxv2enc.PIXEL_ASPECT_CORRECTION_320
+def test_one_pixel_shape_at_every_width():
+    corr = nxv2enc.PIXEL_ASPECT_CORRECTION
+    assert corr == 1.067
     assert nxv2enc.display_aspect(256, 240) == pytest.approx(256 * corr / 240)
     assert nxv2enc.display_aspect(256, 193) == pytest.approx(256 * corr / 193)
     assert videnc.aspect_ratio("256x240") == pytest.approx(256 * corr / 240)
-    # unchanged: 256 x 1-192 and every other width
-    assert nxv2enc.display_aspect(256, 192) == pytest.approx(256 / 192)
-    assert videnc.aspect_ratio("classic") == pytest.approx(4 / 3)
+    # 256 x 1-192 too: classic 256 * 1.067 / 192 = 1.4227, classic-wide 1.8969
+    assert nxv2enc.display_aspect(256, 192) == pytest.approx(256 * corr / 192)
+    assert videnc.aspect_ratio("classic") == pytest.approx(1.4227, abs=1e-4)
+    assert videnc.aspect_ratio("classic-wide") == pytest.approx(1.8969, abs=1e-4)
     assert nxv2enc.display_aspect(320, 256) == pytest.approx(320 * corr / 256)
     assert nxv2enc.display_aspect(280, 224) == pytest.approx(280 * corr / 224)
 

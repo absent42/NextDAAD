@@ -38,8 +38,9 @@ def _run(monkeypatch, tmp_path, args, w=1920, h=1080, sar=" [SAR 1:1 DAR 16:9]")
     return rc, [l.strip() for l in out.getvalue().splitlines()]
 
 
+# 256 * 1.067 / ratio: 16:9 -> 154; 4:3 -> 205, limited to 192
 @pytest.mark.parametrize("w, h, sar, ratio, height", [
-    (1920, 1080, " [SAR 1:1 DAR 16:9]", "16:9", 144),
+    (1920, 1080, " [SAR 1:1 DAR 16:9]", "16:9", 154),
     (640, 480, "", "4:3", 192),
     (720, 576, " [SAR 16:15 DAR 4:3]", "4:3", 192),
 ])
@@ -59,7 +60,8 @@ def test_portrait_source_is_clamped_with_a_note(monkeypatch, tmp_path):
 
 def test_width_with_a_named_ratio(monkeypatch, tmp_path):
     rc, lines = _run(monkeypatch, tmp_path, ["--width", "256", "--aspect", "scope", "--direct"])
-    assert rc == 0 and "note: --aspect scope: width 256 -> free height 108" in lines, lines
+    # scope shows 320 * 1.067 / 144; at 256 wide: round(256 * 144 / 320) = 115
+    assert rc == 0 and "note: --aspect scope: width 256 -> free height 115" in lines, lines
 
 
 def test_width_with_a_shape_is_set_aside(monkeypatch, tmp_path):

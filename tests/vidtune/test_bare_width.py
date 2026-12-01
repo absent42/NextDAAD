@@ -36,22 +36,28 @@ def _width(win, text):
     win.settings_panel._rows["width"]["widget"].setCurrentText(text)
 
 
-@pytest.mark.parametrize("ratio, height", [((16 / 9, "16:9"), 144), ((4 / 3, "4:3"), 192)])
-def test_bare_width_derives_from_the_source(fixture_kit, qtbot, monkeypatch, ratio, height):
+TALL256 = ("note: the source is too tall for 256 wide; the height is limited to 192 lines, so "
+           "the picture is not at the source's ratio")
+
+
+# 256 * 1.067 / ratio: 16:9 -> 154; 4:3 -> 205, limited to 192
+@pytest.mark.parametrize("ratio, height, extra", [((16 / 9, "16:9"), 154, []),
+                                                  ((4 / 3, "4:3"), 192, [TALL256])])
+def test_bare_width_derives_from_the_source(fixture_kit, qtbot, monkeypatch, ratio, height, extra):
     win = _win(fixture_kit, qtbot, monkeypatch, ratio)
     _width(win, "256")
     panel = win.settings_panel
     assert panel.shape_note.text() == f"picture 256x{height}"
     assert panel.size_label.text().startswith("uncompressed, ")
     line = f"note: --width 256: source is {ratio[1]} -> 256x{height}"
-    assert _notes(win) == [S256, line]
+    assert _notes(win) == [S256, line] + extra
     assert win._save_vidopts("001", panel.get_settings(), "Accept") is not None
     assert parse_config(fixture_kit / "CONFIG.BAT").per_clip["001"] == "--width 256"
 
     again = _win(fixture_kit, qtbot, monkeypatch, ratio)
     assert again.settings_panel._rows["width"]["getter"]() == "256"
     assert again.settings_panel.shape_note.text() == f"picture 256x{height}"
-    assert _notes(again) == [S256, line]
+    assert _notes(again) == [S256, line] + extra
     assert not again._has_unsaved_edits("001")
     assert parse_config(fixture_kit / "CONFIG.BAT").per_clip["001"] == "--width 256"
 
@@ -61,7 +67,7 @@ def test_panel_lines_are_the_encoders(monkeypatch, tmp_path):
     from vidtune.settingsmodel import picture_shape
     _rc, lines = _run(monkeypatch, tmp_path, ["--width", "256", "--direct"])
     shape = picture_shape(["--width", "256", "--direct"], (16 / 9, "16:9"))
-    assert shape["dims"] == (256, 144) and set(shape["notes"]) <= set(lines), lines
+    assert shape["dims"] == (256, 154) and set(shape["notes"]) <= set(lines), lines
     _rc, lines = _run(monkeypatch, tmp_path, ["--aspect", "scope", "--width", "256", "--direct"])
     shape = picture_shape(["--aspect", "scope", "--width", "256", "--direct"], None)
     assert shape["notes"] and set(shape["notes"]) <= set(lines), lines

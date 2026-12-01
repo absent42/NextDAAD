@@ -75,14 +75,14 @@ pixels. Five preset shapes ship:</p>
 <td><code>classic</code></td>
 <td>256x192</td>
 <td>centred, bordered</td>
-<td>4:3</td>
+<td>~1.42:1</td>
 <td>The classic Spectrum frame. Uncompressed only.</td>
 </tr>
 <tr>
 <td><code>classic-wide</code></td>
 <td>256x144</td>
 <td>centred, bordered and letterboxed</td>
-<td>16:9</td>
+<td>~1.90:1</td>
 <td>Uncompressed only.</td>
 </tr>
 </tbody>
@@ -91,7 +91,10 @@ pixels. Five preset shapes ship:</p>
 than 320x256 is centred, with black around it; the black costs no file
 bytes and no playing time. The 256-wide shapes sit exactly where the
 classic 256-wide frame would put them, so they look the same as they
-always have.</p>
+always have. Pixels are slightly wider than tall (16:15) at every width,
+so a 256-wide shape is a little wider than its pixel count suggests:
+<code>classic</code> is not 4:3 and <code>classic-wide</code> is not 16:9. For an exact
+ratio at 256 wide, use <code>--width 256 --aspect</code> (below).</p>
 <p>Pictures are 256 colours, with a palette chosen for each scene. Sound
 is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 <a href="#mono-sound">Mono sound</a>). A mono source is converted to stereo for a
@@ -111,22 +114,22 @@ more frames on time compressed and a faster rate uncompressed.</p>
 multiple of 4, by any height from 1 to 256, is a valid shape (<code>320x150</code>,
 <code>280x224</code>, <code>256x240</code> and so on). <code>--aspect</code> derives the height for a
 target displayed aspect ratio - <code>--aspect 2.35</code> gives true cinema scope,
-with the 320-wide screen's non-square pixels corrected for
-automatically. <code>--aspect</code> also takes a preset or <code>WIDTHxHEIGHT</code> name,
-meaning that shape's ratio as the Next shows it (a 256-wide shape of 193
-lines or more is measured on the 320-wide screen it plays on): <code>--width
-256 --aspect 16:9</code> is a 16:9 picture 256 wide. It pairs with <code>--width</code> (320 if you
+with the pixel shape corrected for automatically. <code>--aspect</code> also takes
+a preset or <code>WIDTHxHEIGHT</code> name, meaning that shape's ratio as the Next
+shows it: <code>--width 256 --aspect 16:9</code> is a 16:9 picture 256 wide
+(256x154). It pairs with <code>--width</code> (320 if you
 leave <code>--width</code> out).</p>
 <p><strong><code>--width</code> on its own</strong> takes its height from the source's own
 displayed ratio, and the encoder says what it worked out:</p>
-<pre><code>  note: --width 256: source is 16:9 -&gt; 256x144
+<pre><code>  note: --width 256: source is 16:9 -&gt; 256x154
 </code></pre>
 <p>In the build, where <code>VIDASPECT</code> (or a <code>--shape</code> or <code>--aspect</code> in
 <code>VIDOPTS</code>) sets a shape for every clip, a clip's bare <code>--width</code> takes
 its height from that shape's ratio instead, and the build says so
 (section 3). A source too tall for the width is limited to 192 lines at
 width 256 and 256 lines at any other width, with a note that the
-picture is then not at the source's ratio; so a bare <code>--width 256</code> is
+picture is then not at the source's ratio (a 4:3 source at 256 wide
+would need 205 lines, so it gets 192); so a bare <code>--width 256</code> is
 always 192 lines or fewer, and always uncompressed (below). With
 <code>--shape</code> beside it, <code>--width</code> is set aside, because the shape sets both
 width and height:</p>
@@ -1095,9 +1098,9 @@ from the encoder if the clip cannot keep it.</p>
 in steps of 4. Left without an aspect, the clip saves a bare
 <code>--width</code>, and its height comes from the kit's shape ratio, or else
 the source's own (see Shapes). The shape row shows the picture that
-gives, such as <code>picture 256x144</code>, the size line costs that picture,
+gives, such as <code>picture 256x154</code>, the size line costs that picture,
 and the notes show the encoder's line for it:</p>
-<pre><code>note: --width 256: source is 16:9 -&gt; 256x144
+<pre><code>note: --width 256: source is 16:9 -&gt; 256x154
 </code></pre>
 <p>A picture 256 wide plays uncompressed only, and the notes say so as
 the build does:</p>

@@ -44,14 +44,17 @@ pixels. Five preset shapes ship:
 | `full` | 320x256 | the whole screen | 4:3, edge to edge | The default. The most to read for each picture, so it is the first to lose frame rate. |
 | `16:9` | 320x192 | full width, letterboxed | 16:9 | The usual choice for widescreen sources. |
 | `scope` | 320x144 | full width, letterboxed | ~2.35:1 | Cinematic scope. Small, so it keeps up easily. |
-| `classic` | 256x192 | centred, bordered | 4:3 | The classic Spectrum frame. Uncompressed only. |
-| `classic-wide` | 256x144 | centred, bordered and letterboxed | 16:9 | Uncompressed only. |
+| `classic` | 256x192 | centred, bordered | ~1.42:1 | The classic Spectrum frame. Uncompressed only. |
+| `classic-wide` | 256x144 | centred, bordered and letterboxed | ~1.90:1 | Uncompressed only. |
 
 Every clip plays on the 320-wide screen. A picture narrower or shorter
 than 320x256 is centred, with black around it; the black costs no file
 bytes and no playing time. The 256-wide shapes sit exactly where the
 classic 256-wide frame would put them, so they look the same as they
-always have.
+always have. Pixels are slightly wider than tall (16:15) at every width,
+so a 256-wide shape is a little wider than its pixel count suggests:
+`classic` is not 4:3 and `classic-wide` is not 16:9. For an exact
+ratio at 256 wide, use `--width 256 --aspect` (below).
 
 Pictures are 256 colours, with a palette chosen for each scene. Sound
 is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
@@ -75,18 +78,17 @@ more frames on time compressed and a faster rate uncompressed.
 multiple of 4, by any height from 1 to 256, is a valid shape (`320x150`,
 `280x224`, `256x240` and so on). `--aspect` derives the height for a
 target displayed aspect ratio - `--aspect 2.35` gives true cinema scope,
-with the 320-wide screen's non-square pixels corrected for
-automatically. `--aspect` also takes a preset or `WIDTHxHEIGHT` name,
-meaning that shape's ratio as the Next shows it (a 256-wide shape of 193
-lines or more is measured on the 320-wide screen it plays on): `--width
-256 --aspect 16:9` is a 16:9 picture 256 wide. It pairs with `--width` (320 if you
+with the pixel shape corrected for automatically. `--aspect` also takes
+a preset or `WIDTHxHEIGHT` name, meaning that shape's ratio as the Next
+shows it: `--width 256 --aspect 16:9` is a 16:9 picture 256 wide
+(256x154). It pairs with `--width` (320 if you
 leave `--width` out).
 
 **`--width` on its own** takes its height from the source's own
 displayed ratio, and the encoder says what it worked out:
 
 ```
-  note: --width 256: source is 16:9 -> 256x144
+  note: --width 256: source is 16:9 -> 256x154
 ```
 
 In the build, where `VIDASPECT` (or a `--shape` or `--aspect` in
@@ -94,7 +96,8 @@ In the build, where `VIDASPECT` (or a `--shape` or `--aspect` in
 its height from that shape's ratio instead, and the build says so
 (section 3). A source too tall for the width is limited to 192 lines at
 width 256 and 256 lines at any other width, with a note that the
-picture is then not at the source's ratio; so a bare `--width 256` is
+picture is then not at the source's ratio (a 4:3 source at 256 wide
+would need 205 lines, so it gets 192); so a bare `--width 256` is
 always 192 lines or fewer, and always uncompressed (below). With
 `--shape` beside it, `--width` is set aside, because the shape sets both
 width and height:
@@ -998,11 +1001,11 @@ from the encoder if the clip cannot keep it.
 in steps of 4. Left without an aspect, the clip saves a bare
 `--width`, and its height comes from the kit's shape ratio, or else
 the source's own (see Shapes). The shape row shows the picture that
-gives, such as `picture 256x144`, the size line costs that picture,
+gives, such as `picture 256x154`, the size line costs that picture,
 and the notes show the encoder's line for it:
 
 ```
-note: --width 256: source is 16:9 -> 256x144
+note: --width 256: source is 16:9 -> 256x154
 ```
 
 A picture 256 wide plays uncompressed only, and the notes say so as

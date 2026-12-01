@@ -4258,12 +4258,10 @@ PRESETS = {
     "classic-wide": (256, 144),
 }
 
-# Pixel-aspect correction: Layer 2 mode-1 (320-wide) pixels are not
-# square - the displayed aspect is (w/h) * PIXEL_ASPECT_CORRECTION_320.
-# Mode-0 (256-wide) pixels are square (correction 1.0) - the classic/
-# classic-wide presets hit exact 4:3/16:9 with no correction at all.
-PIXEL_ASPECT_CORRECTION_320 = 1.067
-PIXEL_ASPECT_CORRECTION_256 = 1.0
+# Pixel-aspect correction: both Layer 2 modes (256 and 320 wide) share one
+# pixel shape, 16:15 on a 4:3 display - displayed aspect = (w/h) * this.
+# 256x192 shows about 1.42:1, 256x144 about 1.90:1.
+PIXEL_ASPECT_CORRECTION = 1.067
 
 
 def derive_free_height(width, display_aspect):
@@ -4276,31 +4274,22 @@ def derive_free_height(width, display_aspect):
     320-wide mode-1 - see MAX_HEIGHT_BY_WIDTH)."""
     if width not in CODE_BY_WIDTH:
         raise ValueError(f"width must be 256 or 320, got {width}")
-    correction = PIXEL_ASPECT_CORRECTION_320 if width == 320 else PIXEL_ASPECT_CORRECTION_256
-    h = int(round(width * correction / float(display_aspect)))
+    h = int(round(width * PIXEL_ASPECT_CORRECTION / float(display_aspect)))
     max_height = MAX_HEIGHT_BY_WIDTH[width]
     return max(1, min(max_height, h))
 
 
 def display_aspect(width, height):
-    """Displayed w/h of a width x height picture: 256 x 1-192 on the 256 screen's
-    pixels (raw_surface auto), any other shape on the 320 screen's."""
-    corr = PIXEL_ASPECT_CORRECTION_256 if width == 256 and height <= 192 \
-        else PIXEL_ASPECT_CORRECTION_320
-    return width * corr / height
+    """Displayed w/h of a width x height picture (one pixel shape at every width)."""
+    return width * PIXEL_ASPECT_CORRECTION / height
 
 
 def free_height(width, display_aspect):
     """(height, clamped) for a picture `width` wide (4-320) shown at
-    display_aspect: derive_free_height at 256 and 320, the 320 screen's pixel
-    shape and 256 lines at any other width. clamped: the ratio asked for a
-    taller picture than fits."""
-    if width in CODE_BY_WIDTH:
-        corr = PIXEL_ASPECT_CORRECTION_320 if width == 320 else PIXEL_ASPECT_CORRECTION_256
-        limit = MAX_HEIGHT_BY_WIDTH[width]
-    else:
-        corr, limit = PIXEL_ASPECT_CORRECTION_320, 256
-    h = int(round(width * corr / float(display_aspect)))
+    display_aspect: derive_free_height at 256 and 320, 256 lines at any other
+    width. clamped: the ratio asked for a taller picture than fits."""
+    limit = MAX_HEIGHT_BY_WIDTH.get(width, 256)
+    h = int(round(width * PIXEL_ASPECT_CORRECTION / float(display_aspect)))
     return max(1, min(limit, h)), h > limit
 
 
