@@ -38,7 +38,7 @@ surface you can see; "back" is the off-screen one you draw into.</p>
 <tr>
 <td>0</td>
 <td>Copy the back surface onto the front one, in place. What you drew off-screen becomes visible; the two surfaces keep their identities. If a picture is staged behind a pending reveal (drawn while sub 4's buffer mode was open), the copy also applies its palette - but the copy is progressive, not atomic, and does not change surface resolution, so it does not support revealing a staged picture whose resolution differs from the one currently on screen. Use 2 for that case. <code>n</code> is ignored.</td>
-<td><a href="../screen-and-text.html#parser-cursor">Graphics</a> (buffer mode)</td>
+<td><a href="../picture-effects.html#drawing-off-screen-and-revealing">Drawing off-screen and revealing</a></td>
 </tr>
 <tr>
 <td>1</td>
@@ -48,7 +48,7 @@ surface you can see; "back" is the off-screen one you draw into.</p>
 <tr>
 <td>2</td>
 <td>Swap the front and back surfaces, and show the new front immediately. Nothing is copied, so this is the cheap way to present an off-screen frame. If a picture is staged behind a pending reveal, the swap lands the surface, its resolution and its palette together, atomically - this is the clean reveal, and the only supported way (besides re-issuing <code>DISPLAY</code>) to reveal a staged picture whose resolution differs from the one currently on screen. <code>n</code> is ignored.</td>
-<td><a href="../screen-and-text.html#parser-cursor">Graphics</a> (buffer mode)</td>
+<td><a href="../picture-effects.html#drawing-off-screen-and-revealing">Drawing off-screen and revealing</a></td>
 </tr>
 <tr>
 <td>3</td>
@@ -58,7 +58,7 @@ surface you can see; "back" is the off-screen one you draw into.</p>
 <tr>
 <td>4</td>
 <td>Graphics write to the back buffer. <code>DISPLAY 0</code> stages the incoming picture's pixels and palette into the hidden surface only - the screen stays exactly as it was until a reveal (sub 0 or 2). <code>n</code> is ignored.</td>
-<td><a href="../screen-and-text.html#parser-cursor">Graphics</a> (buffer mode)</td>
+<td><a href="../picture-effects.html#drawing-off-screen-and-revealing">Drawing off-screen and revealing</a></td>
 </tr>
 <tr>
 <td>5</td>

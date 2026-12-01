@@ -64,9 +64,9 @@ SET CSPECTDIR=
 REM Linux only: the program that runs CSpect.exe (default mono). Ignored on Windows.
 SET CSPECTCMD=
 
-REM The emulator RUN launches: cspect (the default) or jnext. jNext plays
-REM video cutscenes and long streamed sounds, which CSpect cannot - see
-REM docs\testing.html "Running in jNext".
+REM The emulator RUN launches: cspect (the default) or jnext. No jNext
+REM release runs a core 3.03.03 game yet - see docs\testing.html
+REM "Running in jNext".
 SET EMULATOR=
 
 REM jNext - folder holding jnext.exe (Windows). Linux: blank finds jnext on PATH.
