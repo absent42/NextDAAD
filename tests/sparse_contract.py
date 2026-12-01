@@ -1667,6 +1667,23 @@ def case_frame_heavy():
         raise Fail("slip: the model saw no under-run past the one-period margin")
 
 
+def case_frame_slip_sat():
+    """DEBUG: case_frame_heavy's 2.3 period paint with SLIP= preset to $FF after the open: the
+    drop leaves it $FF (saturates, no wrap to 0)."""
+    if "vidSpaSlip" not in SYMS:
+        raise Skip("Release build: no SLIP= counter")
+    kinds = (3, 1, 2, 2, 2, 2)
+    real = nxv2enc.audio_layout(25, 2, raw=True)[2]
+    buf, _ = spa_clip(320, 256, 2, kinds, seed=11)
+    mc, card, info = spa_session(buf, 320, 256, 2)
+    mc.poke("vidSpaSlip", 0xFF)
+    r = spa_run(mc, card, info, stop_loops=999, delays={2: (23 * real // 20 + 1) * TICK})
+    if r["why"] is None or r["why"][0] != "vid_run.restore":
+        raise Fail(f"slip sat: ended with {r['why']}")
+    if dbg(mc, "vidSpaSlip", 1) != 0xFF:
+        raise Fail(f"slip sat: SLIP= {dbg(mc, 'vidSpaSlip', 1):02X} from $FF, expected FF")
+
+
 def case_frame_none():
     """Kinds 3, 1, 3, 3, 3, 0 at 320x256 stereo: the three kind 3 sections write no NR $12 of
     their own and no palette register; the sound runs on (no under-run) and section 5 switches
@@ -3868,6 +3885,7 @@ CASES = [
     (3, "raw open - unchanged", case_raw_after_sparse),
     (4, "sparse frame - kinds", case_frame_kinds),
     (4, "sparse frame - heavy picture", case_frame_heavy),
+    (4, "sparse frame - SLIP saturates", case_frame_slip_sat),
     (4, "sparse frame - no picture", case_frame_none),
     (4, "sparse frame - bad count", case_frame_bad_count),
     (4, "sparse frame - stop key in the wait", case_frame_stop_key),

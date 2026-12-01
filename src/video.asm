@@ -3672,7 +3672,7 @@ vidUrunCnt:      dw 0            ; URUN=: sound under-runs (vid_dbg_urun)
 vidSpaPic:       dw 0            ; SPA=: sparse pictures switched (spa_post)
 vidSpaLate:      dw 0            ; pictures whose paint ended at or after the due point
 vidSpaNone:      dw 0            ; kind 3 sections
-vidSpaSlip:      db 0            ; SLIP=: pacing deficit drops seen by spa_slip
+vidSpaSlip:      db 0            ; SLIP=: pacing deficit drops seen by spa_slip, $FF max
  ENDIF
 vidLoopPass:     db 0            ; live loop-pass counter (0 = pass 1);
                                  ; reported as PASS= on EVERY exit
@@ -13524,10 +13524,6 @@ spa_cache_flush:
     ld a, (gfxBankNext)
     or a
     ret z                        ; the cache holds no bank (NC)
- IFDEF DEBUG
-    ld hl, spaFlushes
-    inc (hl)
- ENDIF
     ld a, (stagedPic)
     inc a                        ; GFX_EMPTY -> 0: nothing staged
     jr nz, .pend
@@ -13541,14 +13537,11 @@ spa_cache_flush:
     ld (gfxPendPic), a           ; DISPLAY stages it again (gfx_blit)
     scf
     ret
- IFDEF DEBUG
-spaFlushes:  db 0                ; picture cache flushes by vid_open_mem
- ENDIF
 
  IFDEF DEBUG
   IFNDEF NXB_QUIET
 ; SLIP=: the due point (vidAudRdPrev + vidPaceRem) moves by vidABytes a section unless
-; vid_run.paced dropped a deficit. Corrupts AF, BC, DE, HL.
+; vid_run.paced dropped a deficit; vidSpaSlip saturates at $FF. Corrupts AF, BC, DE, HL.
 spa_slip:
     ld hl, (vidAudRdPrev)
     ld de, (vidPaceRem)
@@ -13566,6 +13559,8 @@ spa_slip:
     ret z
     ld hl, vidSpaSlip
     inc (hl)
+    ret nz
+    dec (hl)                     ; $FF stays
     ret
 
 ; Report row SW from vid_tl_report_body (MMU6 = SPA_PAGE, MMU7 = VID_PAGE2), sparse sessions
