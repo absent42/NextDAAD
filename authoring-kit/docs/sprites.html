@@ -259,13 +259,14 @@ everything they held:</p>
 <li><code>PICTURE</code> and <code>DISPLAY</code>, including of the picture already on screen</li>
 <li><code>END</code></li>
 <li>a completed <code>LOAD</code> or <code>RAMLOAD</code></li>
-<li>starting a video with <code>GFX 13</code> or <code>GFX 14</code></li>
+<li>starting a video with <code>GFX n 13</code> or <code>GFX n 14</code></li>
 <li>a change of part</li>
 </ul>
 <p>These do <strong>not</strong> touch a running set: <code>RESTART</code>, <code>CLS</code>, the window
 condacts, <code>GFX 17</code> (layer order), <code>GFX 18</code> (text width), <code>MOUSE</code>,
 installing a font, and <code>SAVE</code>. A set keeps playing through all your text
-output and while the game waits for a key.</p>
+output and while the game waits for a key. <a href="reference/persistence.html#the-table">What survives what</a>
+sets this beside the rest of the game's state.</p>
 <p><code>RESTART</code> is deliberately absent from the first list. In a template game
 it is the per-move re-entry into the response loop, so a set that died
 there would be unusable in practice.</p>

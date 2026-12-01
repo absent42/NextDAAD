@@ -213,13 +213,14 @@ everything they held:
 - `PICTURE` and `DISPLAY`, including of the picture already on screen
 - `END`
 - a completed `LOAD` or `RAMLOAD`
-- starting a video with `GFX 13` or `GFX 14`
+- starting a video with `GFX n 13` or `GFX n 14`
 - a change of part
 
 These do **not** touch a running set: `RESTART`, `CLS`, the window
 condacts, `GFX 17` (layer order), `GFX 18` (text width), `MOUSE`,
 installing a font, and `SAVE`. A set keeps playing through all your text
-output and while the game waits for a key.
+output and while the game waits for a key. [What survives what](reference/persistence.md#the-table)
+sets this beside the rest of the game's state.
 
 `RESTART` is deliberately absent from the first list. In a template game
 it is the per-move re-entry into the response loop, so a set that died

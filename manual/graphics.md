@@ -504,17 +504,11 @@ cover the layer order and the text width.
 Sub 17 composes the layer priority only - it never enables or disables
 Layer 2, so it cannot bring back a picture surface the game has hidden.
 
-Sub 17's layer order is NOT transient the way buffer mode (below) is. It
-is game-owned state, like `INK`, `PAPER` and the window table: the game
-boots with the picture on top and the interpreter never changes the order
-afterwards. It survives every picture operation, `RESTART`, `LOAD`,
-`RAMLOAD` and a move to another part, so a game sets it once and a
-restored save comes back in the order the game chose.
-
-Sub 18's text width is game-owned state too, the same way as sub 17's
-layer order: the game boots at 80x32 and the interpreter never changes
-it on its own. It survives `RESTART`, `LOAD`, `RAMLOAD` and a move to
-another part, so a 40-column game stays 40-column across all of those.
+The layer order and the text width are game-owned state, like `INK`,
+`PAPER` and the window table: the game boots with the picture on top
+at 80x32, the interpreter never changes either afterwards, and both
+survive every picture operation, `RESTART`, `LOAD`, `RAMLOAD` and a move to another part - see
+[What survives what](reference/persistence.md#the-table).
 Because a same-width call is a no-op, issuing `GFX 1 18` unconditionally
 in the init process is safe - it only does anything the first time.
 Order a width switch before video playback in the same response if both
@@ -526,10 +520,11 @@ old width instead of the one the response is moving to.
 
 The cursor the player types at is an inverse block by default: the cell
 at the insertion point in the window's colours swapped. Subs 22 to 26
-change it, and all five are game-owned state like the layer order and
-the text width - set them once and they survive `RESTART`, `LOAD`,
-`RAMLOAD`, a part switch and a width switch. They are not saved in a
-game file; a loaded game keeps whatever the running game last set.
+change it, and all five are game-owned state like the layer order: set
+them once and they survive a width switch and everything in
+[What survives what](reference/persistence.md#the-table). They are not
+saved in a game file; a loaded game keeps whatever the running game
+last set.
 
     GFX 95 22        ; an underscore after the text, as other interpreters draw
     GFX 25 23        ; blink, half a second on, half a second off
@@ -633,14 +628,13 @@ interpreter counts milliseconds despite what its documentation says, so
 a value ported from a PC game runs twenty times slower here: divide it
 by 20.
 
-**What stops it.** `GFX n 12`; a game start, `END` answered with play
-again, `EXIT` with a non-zero value, a move to another part; `LOAD` and
-`RAMLOAD`, so a restored game never inherits a cycle from the room the
-player left - restart it from the room's own logic, which the usual
-re-describe after a load runs anyway. `RESTART` does NOT stop it: like
-the layer order and running sprite sets, a cycle survives the per-move
-re-entry. Video playback suspends it and resumes it on the restored
-picture when the clip ends.
+**What stops it.** `GFX n 12`, and everything
+[What survives what](reference/persistence.md#the-table) lists as
+stopping it, `LOAD` and `RAMLOAD` included - so a restored game never
+inherits a cycle from the room the player left: restart it from the
+room's own logic, which the usual re-describe after a load runs anyway.
+`RESTART` does not stop it, and a cutscene pauses it and resumes it on
+the restored picture.
 
 **Rules.** Index 255 is the reserved transparent entry and never moves:
 a last index of 255 is treated as 254. Do not overlap a cycle with the
