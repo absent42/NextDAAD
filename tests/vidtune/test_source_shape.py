@@ -26,10 +26,10 @@ def _square_crop(src_w, src_h, target_w, target_h):
         return None
     if src_aspect > target_aspect:
         crop_h, crop_w = src_h, round(Fraction(src_h) * target_aspect)
-        crop_w -= crop_w % 2
+        crop_w = min(max(crop_w - crop_w % 2, 2), src_w)
     else:
         crop_w, crop_h = src_w, round(Fraction(src_w) / target_aspect)
-        crop_h -= crop_h % 2
+        crop_h = min(max(crop_h - crop_h % 2, 2), src_h)
     return crop_w, crop_h, (src_w - crop_w) // 2, (src_h - crop_h) // 2
 
 
@@ -61,6 +61,15 @@ def test_crop_targets_the_displayed_ratio():
     assert videnc.compute_center_crop(1920, 1080, 256, 144) == (1920, 1012, 0, 34)
     # 4:3 into classic: crop_h = 1440 * 45/64 = 1012.5 -> 1012
     assert videnc.compute_center_crop(1440, 1080, 256, 192) == (1440, 1012, 0, 34)
+
+
+def test_extreme_shape_crop_is_at_least_two_and_inside_the_source():
+    # 320x1 shows 320 * 16/15 = 341.3: crop_h = round(320 / 341.3 = 0.94) = 1 -> even 0 -> 2, y = 95
+    assert videnc.compute_center_crop(320, 192, 320, 1) == (320, 2, 0, 95)
+    # 1x256 shows 1/240: crop_w = round(192 / 240 = 0.8) = 1 -> even 0 -> 2, x = 159
+    assert videnc.compute_center_crop(320, 192, 1, 256) == (2, 192, 159, 0)
+    # a 2x1 source has one line: crop_h = round(2 / 341.3) = 0 -> 2, held to the source's 1
+    assert videnc.compute_center_crop(2, 1, 320, 1) == (2, 1, 0, 0)
 
 
 def test_anamorphic_crop_as_displayed():

@@ -752,7 +752,10 @@ positioned picture is `001.NX3`, or compressed `001.NX3.ZX0` or
 a `001.png` and a ready-made `001.NX2` are there, the PNG conversion
 wins. If you have several forms of the same number, the one staged is
 the one the interpreter would load first: `.NX2` forms, then `.NXI`,
-then `.NX3`, each compressed before uncompressed.
+then `.NX3`, each compressed before uncompressed. Either way the build
+prints a note naming the file used and the files set aside. Two files of
+the same form for one number (`001.NX2` and `1.NX2`), or two PNGs with
+the same number, stop the build: keep one of them.
 
 A `.NX2`, `.NXI` or `.NX3` (or a compressed form) in `IMAGES\` whose
 name is not a picture number stops the build rather than being ignored, so a file that could never be

@@ -172,8 +172,9 @@ def test_one_source_per_clip_has_no_refusal(tmp_path):
 
 
 @pytest.mark.parametrize("ready, line", [
-    ("001.vid", "ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 001.vid) - "
-                "keep one of them"),
+    # the source's own name: an encode that lost its sidecar, or a hand-made clip
+    ("001.vid", "ERROR: clip 001: 001.vid beside 001.mp4 has no build record (001.vid.args) - "
+                "delete 001.vid if the build made it, or remove 001.mp4 to keep a hand-made clip"),
     ("1.vid", "ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 1.vid) - "
               "keep one of them"),
 ])
@@ -185,6 +186,17 @@ def test_ready_made_clip_beside_a_source_is_refused(tmp_path, ready, line):
     code, out, text = _run_any(tmp_path, {})
     assert code == 1 and out == [line], text
     assert mine.read_bytes() == b"MINE"
+    assert duplicate_sources(list_clips(tmp_path)) == [line]
+
+
+def test_own_name_vid_among_more_sources_keeps_the_general_line(tmp_path):
+    _kit(tmp_path, [], clips=("001", "002"))
+    (tmp_path / "VIDEO" / "1.mp4").write_bytes(b"x")
+    (tmp_path / "VIDEO" / "001.vid").write_bytes(b"MINE")
+    line = ("ERROR: clip 001 has more than one source in VIDEO (001.mp4, 001.vid and 1.mp4) - "
+            "keep one of them")
+    code, out, text = _run_any(tmp_path, {})
+    assert code == 1 and out == [line], text
     assert duplicate_sources(list_clips(tmp_path)) == [line]
 
 

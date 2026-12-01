@@ -88,6 +88,24 @@ def test_aspect_clamp_note(monkeypatch, tmp_path):
                         "is limited to 256 lines, so the picture is not at the asked ratio") in lines
 
 
+def test_aspect_clamp_note_at_256(monkeypatch, tmp_path):
+    # 256 * 1.067 / 1.0 = 273 lines asked; a 256-wide shape from a ratio stops at 192
+    rc, lines = _run(monkeypatch, tmp_path, ["--aspect", "1.0", "--width", "256", "--direct"])
+    assert rc == 0 and ("note: --aspect 1.0 asks for a picture taller than 192 lines, the most a "
+                        "256-wide shape takes from a ratio; the height is limited to 192 lines, so "
+                        "the picture is not at the asked ratio - a taller 256-wide picture needs an "
+                        "explicit 256xHEIGHT shape") in lines, lines
+
+
+def test_tall_source_note_at_256(monkeypatch, tmp_path):
+    # a 4:3 source at 256 wide: 256 * 1.067 * 3 / 4 = 205 lines asked, 192 given
+    rc, lines = _run(monkeypatch, tmp_path, ["--width", "256", "--direct"], 640, 480, "")
+    assert rc == 0 and ("note: the source asks for a picture taller than 192 lines, the most a "
+                        "256-wide shape takes from a ratio; the height is limited to 192 lines, so "
+                        "the picture is not at the source's ratio - a taller 256-wide picture needs "
+                        "an explicit 256xHEIGHT shape") in lines, lines
+
+
 def test_duration_past_the_source(monkeypatch, tmp_path):
     rc, lines = _run(monkeypatch, tmp_path, ["--direct", "--shape", "320x32", "--fps", "12.5",
                                              "--duration", "999"])

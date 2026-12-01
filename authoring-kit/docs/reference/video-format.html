@@ -190,7 +190,9 @@ of 4 and a height of 1-256 is also valid, and <code>--aspect</code> derives the
 height from a displayed aspect ratio, correcting for the Layer 2 pixel
 shape (x1.067, slightly wider than tall), which is the same at every
 width: a 256-wide picture's pixels are no more square than a 320-wide
-one's. Sources are centre-cropped to the shape's displayed aspect
+one's. Shapes are worked out for a 50 Hz display at 4:3; on a 60 Hz
+display the picture is narrower and the top and bottom lines of a
+256-line picture are cut. Sources are centre-cropped to the shape's displayed aspect
 (16:15 pixels counted, and a source's own non-square pixels), never
 distorted: a 4:3 source in <code>full</code> and a 16:9 source in <code>16:9</code> keep
 every pixel, and a 16:9 source in <code>full</code> loses its sides to 4:3.</p>

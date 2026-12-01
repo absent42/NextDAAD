@@ -46,7 +46,25 @@ CASES = [
           "--dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS_001"]),
     ({"VIDFPS": "25", "VIDOPTS": "--fps=25 --shape 16:9 --direct --direct",
       "VIDASPECT": "16:9"}, [], []),
+    # VIDFPS is compared as written: video.ps1 does not rewrite a comma decimal
+    ({"VIDFPS": "12,5", "VIDOPTS": "--fps 12.5"},
+     ["note: --fps 12.5 in VIDOPTS replaces VIDFPS=12,5"], []),
 ]
+
+
+def test_vidprofile_shape_and_rate_against_vidopts(tmp_path):
+    # VIDPROFILE alone sets the shape and its v1 rate (n0: full, 12.5); vidtune does not
+    # encode it (it asks for VIDASPECT) but shows the build's lines
+    env = {"VIDPROFILE": "n0", "VIDOPTS": "--fps 25 --shape scope"}
+    _kit(tmp_path, env)
+    out = _run(tmp_path, env)
+    before = [l for l in out if not re.match(r"\d{3}: |encoding ", l)]
+    assert before == [
+        "note: VIDPROFILE is deprecated (v1 profiles are gone) - using shape 'full' and fps 12.5 "
+        "(v1 n0's own rate); set VIDASPECT/VIDFPS instead",
+        "note: --shape scope in VIDOPTS replaces VIDPROFILE=n0",
+        "note: --fps 25 in VIDOPTS replaces the rate of VIDPROFILE=n0"], out
+    assert config_warnings(tmp_path / "CONFIG.BAT", {"001"}) == before
 
 
 def _kit(tmp, env):

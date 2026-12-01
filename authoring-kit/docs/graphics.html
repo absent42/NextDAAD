@@ -775,7 +775,10 @@ positioned picture is <code>001.NX3</code>, or compressed <code>001.NX3.ZX0</cod
 a <code>001.png</code> and a ready-made <code>001.NX2</code> are there, the PNG conversion
 wins. If you have several forms of the same number, the one staged is
 the one the interpreter would load first: <code>.NX2</code> forms, then <code>.NXI</code>,
-then <code>.NX3</code>, each compressed before uncompressed.</p>
+then <code>.NX3</code>, each compressed before uncompressed. Either way the build
+prints a note naming the file used and the files set aside. Two files of
+the same form for one number (<code>001.NX2</code> and <code>1.NX2</code>), or two PNGs with
+the same number, stop the build: keep one of them.</p>
 <p>A <code>.NX2</code>, <code>.NXI</code> or <code>.NX3</code> (or a compressed form) in <code>IMAGES\</code> whose
 name is not a picture number stops the build rather than being ignored, so a file that could never be
 loaded does not pass unnoticed.</p>

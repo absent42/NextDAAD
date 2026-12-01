@@ -94,7 +94,9 @@ classic 256-wide frame would put them, so they look the same as they
 always have. Pixels are slightly wider than tall (16:15) at every width,
 so a 256-wide shape is a little wider than its pixel count suggests:
 <code>classic</code> is not 4:3 and <code>classic-wide</code> is not 16:9. For an exact
-ratio at 256 wide, use <code>--width 256 --aspect</code> (below).</p>
+ratio at 256 wide, use <code>--width 256 --aspect</code> (below). Shapes are
+worked out for a 50 Hz display at 4:3; on a 60 Hz display the picture
+is narrower and the top and bottom lines of a 256-line picture are cut.</p>
 <p>Pictures are 256 colours, with a palette chosen for each scene. Sound
 is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 <a href="#mono-sound">Mono sound</a>). A mono source is converted to stereo for a

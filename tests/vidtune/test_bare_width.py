@@ -36,8 +36,9 @@ def _width(win, text):
     win.settings_panel._rows["width"]["widget"].setCurrentText(text)
 
 
-TALL256 = ("note: the source is too tall for 256 wide; the height is limited to 192 lines, so "
-           "the picture is not at the source's ratio")
+TALL256 = ("note: the source asks for a picture taller than 192 lines, the most a 256-wide shape "
+           "takes from a ratio; the height is limited to 192 lines, so the picture is not at the "
+           "source's ratio - a taller 256-wide picture needs an explicit 256xHEIGHT shape")
 
 
 # 256 * 1.067 / ratio: 16:9 -> 154; 4:3 -> 205, limited to 192
@@ -95,6 +96,24 @@ def test_bare_width_with_a_global_named_shape(fixture_kit, qtbot, monkeypatch):
     assert _notes(win) == ["its own --width 256 takes its height from the ratio of VIDASPECT=scope",
                            S256, f"note: --aspect scope: width 256 -> free height {h}"]
     assert win.full_argv("001") == ["--aspect", "scope", "--width", "256", "--direct"]
+
+
+# 16:9 source at 256: 256 * 1.067 * 9 / 16 = 153.6 -> 154; scope shows 320 * 1.067 / 144 = 2.371,
+# at 256: 256 * 1.067 / 2.371 = 115.2 -> 115; 2.35 at 288: 288 * 1.067 / 2.35 = 130.8 -> 131
+@pytest.mark.parametrize("lines, width, dims", [
+    ((), "256", (256, 154)),
+    (("SET VIDASPECT=scope",), "256", (256, 115)),
+    (("SET VIDASPECT=2.35",), "288", (288, 131)),
+    (("SET VIDOPTS=--aspect scope",), "256", (256, 115)),
+])
+def test_source_pane_shape_is_the_encoders(fixture_kit, qtbot, monkeypatch, lines, width, dims):
+    # the source preview, Flicker and Heatmap extract at the picture the panel shows
+    _cfg(fixture_kit, *lines)
+    win = _win(fixture_kit, qtbot, monkeypatch, (16 / 9, "16:9"))
+    _width(win, width)
+    assert win.settings_panel.shape_note.text() == f"picture {dims[0]}x{dims[1]}"
+    settings = win.settings_panel.get_settings()
+    assert win._resolve_dims(settings, win._clip_by_num3("001")) == dims
 
 
 @pytest.mark.parametrize("text, said", [
