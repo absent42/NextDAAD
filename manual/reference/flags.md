@@ -22,7 +22,7 @@ page covers what is particular to the Next.
 | 53 | Interpreter and you | Under DAAD version 3, bit 1 moves the attribute bank from flag 59 to flag 91, and the interpreter writes bits 0, 4 and 5 - see [DAAD V3](../daad-v3.md#flag-53-bit-1-and-the-alternative-attribute-bank). |
 | 62 | Interpreter | Screen mode: 144 - see [below](#flags-29-and-62-describe-this-machine). |
 | 64-223, 252-255 | You | Free for your game, less any flag an extern you ship claims. |
-| 224-251 | Extern collection | The collection's reserved band: a game using any module from it treats the whole band as spoken for. Clock 224-228 and 244, timer 229-237, realtime 238-239, fade 240-241, hints 242-243, toolkit 248-251 - see [Externs](../externs.md#the-extern-collection). |
+| 224-251 | Extern collection | The collection's reserved band: a game using any module from it treats the whole band as spoken for. Clock 224-228 and 244, timer 229-237, realtime 238-239, fade 240-241, hints 242-243, toolkit 248-251 - see [Externs](../extern-collection.md#the-modules). |
 
 ## Flags this interpreter sets
 

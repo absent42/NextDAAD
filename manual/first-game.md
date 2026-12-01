@@ -44,7 +44,7 @@ Everything the build reads for a game is inside its game folder:
   are copied through untouched.
 - **`INTRO.TXT`**, **`HINTS.TXT`**, **`GAME.XBN`**, **`PART2\`** to
   **`PART9\`** - a [loader intro](intro.md), hints and other
-  [externs](externs.md), and the extra parts of a
+  [externs](extern-collection.md), and the extra parts of a
   [multi-part game](multi-part-games.md), when your game has them.
 
 A pure-text game needs only its `.DSF`. Graphics, audio and video are

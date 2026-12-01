@@ -129,7 +129,7 @@ returned length always matches what actually landed in the buffer. See
 
 ## Hint files (GAME.HNT)
 
-The [hints extern](../externs.md)'s packed hint file holds up to **256
+The [hints extern](../extern-collection.md#hints-a-hint-book-on-the-card)'s packed hint file holds up to **256
 topics** (numbered 0-255), up to **255 levels per topic**, and up to
 **64KB of hint text** in total across the whole file - `hintpack.ps1`
 enforces all three at build time. The progress file `GAME.HPR` is a

@@ -69,7 +69,7 @@ just gives the four bytes format 2 reserved a meaning. <code>xbn.inc</code>'s
 <code>XBN_HEADER3</code> emits the format 3 layout from four. Collection modules
 use <code>xbnmod.inc</code>'s <code>XBN_BEGIN</code> or <code>XBN_BEGIN3</code> instead, which emit the
 same header followed by the <code>CALL</code> slot table at <code>$C00E</code> (see
-<a href="../externs.html#one-binary-any-subset">Externs</a>). You never build either
+<a href="../extern-collection.html#which-gamexbn-to-ship">Ready-made externs</a>). You never build either
 header by hand.</p>
 <p>A version 1 binary (ten-byte header, version byte <code>1</code>) is rejected by
 this interpreter and the game plays with externs off: rebuild it against

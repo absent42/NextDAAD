@@ -306,7 +306,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
 - **New extern: playername.** Asks for the player's name, keeps it with
   saved games and prints it back, and can test it against a message -
   for example a word that skips the introduction. Part of
-  `externs\all\`. See [Externs](externs.md#playername-the-players-name).
+  `externs\all\`. See [Externs](extern-collection.md#playername-the-players-name).
 - **Your own externs in EXTERNS.BAT.** `EXTERNS.BAT fade ..\mymods\doors`
   builds one `GAME.XBN` from shipped modules and your own; name your
   module by its folder. The builder wires in its hooks and places its
@@ -383,7 +383,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   `externs\all\`: an output hook costs every game that loads it on every
   printed character, recording or not, so ship it standalone or in an
   `EXTERNS.BAT` subset instead. See
-  [the extern collection](externs.md#the-extern-collection).
+  [the extern collection](extern-collection.md#the-modules).
 - **videnc and vidtune share one folder.** Both now live in
   `tools\vidtools\` and run from its `_internal\`, which halves the
   kit's download. `CONFIG.BAT`'s `VIDENCDIR` and `VIDTUNEDIR` become one
@@ -463,18 +463,18 @@ game behaves, how it builds, or what the kit gives you, it is here.
   writes. The ticker stays silent while a video clip owns the
   tilemap window and follows a `GFX n 18` width switch mid-message.
   `CALL` slots in a collection binary moved to `$C00E`. See
-  [The extern collection](externs.md#the-extern-collection).
+  [The extern collection](extern-collection.md#the-modules).
 - **New: the `realtime` module.** Fns 66-69 and flags 238-239 read
   the Next's own clock for date and time fields, and keep a day
   stamp in `GAME.HST` beside the database so a game can tell how
   long it has been since the last visit. See
-  [realtime - the wall clock and day stamps](externs.md#realtime-the-wall-clock-and-day-stamps).
+  [realtime - the wall clock and day stamps](extern-collection.md#realtime-the-wall-clock-and-day-stamps).
 - **Toolkit grew fns 76-81 and 84.** A random-without-repeat picker,
   object queries by location, noun and extended attribute, total
   carried and worn weight as a 16-bit pair, and a print-target
   window that brackets its own output, so a status line no longer
   needs a `WINDOW` switch wrapped around it. See
-  [toolkit - printing and 16-bit arithmetic](externs.md#toolkit-printing-and-16-bit-arithmetic).
+  [toolkit - printing and 16-bit arithmetic](extern-collection.md#toolkit-printing-and-16-bit-arithmetic).
 - **An agent skill for writing externs.** The kit ships one at
   `.agent\skills\xbn-extern-authoring\` for any AI coding assistant
   to load before writing an extern.

@@ -24,7 +24,7 @@ just gives the four bytes format 2 reserved a meaning. `xbn.inc`'s
 `XBN_HEADER3` emits the format 3 layout from four. Collection modules
 use `xbnmod.inc`'s `XBN_BEGIN` or `XBN_BEGIN3` instead, which emit the
 same header followed by the `CALL` slot table at `$C00E` (see
-[Externs](../externs.md#one-binary-any-subset)). You never build either
+[Ready-made externs](../extern-collection.md#which-gamexbn-to-ship)). You never build either
 header by hand.
 
 A version 1 binary (ten-byte header, version byte `1`) is rejected by

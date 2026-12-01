@@ -23,7 +23,8 @@ Everything you need to build a DAAD game for the ZX Spectrum Next.
 - [Mouse](mouse.md) - the MOUSE condact, custom pointer artwork
 - [Multi-part games](multi-part-games.md) - splitting a game across several databases
 - [DAAD V3](daad-v3.md) - using a version 3 database
-- [Externs](externs.md) - author machine code via EXTERN, CALL and the frame interrupt
+- [Ready-made externs](extern-collection.md) - the kit's extern modules: hints, clocks, timers, fades, a ticker and more
+- [Writing your own extern](externs.md) - your own machine code via EXTERN, CALL and the frame interrupt
 
 ## Good to know
 

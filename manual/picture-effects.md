@@ -98,4 +98,5 @@ staged palette so a tweak reaches the screen with the picture.
 
 The `fade` extern fades the picture to any colour and back, for a scene
 change. Its scene-change sequence, buffered so the new picture never
-flashes onto the screen, is in [Externs](externs.md#the-fade-example).
+flashes onto the screen, is in
+[Ready-made externs](extern-collection.md#fading-a-scene).
