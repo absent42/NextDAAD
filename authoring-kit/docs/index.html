@@ -10,43 +10,65 @@
 <main>
 <h1 id="nextdaad-authoring-manual">NextDAAD authoring manual</h1>
 <p>Everything you need to build a DAAD game for the ZX Spectrum Next.</p>
+<h2 id="find-it-fast">Find it fast</h2>
+<ul>
+<li>Which flags can I use? - <a href="reference/flags.html#flag-map">Flags</a></li>
+<li>What does <code>GFX n 22</code> (or any <code>GFX</code>, <code>SFX</code>, <code>MOUSE</code> or <code>EXTERN</code> value) do? - <a href="reference/condacts.html">Condacts on the Next</a></li>
+<li>My game shows <code>E1</code>, or the build stopped with a message - <a href="reference/messages.html">Messages and errors</a></li>
+<li>What survives <code>RESTART</code>, <code>LOAD</code> or a part switch? - <a href="reference/persistence.html#the-table">What survives what</a></li>
+<li>Where do my settings go? - <a href="configuration.html">Configuration</a></li>
+<li>How big can my database, a song or a sprite set be? - <a href="reference/limits.html#at-a-glance">Limits</a></li>
+<li>My game behaves differently than on another interpreter - <a href="porting.html">Porting from other interpreters</a></li>
+<li>Can I test this in an emulator? - <a href="testing.html#emulators-and-real-hardware">Testing your game</a></li>
+<li>How do I put text over a picture? - <a href="screen-and-text.html#text-over-a-picture">Text over a picture</a></li>
+<li>Which video route should this clip take? - <a href="video.html#how-the-build-chooses-and-when-to-choose-yourself">How the build chooses</a></li>
+<li>I want a hint book, a clock or a timer without writing assembler - <a href="extern-collection.html">Ready-made externs</a></li>
+<li>Where did a page go? - every old page address still opens, with links to where its contents now live</li>
+</ul>
 <h2 id="start-here">Start here</h2>
 <ul>
 <li><a href="installing.html">Installing the kit</a> - what you need, Windows and Linux setup</li>
 <li><a href="first-game.html">Your first game</a> - your game folder, building and running, what comes out</li>
 <li><a href="configuration.html">Configuration</a> - every setting and where it goes</li>
-<li><a href="testing.html">Testing your game</a> - emulators and real hardware</li>
+<li><a href="testing.html">Testing your game</a> - emulators, real hardware and 60 Hz displays</li>
 <li><a href="updating.html">Updating the kit</a> - what an update replaces, and older kits</li>
 </ul>
-<h2 id="adding-things-to-your-game">Adding things to your game</h2>
+<h2 id="adding-to-your-game">Adding to your game</h2>
 <ul>
 <li><a href="pictures.html">Pictures</a> - location pictures, title screens, transparency, positioned pictures</li>
 <li><a href="screen-and-text.html">Screen and text</a> - text over pictures, 40 columns, colours, the parser cursor</li>
 <li><a href="picture-effects.html">Picture effects</a> - buffered reveals, palette entries, colour cycling, fades</li>
-<li><a href="intro.html">Loader intro</a> - a slideshow with music before the game starts</li>
-<li><a href="audio.html">Audio</a> - music, sound effects, sampled sound, SFX sub-commands</li>
+<li><a href="sprites.html">Animated sprites</a> - sprite sheets, starting and stopping sets, budgets</li>
+<li><a href="fonts.html">Fonts</a> - custom fonts, numbered fonts</li>
+<li><a href="mouse.html">Mouse</a> - the pointer, custom pointer artwork</li>
+<li><a href="audio.html">Audio</a> - music, sound effects, sampled sound, volume and pan</li>
 <li><a href="video.html">Video</a> - cutscenes</li>
-<li><a href="fonts.html">Fonts</a> - custom fonts, numbered fonts, GFX 16</li>
-<li><a href="sprites.html">Animated sprites</a> - sprite sheets, GFX 19 to 21, budgets</li>
-<li><a href="mouse.html">Mouse</a> - the MOUSE condact, custom pointer artwork</li>
+<li><a href="intro.html">Loader intro</a> - a slideshow with music before the game starts</li>
 <li><a href="multi-part-games.html">Multi-part games</a> - splitting a game across several databases</li>
 <li><a href="daad-v3.html">DAAD V3</a> - using a version 3 database</li>
 <li><a href="extern-collection.html">Ready-made externs</a> - the kit's extern modules: hints, clocks, timers, fades, a ticker and more</li>
 <li><a href="externs.html">Writing your own extern</a> - your own machine code via EXTERN, CALL and the frame interrupt</li>
 </ul>
-<h2 id="good-to-know">Good to know</h2>
+<h2 id="tools">Tools</h2>
 <ul>
 <li><a href="debugger.html">Debugger</a> - stop a running game, step through your source, watch and change flags and objects</li>
-<li><a href="porting.html">Porting from other interpreters</a> - how this target differs from other DAAD interpreters, and what to write instead</li>
-<li><a href="changes.html">What changed</a> - author-visible changes by version</li>
 </ul>
 <h2 id="reference">Reference</h2>
 <ul>
-<li><a href="reference/picture-format.html">Picture format</a> - NX2, NXI and NX3, for tool authors</li>
-<li><a href="reference/ani-format.html">ANI format</a> - animated sprite sets, for tool authors</li>
+<li><a href="reference/condacts.html">Condacts on the Next</a> - every <code>GFX</code>, <code>SFX</code>, <code>MOUSE</code> and <code>EXTERN</code> value</li>
+<li><a href="reference/flags.html">Flags</a> - who owns each flag, and what the interpreter sets</li>
+<li><a href="reference/persistence.html">What survives what</a> - game state across <code>RESTART</code>, <code>LOAD</code>, parts and cutscenes</li>
+<li><a href="reference/messages.html">Messages and errors</a> - every build, start, runtime and DEBUG message</li>
+<li><a href="reference/limits.html">Limits</a> - every size and ceiling</li>
+<li><a href="porting.html">Porting from other interpreters</a> - how this target differs, and what to write instead</li>
+<li><a href="changes.html">What changed</a> - author-visible changes by version</li>
+</ul>
+<h2 id="file-formats-for-tool-writers">File formats, for tool writers</h2>
+<ul>
+<li><a href="reference/picture-format.html">Picture format</a> - NX2, NXI and NX3</li>
+<li><a href="reference/ani-format.html">ANI format</a> - animated sprite sets</li>
 <li><a href="reference/video-format.html">Video format</a> - NXV and the encoder options</li>
 <li><a href="reference/xbn-format.html">XBN format</a> - the extern binary header, validation and service table</li>
-<li><a href="reference/limits.html">Limits</a> - sizes and ceilings</li>
 </ul>
 </main>
 </body>

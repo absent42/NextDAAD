@@ -5,6 +5,19 @@ game behaves, how it builds, or what the kit gives you, it is here.
 
 ## Unreleased
 
+- **The manual is reorganised.** Each fact now has one home, and new
+  reference pages gather what was spread across many:
+  [Condacts on the Next](reference/condacts.md) (every `GFX`, `SFX`,
+  `MOUSE` and `EXTERN` value), [Flags](reference/flags.md),
+  [What survives what](reference/persistence.md),
+  [Messages and errors](reference/messages.md) and an at-a-glance table
+  in [Limits](reference/limits.md). Getting started is split into
+  Installing, Your first game, Configuration, Testing and Updating;
+  Graphics into Pictures, Screen and text, and Picture effects; Externs
+  into Ready-made externs and Writing your own extern. Platform notes and
+  Known differences are one page, [Porting](porting.md), and Video
+  delivery is part of [Video](video.md). Every old page address still
+  opens, with links to where its contents now live.
 - **`DAADVER` setting.** `SET DAADVER=2` in your game's `<GAME>.CFG`
   compiles a version 2 database, for the main game and every part.
   Blank, or `3`, is the default version 3. It replaces editing
