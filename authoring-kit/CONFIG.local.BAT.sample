@@ -9,5 +9,5 @@ REM exactly one game folder is present. Remove the REM from a line to use it.
 REM SET GAME=STARTER
 REM SET GAME=MYGAME
 REM SET TOOLSDIR=
-REM SET RUN=0
+REM SET RUN=1
 REM SET EMULATOR=jnext

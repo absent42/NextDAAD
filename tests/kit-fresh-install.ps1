@@ -64,7 +64,7 @@ if (Test-Path -LiteralPath $rel) {
 $cfgAfter = [IO.File]::ReadAllBytes($cfgPath)
 if (-not [Linq.Enumerable]::SequenceEqual($cfgBefore, $cfgAfter)) { $fail += 'CONFIG.BAT changed during the build' }
 $cfgLines = [IO.File]::ReadAllLines($cfgPath)
-if (-not ($cfgLines -ccontains 'SET RUN=1')) { $fail += 'shipped CONFIG.BAT lacks SET RUN=1' }
+if (-not ($cfgLines -ccontains 'SET RUN=0')) { $fail += 'shipped CONFIG.BAT lacks SET RUN=0' }
 $gameLines = @($cfgLines | Where-Object { $_ -match '^SET GAME=' })
 if ($gameLines.Count -ne 1 -or $gameLines[0] -cne 'SET GAME=') { $fail += "shipped CONFIG.BAT GAME line is not an empty SET GAME= ($($gameLines -join ' | '))" }
 

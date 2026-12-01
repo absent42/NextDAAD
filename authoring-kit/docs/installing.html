@@ -150,9 +150,10 @@ and Ubuntu, add them with:</p>
 ./build.sh
 ./run.sh
 </code></pre>
-<p>The shipped <code>CONFIG.BAT</code> has <code>RUN=1</code>, so until CSpect is installed each
-build ends with <code>ERROR: CSpect not found</code> after the build succeeds; set
-<code>RUN=0</code> in <code>CONFIG.local.BAT</code> to build without an emulator.</p>
+<p>The shipped <code>CONFIG.BAT</code> has <code>RUN=0</code>, so a build does not start an
+emulator. Set <code>RUN=1</code> in <code>CONFIG.local.BAT</code> to play the game after each
+build; until CSpect is installed such a build ends with
+<code>ERROR: CSpect not found</code> after the build succeeds.</p>
 <p>On a fresh kit the first build makes the starter game; read
 <a href="first-game.html#where-your-files-go">Where your files go</a> before you start your own.</p>
 <p><code>build.sh</code>, <code>run.sh</code>, <code>clean.sh</code>, <code>externs.sh</code>, <code>vidtune.sh</code> and <code>debug.sh</code>

@@ -9,8 +9,8 @@ games side by side, and you tell the build which one to work on (see
 [Choosing the game](#choosing-the-game)).
 
 The kit ships one game folder, `STARTER\`, holding the starter game.
-On a fresh kit with nothing configured, `BUILD.BAT` builds it and runs
-it, so you can check your setup before you write anything.
+On a fresh kit with nothing configured, `BUILD.BAT` builds it and
+`RUN.BAT` plays it, so you can check your setup before you write anything.
 
 **Copy `STARTER\` before you write your game.** Every kit update
 replaces `STARTER\` completely, so anything you change inside it is lost

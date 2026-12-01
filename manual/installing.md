@@ -126,9 +126,10 @@ Then build and play:
     ./build.sh
     ./run.sh
 
-The shipped `CONFIG.BAT` has `RUN=1`, so until CSpect is installed each
-build ends with `ERROR: CSpect not found` after the build succeeds; set
-`RUN=0` in `CONFIG.local.BAT` to build without an emulator.
+The shipped `CONFIG.BAT` has `RUN=0`, so a build does not start an
+emulator. Set `RUN=1` in `CONFIG.local.BAT` to play the game after each
+build; until CSpect is installed such a build ends with
+`ERROR: CSpect not found` after the build succeeds.
 
 On a fresh kit the first build makes the starter game; read
 [Where your files go](first-game.md#where-your-files-go) before you start your own.
