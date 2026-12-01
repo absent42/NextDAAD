@@ -574,9 +574,8 @@ against the current one to pick up the new
 [header](reference/xbn-format.md#header). New services arrive as new
 rows at the end with a version bump. An extern that needs a row its
 `xbn.inc` did not ship with checks the version first and fails
-gracefully instead of jumping into whatever an older interpreter keeps at that
-address - the
-hints module's preflight is the idiom:
+gracefully instead of jumping into whatever an older interpreter keeps
+at that address - the hints module's preflight is the idiom:
 
     MIN_API equ 2
     preflight:

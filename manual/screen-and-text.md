@@ -76,7 +76,7 @@ grid, which spans rows 4 to 27 and columns 8 to 71. `WINAT 4 8` with
 `WINSIZE 24 64` is the whole classic screen.
 
 `BORDER n` sets the surround, taking the same 0-255 range as `INK` and
-`PAPER` - see [Colours](screen-and-text.md#colours) for
+`PAPER` - see [Colours](#colours) for
 what the numbers mean. What it colours here is everything outside the
 artwork and the text.
 There is no classic border on this target - the text layer covers the

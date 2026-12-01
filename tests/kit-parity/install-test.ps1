@@ -1,5 +1,5 @@
 # Clean-container install test: a bare Ubuntu image plus the Linux kit zip, set
-# up as manual/getting-started.md "Linux setup" says, must build. Exit 0/1/2.
+# up as manual/installing.md "Linux setup" says, must build. Exit 0/1/2.
 # -BuildZip cuts the zip from HEAD as release-kit.yml does (kit-files.ps1 | zip -@).
 param(
     [string]$Zip = '',

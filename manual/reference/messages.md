@@ -66,7 +66,7 @@ On a core older than 3.03.03 the game stops at start with
 `NextDAAD needs core 3.03.03 or later`; started from the Browser or a
 `.nexload`, NextZXOS's own loader shows `Your core is ..., but this file
 needs 003.003.003.` instead. Update the core either way - see
-[Getting started](../installing.md#what-you-need).
+[Installing the kit](../installing.md#what-you-need).
 
 A build that finished can still fail on the card. These are the
 interpreter's own messages. Each one paints a magenta bar right across

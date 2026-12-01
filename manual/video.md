@@ -663,7 +663,7 @@ settings with video 001 in another. A line in `CONFIG.local.BAT` would
 also work, but that file is read last and applies to every game you
 build, so it masks the same line in every game's `.CFG`. Do not put
 them in `CONFIG.BAT`, which a kit update replaces. See
-[Getting started](configuration.md) for how the three
+[Configuration](configuration.md) for how the three
 files combine.
 
 **Before you drop your own footage into `VIDEO\001.mp4` or `002.mp4`,

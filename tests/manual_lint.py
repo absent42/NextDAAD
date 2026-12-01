@@ -17,7 +17,7 @@ MANUAL = ROOT / "manual"
 EXTENSIONS = ["tables", "fenced_code", "toc", "sane_lists"]
 
 FENCE = re.compile(r"^```.*?^```", re.M | re.S)
-MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
+MD_LINK = re.compile(r"\]\(\s*([^)\s]+)\)")
 KIT_LINK = re.compile(r"docs[\\/]([A-Za-z0-9_./\\-]+?)\.html(?:#([A-Za-z0-9_-]+))?")
 
 

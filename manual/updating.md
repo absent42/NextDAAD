@@ -82,11 +82,12 @@ still play, with the playback of the kit that made them. To get
 tear-free three-screen playback for one of those, encode it again from
 its source with this kit.
 
-A
-delta-layout clip that fits the player's RAM bank pool (about 1.2 MB on
-a fresh boot) is loaded whole and played from RAM; a bigger one streams
+A delta-layout clip that fits the player's RAM bank pool (about 1.2 MB
+on a fresh boot) is loaded whole and played from RAM, and is refused
+when it lies in more than 32 pieces on the card; a bigger one streams
 from SD through a prefetch ring of the same banks. Old direct and raw
-clips are read straight from the card. Such a clip is refused when it lies in more than 32 pieces on the card.
+clips are read straight from the card. A clip read from the card as it
+plays is refused in more than 8 pieces.
 
 **Options from earlier kits.** `--tile-slack`, `--stream-budget`,
 `--budget-target`, `--byte-cap`, `--kf-cadence` and `--no-merge`

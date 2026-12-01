@@ -16,11 +16,10 @@ tell you.</p>
 choose jNext with <code>EMULATOR</code>. Most of a game develops and tests in
 CSpect; check sound and cutscenes on a real Next before you release.</p>
 <p>In an emulator, use CSpect 4.5.9.0 or later: the interpreter reads Next
-registers with <code>NEXTREG A,n</code> and draws with the zxnDDMA blitter, which older CSpect lacks, and <code>RUN.BAT</code> (or <code>run.sh</code> on Linux) warns when
-it finds an older one. No jNext release supports core 3.03.03 yet, so in jNext
-the game is refused at load (NextZXOS's <code>Please update your core</code> message or
-NextDAAD's own); until a jNext release
-supports it, video cutscenes play on real hardware only.</p>
+registers with <code>NEXTREG A,n</code> and draws with the zxnDDMA blitter, which
+older CSpect lacks, and <code>RUN.BAT</code> (or <code>run.sh</code> on Linux) warns when it
+finds an older one. jNext cannot run the game yet - see
+<a href="#running-in-jnext">Running in jNext</a>.</p>
 <table>
 <thead>
 <tr>
@@ -67,26 +66,22 @@ supports it, video cutscenes play on real hardware only.</p>
 </tr>
 </tbody>
 </table>
-<p>No jNext release runs a core 3.03.03 game yet; see
-<a href="#running-in-jnext">Running in jNext</a>.</p>
 <p><strong>A streamed effect needs real hardware to hear in full.</strong> An
 effect up to 24K - about one and a half seconds at the recommended rates
 - plays completely under CSpect, so short effects develop and test fine
 there. A longer effect streams from the card as it plays: under CSpect it
 plays only that opening ~1.5 seconds, then stops cleanly; under
 ZEsarUX it is inaudible entirely - nothing plays. A real Next plays it
-through, however long the effect runs. No jNext release runs a core
-3.03.03 game yet (see <a href="#running-in-jnext">Running in jNext</a>).
-Judge the final timing on a real Next.</p>
+through, however long the effect runs. Judge the final timing on a real Next.</p>
 <p><strong>Testing samples in an emulator.</strong> A sample playing over music drags
 the music's tempo down under CSpect. That is the emulator, not your
 game - on real hardware the tune holds its tempo while a sample plays.
 Judge the mix on hardware before you change anything.</p>
 <h2 id="running-in-jnext">Running in jNext</h2>
 <p>jNext is an optional second emulator. No jNext release yet supports
-core 3.03.03 (1.3.5 is the latest checked), so the game shows the core
-refusal there, and
-<code>RUN.BAT</code> (or <code>run.sh</code> on Linux) warns about it. Until a jNext release
+core 3.03.03 (1.3.5 is the latest checked), so the game is refused at
+load there (NextZXOS's <code>Please update your core</code> message or NextDAAD's
+own), and <code>RUN.BAT</code> (or <code>run.sh</code> on Linux) warns about it. Until a jNext release
 adds that support, video cutscenes and long streamed sounds need real
 hardware: CSpect cannot play video cutscenes and stops a long streamed
 sound after about a second and a half. CSpect stays the default.</p>

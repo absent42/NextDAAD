@@ -18,7 +18,7 @@ It runs inside the CSpect emulator, as a second window beside the game.
 
 - **CSpect 4.0 or later** (4.5.9.0 or later for the game itself to run
   correctly), installed as described in
-  [Getting started](installing.md#what-you-need). Older CSpect
+  [Installing the kit](installing.md#what-you-need). Older CSpect
   builds cannot run the debugger; below 4.5.9.0 the game misbehaves.
 - **`EMULATOR=cspect`**, which is what you get when `EMULATOR` is blank.
   The debugger does not run in jNext. If `CONFIG.local.BAT` sets
@@ -385,7 +385,7 @@ is running and `waiting for NextDAAD` before the game starts, and the
   `inc/rooms.dsf` is not one on `inc/ROOMS.DSF`. The Linux build already
   insists that every `#include` matches the file's case.
 - It needs `pwsh` and mono, as `run.sh` does. See
-  [Getting started](installing.md#linux-setup).
+  [Installing the kit](installing.md#linux-setup).
 
 ## When DEBUG.BAT stops
 
@@ -406,7 +406,7 @@ waits for a key before closing the window so you can read it.
 | `note: could not read the CSpect version - assuming 4.0 or later` | Not an error. The version could not be read, but the folder has the files CSpect 4.0 brings. The debugger carries on. |
 | `ERROR: <file> not found - the kit is incomplete` | `NEXTDAAD.SYM` or `lib\NextDAADDebug.dll` is missing from the kit folder. Unzip the kit again over the folder. |
 | `ERROR: pwsh (PowerShell 7) not found - see docs/installing.html, Linux setup` | Linux only, printed by `./debug.sh` itself: install PowerShell 7 as described in [Installing the kit](installing.md#linux-setup). |
-| any build error | Same as for `BUILD.BAT`: see [Getting started](first-game.md#when-the-build-fails). |
+| any build error | Same as for `BUILD.BAT`: see [Messages and errors](reference/messages.md#while-building). |
 | `ERROR: could not copy NEXTDAAD.SYM into <folder>` | The game's source folder is read-only or locked. |
 | `ERROR: cannot update <path> - close CSpect and try again` | A CSpect that is still open has the plugin file locked. Quit it and run `DEBUG.BAT` again. |
 

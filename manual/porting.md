@@ -84,8 +84,8 @@ A game ported with those calls should drop them, or follow them with
 the typed line; here the default is an inverse block at the insertion
 point, and the line editor moves through the line (cursor left and
 right, insert and delete anywhere). `GFX 95 22` gives the underscore
-look; `GFX n 23` to `26` add a blink and colours - see [Graphics](
-graphics.md#parser-cursor). The typed line wraps inside the input
+look; `GFX n 23` to `26` add a blink and colours - see
+[Parser cursor](screen-and-text.md#parser-cursor). The typed line wraps inside the input
 window and is capped to the window's capacity, where PC and ADP refuse
 at the end of one row.
 

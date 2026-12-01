@@ -10,11 +10,10 @@ choose jNext with `EMULATOR`. Most of a game develops and tests in
 CSpect; check sound and cutscenes on a real Next before you release.
 
 In an emulator, use CSpect 4.5.9.0 or later: the interpreter reads Next
-registers with `NEXTREG A,n` and draws with the zxnDDMA blitter, which older CSpect lacks, and `RUN.BAT` (or `run.sh` on Linux) warns when
-it finds an older one. No jNext release supports core 3.03.03 yet, so in jNext
-the game is refused at load (NextZXOS's `Please update your core` message or
-NextDAAD's own); until a jNext release
-supports it, video cutscenes play on real hardware only.
+registers with `NEXTREG A,n` and draws with the zxnDDMA blitter, which
+older CSpect lacks, and `RUN.BAT` (or `run.sh` on Linux) warns when it
+finds an older one. jNext cannot run the game yet - see
+[Running in jNext](#running-in-jnext).
 
 | What you are checking | CSpect 4.5.9.0 or later | Real Next |
 |---|---|---|
@@ -26,18 +25,13 @@ supports it, video cutscenes play on real hardware only.
 | Video cutscenes | No | Yes |
 | The final timing: pauses, sample pitch, cutscene frame rate | Judge it on a real Next | Yes |
 
-No jNext release runs a core 3.03.03 game yet; see
-[Running in jNext](#running-in-jnext).
-
 **A streamed effect needs real hardware to hear in full.** An
 effect up to 24K - about one and a half seconds at the recommended rates
 - plays completely under CSpect, so short effects develop and test fine
 there. A longer effect streams from the card as it plays: under CSpect it
 plays only that opening ~1.5 seconds, then stops cleanly; under
 ZEsarUX it is inaudible entirely - nothing plays. A real Next plays it
-through, however long the effect runs. No jNext release runs a core
-3.03.03 game yet (see [Running in jNext](#running-in-jnext)).
-Judge the final timing on a real Next.
+through, however long the effect runs. Judge the final timing on a real Next.
 
 **Testing samples in an emulator.** A sample playing over music drags
 the music's tempo down under CSpect. That is the emulator, not your
@@ -47,9 +41,9 @@ Judge the mix on hardware before you change anything.
 ## Running in jNext
 
 jNext is an optional second emulator. No jNext release yet supports
-core 3.03.03 (1.3.5 is the latest checked), so the game shows the core
-refusal there, and
-`RUN.BAT` (or `run.sh` on Linux) warns about it. Until a jNext release
+core 3.03.03 (1.3.5 is the latest checked), so the game is refused at
+load there (NextZXOS's `Please update your core` message or NextDAAD's
+own), and `RUN.BAT` (or `run.sh` on Linux) warns about it. Until a jNext release
 adds that support, video cutscenes and long streamed sounds need real
 hardware: CSpect cannot play video cutscenes and stops a long streamed
 sound after about a second and a half. CSpect stays the default.

@@ -556,9 +556,8 @@ against the current one to pick up the new
 <a href="reference/xbn-format.html#header">header</a>. New services arrive as new
 rows at the end with a version bump. An extern that needs a row its
 <code>xbn.inc</code> did not ship with checks the version first and fails
-gracefully instead of jumping into whatever an older interpreter keeps at that
-address - the
-hints module's preflight is the idiom:</p>
+gracefully instead of jumping into whatever an older interpreter keeps
+at that address - the hints module's preflight is the idiom:</p>
 <pre><code>MIN_API equ 2
 preflight:
     call SVC_VERSION

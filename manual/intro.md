@@ -38,7 +38,7 @@ and the interpreter moves into `DATA\` as `DATA\nextdaad.nex`:
 example reuses the starter's own title picture (`DAAD.NX2`) and its boot
 music (`AUDIO\STARTER.aks`), which is why it works unmodified.
 `INTRO.TXT.sample` in `STARTER\` is this example; in your own copy of
-the starter (see [Getting started](first-game.md#starting-a-new-game)),
+the starter (see [Starting a new game](first-game.md#starting-a-new-game)),
 rename it to `INTRO.TXT` to try
 it, then point `SLIDE` at your own 320x256 or 256x192 art - the numbered
 pictures in `IMAGES\` are a different shape and cannot be used as
