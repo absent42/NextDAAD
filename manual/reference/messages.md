@@ -18,7 +18,7 @@ Every message the kit and the interpreter print, by when you see it.
 | `wrong DAAD compiler version` | The banner `lib\ndrc.exe` prints does not match the version pinned in `lib\toolversions.txt`. This should not happen with the kit as shipped; if you have replaced `ndrc.exe` yourself, set `NDRCVER` in `CONFIG.local.BAT` to match. |
 | `CSpect is running - close it before building` | CSpect holds the `RELEASE\` files open. Close it and build again. |
 | `ERROR: EMULATOR=... - use cspect or jnext` | `EMULATOR` holds something else. Set it to `cspect` or `jnext`, or leave it blank for CSpect. |
-| `WARNING: CSpect ... is older than 4.5.9.0 - NextDAAD needs 4.5.9.0 or later and may misbehave` | The CSpect found may lack `NEXTREG A,n` or the zxnDDMA blitter, which the interpreter uses. Install CSpect 4.5.9.0 or later. |
+| `WARNING: CSpect ... is older than 4.5.9.0 - NextDAAD needs 4.5.9.0 or later and may misbehave` | The CSpect found may lack Next hardware features the interpreter uses. Install CSpect 4.5.9.0 or later. |
 | `WARNING: could not read the CSpect version - NextDAAD needs CSpect 4.5.9.0 or later` | The version of `CSpect.exe` could not be read. The game starts anyway; use CSpect 4.5.9.0 or later. |
 | `WARNING: no jNext release supports core 3.03.03 yet - the game is refused at load (NextZXOS's 'Please update your core' or NextDAAD's own core message). Video cutscenes need real hardware for now.` | jNext cannot yet provide the core the interpreter needs, so the game is refused at load, with NextZXOS's loader message or NextDAAD's own. Run with CSpect 4.5.9.0 or later, or on real hardware. |
 | `ERROR: jNext not found at ...` | Install jNext 1.1.87 or later at the path shown, or set `JNEXTDIR` in `CONFIG.local.BAT`. On Linux, installing the `.deb` or `.rpm` package puts `jnext` on your PATH. See [Running in jNext](../testing.md#running-in-jnext). |
@@ -71,8 +71,7 @@ needs 003.003.003.` instead. Update the core either way - see
 A build that finished can still fail on the card. These are the
 interpreter's own messages. Each one paints a magenta bar right across
 the top row of the screen and prints itself into it in white, so it is
-legible whatever the game had drawn - and it appears in a release build
-as readily as a debug one. All of them stop the interpreter; reset or
+legible whatever the game had drawn. All of them stop the interpreter; reset or
 power-cycle to try again.
 
 | Message | What to do |
@@ -91,10 +90,10 @@ reset or power-cycle to try again.
 
 | Message | What to do |
 |---|---|
-| `NextDAAD: RUNTIME ERROR - E<n>` | The engine hit a fault while running your game. The digit names it: 1 is an invalid location and 4 a nested `DOALL`, both covered in [Porting](../porting.md); 5 is a version 3 opcode in a version 2 database, see [DAAD V3](../daad-v3.md). |
+| `NextDAAD: RUNTIME ERROR - E<n>` | The interpreter hit a fault while running your game. The digit names it: 1 is an invalid location and 4 a nested `DOALL`, both covered in [Porting](../porting.md); 5 is a version 3 condact in a version 2 database, see [DAAD V3](../daad-v3.md). |
 
-A cutscene that cannot start is skipped without a message in the
-interpreter the kit ships, and the game carries on - see
+A cutscene that cannot start is skipped without a message, and the game
+carries on - see
 [Video](../video.md#if-it-will-not-play).
 
 ## Loader intro
@@ -103,28 +102,6 @@ The intro launcher never stops a game from starting on a broken show.
 Only a missing, unreadable or refused `nextdaad.nex` is fatal: a failure
 opening it or reading its header shows `E9 nextdaad.nex` in white on a
 magenta bar. See [Loader intro](../intro.md#when-something-is-missing).
-
-## DEBUG build markers
-
-A DEBUG build of the interpreter prints short markers where a Release
-build carries on silently.
-
-A cutscene that cannot start prints one of these on row 23:
-
-| Message | Meaning |
-| ------- | ------- |
-| `VID FILE?` | No `NNN.VID` (or `PART<n>\NNN.VID`) for that video number. |
-| `VID FMT?` | Not a file this interpreter plays: damaged, a newer layout, or a header it refuses. |
-| `VID NOBANK2` | Not enough free banks, even after emptying the picture cache. |
-| `VID SIZE?` | Too few free banks for a ring of the clip's size, even after emptying the picture cache. |
-| `VID FRAG?` | The file is in more pieces on the card than the player can follow, or past the 256 MB ceiling. |
-
-A sprite set that cannot start prints `SPR? nn`, where `nn` is a hex
-reason code - see [ANI format](ani-format.md#4-what-the-loader-refuses).
-
-A `GAME.XBN` the loader rejects prints a rejection marker on the boot
-screen, and the game plays with externs off - see
-[XBN format](xbn-format.md#validation).
 
 ## Debugger
 

@@ -65,7 +65,7 @@ can name. Format 2 points at its texts from inside the game logic with
 offsets into the text region, which is how the text gets a 64K of its
 own.
 
-A file over 64K takes up to four extra 16K memory banks while it runs;
+A file over 64K takes up to 64K of extra memory while it runs;
 a multi-part game switches between parts of any size - see
 [Multi-part games](../multi-part-games.md).
 
@@ -86,7 +86,7 @@ descriptions, help text, endgame text) to XMESSAGE first.
 
 XMESSAGE (adds a trailing newline) and XMES (does not) print text
 stored externally in `0.XMB`, a file ndrc writes during compilation
-whenever your DSF uses either condact (staged into `RELEASE\<GAME>\DATA\`
+whenever your DSF uses either condact (copied into `RELEASE\<GAME>\DATA\`
 automatically - see below). Two limits to know:
 
 - **No per-call length limit on this target.** The DAAD manual gives
@@ -106,15 +106,15 @@ automatically - see below). Two limits to know:
   leans heavily on XMESSAGE should watch its total external-text
   volume, not just individual message length.
 
-`0.XMB` is staged into `RELEASE\<GAME>\DATA\` automatically, right after
+`0.XMB` is copied into `RELEASE\<GAME>\DATA\` automatically, right after
 `GAME.DDB`, whenever your DSF uses XMESSAGE or XMES. ndrc writes `0.XMB`
-into your game folder during the DDB compile step; `lib\build.ps1`
+into your game folder during the DDB compile step; the build
 then moves it to `RELEASE\<GAME>\DATA\0.XMB` (or
 `RELEASE\<GAME>\DATA\PART<n>\0.XMB` for a
 part - see [Multi-part games](../multi-part-games.md)), where it must
 sit alongside `GAME.DDB` on the SD card - without it, XMESSAGE/XMES
-would silently no-op at runtime rather than failing loudly. A DSF with
-no XMESSAGE/XMES calls produces no `0.XMB`, and the build stages none.
+would silently print nothing at runtime rather than failing loudly. A DSF with
+no XMESSAGE/XMES calls produces no `0.XMB`, and the build copies none.
 
 ## GAME.XBN
 
@@ -131,7 +131,7 @@ returned length always matches what actually landed in the buffer. See
 
 The [hints extern](../extern-collection.md#hints-a-hint-book-on-the-card)'s packed hint file holds up to **256
 topics** (numbered 0-255), up to **255 levels per topic**, and up to
-**64KB of hint text** in total across the whole file - `hintpack.ps1`
+**64KB of hint text** in total across the whole file - the build
 enforces all three at build time. The progress file `GAME.HPR` is a
 fixed 256 bytes, one per topic. These are the hints module's own caps,
 separate from the DDB and XMESSAGE budgets above; hint text costs the

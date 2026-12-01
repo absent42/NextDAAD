@@ -2,8 +2,8 @@
 
 What happens to each piece of game state at a `RESTART`, a `LOAD` or
 `RAMLOAD`, a move to another part, a cutscene, `END` answered with play
-again, and a fresh boot. `RESTART` is the per-move re-entry into the
-response loop, not a reset; `END` answered with play again starts the
+again, and a fresh boot. `RESTART` goes back to the start of
+process 0 each move, not a reset; `END` answered with play again starts the
 game over.
 
 ## The table
@@ -49,15 +49,15 @@ Notes:
    without first restoring the built-in font or arrow. With neither file,
    whatever was installed stays. Only `GFX 0 16` and `MOUSE 0 5` always
    reach a known font and shape.
-7. `LOAD` leaves an extern's bank memory exactly as it was, so a value
+7. `LOAD` leaves an extern's own memory exactly as it was, so a value
    kept there no longer agrees with the restored flags. Keep anything
    that must agree in a flag or in the extern state area. See
    [Externs](../externs.md#save-and-load).
 
 Other things that end state:
 
-- A cutscene snapshots the visible picture and its palette and restores
-  both when it ends; the hidden back surface is not kept.
+- A cutscene saves the visible picture and its palette and restores
+  both when it ends; the hidden screen is not kept.
 - `GFX n 12` stops a colour cycle, and so does `EXIT` with a non-zero
   value.
 - `SFX n 5` stops every effect, releases both reservations and resets

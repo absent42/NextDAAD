@@ -187,7 +187,7 @@ way.
 
 `DATA\` is also where the game writes while it is played: save games,
 and the files externs keep, such as `GAME.HPR` (hint progress),
-`GAME.HST` (high scores) and `TRANS.TXT` (a transcript), all land in
+`GAME.HST` (the realtime extern's day stamps) and `TRANS.TXT` (a transcript), all land in
 `<GAME>\DATA\` on the card.
 
 A game built by an older kit has a different card layout - see

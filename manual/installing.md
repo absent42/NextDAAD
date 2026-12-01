@@ -2,7 +2,7 @@
 
 The authoring kit turns your DAAD source into a folder you copy straight
 onto an SD card. It compiles the database, converts your artwork and
-audio, stages the interpreter beside them, and can launch an emulator (CSpect, or jNext) on
+audio, copies the interpreter beside them, and can launch an emulator (CSpect, or jNext) on
 the result. There is nothing to assemble by hand.
 
 ## What you need

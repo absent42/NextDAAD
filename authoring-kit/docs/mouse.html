@@ -13,9 +13,9 @@
 it, reading its position and buttons, and installing your own pointer
 artwork in place of the default arrow.</p>
 <p>A custom pointer is a <code>POINTER.SPR</code> file dropped into your game folder,
-staged to the release untouched. Up to nine further numbered variants
+copied to the release untouched. Up to nine further numbered variants
 can sit beside it and be switched from your source while the game runs.
-The build stages them into the game's <code>DATA\</code> folder. This is optional - with no <code>POINTER.SPR</code> the default arrow plays.</p>
+The build copies them into the game's <code>DATA\</code> folder. This is optional - with no <code>POINTER.SPR</code> the default arrow plays.</p>
 <p>The pointer moves over the whole 320x256 display, border included, in
 both picture modes; <code>RESETMS</code> parks it at the display's centre. Its tip
 sits in the text cell <code>GETMS</code> reports.</p>
@@ -31,7 +31,7 @@ leaves the pointer where it was.</p>
 <h2 id="custom-mouse-pointer">Custom mouse pointer</h2>
 <p>Put a <code>POINTER.SPR</code> in your game folder and the interpreter installs it
 into hardware sprite slot 0 in place of the default arrow. The next
-<code>MOUSE 1</code> (<code>SHOWMS</code>) in your game picks it up automatically; no source
+<code>MOUSE n 1</code> (<code>SHOWMS</code>) in your game picks it up automatically; no source
 changes are needed.</p>
 <p>Classic <code>.PTR</code> pointer files are not supported: DOS DAAD loads their
 bytes as indices into a 256-colour palette it reloads per picture, so
@@ -54,20 +54,20 @@ that appears; there is no pointer palette to load or match.</p>
   opaque colour.</li>
 </ul>
 <p>The <strong>hotspot is pixel (0,0)</strong>, the pattern's top-left corner, so draw
-the business end of your pointer there. <code>MOUSE 6</code> and <code>MOUSE 7</code> shift
+the business end of your pointer there. <code>MOUSE n 6</code> and <code>MOUSE n 7</code> shift
 the hotspot within the bitmap if you want it elsewhere - see
 <a href="reference/condacts.html#mouse">Condacts on the Next</a>.</p>
 <h3 id="numbered-pointer-shapes">Numbered pointer shapes</h3>
 <p><code>POINTER.SPR</code> is shape 0, the base. Nine more can sit beside it in the
 game folder: <code>POINTER1.SPR</code> to <code>POINTER9.SPR</code>. <code>MOUSE n 5</code> (<code>POINTERMS</code>)
-installs shape <code>n</code> and re-arms hardware sprite slot 0: <code>MOUSE 3 5</code>
+installs shape <code>n</code> in hardware sprite 0: <code>MOUSE 3 5</code>
 switches to <code>POINTER3.SPR</code>; <code>MOUSE 0 5</code> returns to the base. It lays the
 built-in arrow down first and only then looks for <code>POINTER.SPR</code>, so
 shape 0 always reaches a known shape even after a numbered shape has
 replaced it - <code>POINTER.SPR</code> if your game ships one, the built-in arrow
-if it does not. A missing or wrong-size file is a silent no-op: whatever
+if it does not. A missing or wrong-size file does nothing: whatever
 shape is currently installed stays, and the game plays on.</p>
-<p>The hotspot set by <code>MOUSE 6</code> (<code>DELTAXMS</code>) and <code>MOUSE 7</code> (<code>DELTAYMS</code>) is
+<p>The hotspot set by <code>MOUSE n 6</code> (<code>DELTAXMS</code>) and <code>MOUSE n 7</code> (<code>DELTAYMS</code>) is
 <strong>unchanged by a shape switch</strong> - it stays wherever you last put it. If
 a new shape needs a different hotspot, set it again after selecting the
 shape.</p>
@@ -99,7 +99,7 @@ the wrong colours while still being exactly 256 bytes and passing every
 check.</p>
 <p>The kit build does this for you: drop a 16x16 indexed PNG at
 <code>IMAGES\POINTER.png</code> (or <code>IMAGES\POINTER1.png</code> to <code>IMAGES\POINTER9.png</code>,
-for the numbered shapes above) and the build converts and stages it
+for the numbered shapes above) and the build converts and copies it
 automatically. The command above is for converting a pointer by hand,
 outside the kit. Either way, a ready-made <code>.SPR</code> in your game folder wins
 over a converted PNG of the same number, so keep only one source per

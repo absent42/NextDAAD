@@ -38,44 +38,44 @@ starting point and check the result by ear.
 
 ### `DISPLAY` works on the picture layer, not on text
 
-*Settled.* `DISPLAY n` with a non-zero value clears the Layer 2 picture surface and
-flips it into view. It does **not** clear text, because on this machine
+*Settled.* `DISPLAY n` with a non-zero value clears the Layer 2 picture and
+shows the cleared screen. It does **not** clear text, because on this machine
 text is not on the picture layer at all. The old DAAD idiom `DISPLAY @0`
 - "clear the screen when it is dark" - therefore does not clear your
 prose here. Use `CLS` for text and `DISPLAY` for pictures; they are two
-different surfaces and each condact reaches one of them.
+different layers and each condact reaches one of them.
 
 `DISPLAY 0` re-draws the current picture. It always does the work, even
 if the same picture is already on screen, so it is not free - do not put
 one inside a tight loop and expect it to cost nothing.
 
-### `GFX` 9 and 10 keep three bits per channel
+### `GFX n 9` and `GFX n 10` keep three bits per channel
 
 *Settled.* On PC/DOS these set and read one palette entry with six bits per
 channel; the Next's palette holds three, so red, green and blue given as
 0-255 keep their top three bits and read back as 0, 32, 64 ... 224. Index
 255 is the reserved transparent entry: `GFX n 9` ignores it, and a colour
 that would make an entry transparent is nudged one green step, exactly
-as the picture loader does. See [Colour cycling and palette
+as happens when a picture loads. See [Colour cycling and palette
 entries](picture-effects.md#colour-cycling-and-palette-entries).
 
 ### Colour cycling counts frames, not milliseconds
 
 *Settled.* `GFX n 11`'s third flag is documented everywhere as frames, and that is
-what it counts here: one frame interrupt, 1/50 s or 1/60 s by the
+what it counts here: one frame, 1/50 s or 1/60 s by the
 machine's timing mode. PC/DOS's interpreter actually counts milliseconds,
 so a value ported from a PC game is twenty times too slow: divide it by
 20. `LOAD` and `RAMLOAD` stop a running cycle here (PC leaves it
 running), and a last index of 255 is treated as 254.
 
-### `GFX` 7, 8 and 15 mean something different here
+### `GFX n 7`, `GFX n 8` and `GFX n 15` mean something different here
 
-*Settled.* Subs 7, 8 and 15 mean something different here. On Atari ST, 7 and 8
+*Settled.* `GFX n 7`, `GFX n 8` and `GFX n 15` mean something different here. On Atari ST, 7 and 8
 select the text write target, and on CPC and C64, 15 is `XSPLITSCR`.
-Here 7 clears both Layer 2 surfaces, and 8 and 15 set the position of
+Here `GFX n 7` clears both the visible and the hidden screen, and 8 and 15 set the position of
 the next `DISPLAY 0` (see [Positioned pictures](pictures.md#positioned-pictures)).
 A game ported with those calls should drop them, or follow them with
-`GFX n 27`. Sub 16, their neighbour, installs a font - see
+`GFX n 27`. `GFX n 16`, their neighbour, installs a font - see
 [Fonts](fonts.md).
 
 ### The parser cursor is an inverse block
@@ -84,7 +84,7 @@ A game ported with those calls should drop them, or follow them with
 the typed line; here the default is an inverse block at the insertion
 point, and the line editor moves through the line (cursor left and
 right, insert and delete anywhere). `GFX 95 22` gives the underscore
-look; `GFX n 23` to `26` add a blink and colours - see
+look; `GFX n 23` to `GFX n 26` add a blink and colours - see
 [Parser cursor](screen-and-text.md#parser-cursor). The typed line wraps inside the input
 window and is capped to the window's capacity, where PC and ADP refuse
 at the end of one row.
@@ -93,9 +93,8 @@ at the end of one row.
 
 ### Only 128 ink/paper combinations can be on screen at once
 
-*Settled.* The tilemap computes each cell's palette index as `(attribute AND $FE)
-OR pixel`, so a cell's paper and its ink always sit in two adjacent
-palette entries, one even and one odd above it. That splits the
+*Settled.* The text layer keeps each cell's paper and ink in a pair of
+neighbouring palette entries, one even and one odd. That splits the
 256-entry palette into 128 pairs, so at most **128 distinct ink/paper
 combinations** can be live on screen at once. That is combinations, not
 colours - a game that uses only a handful of colours but pairs them in
@@ -127,7 +126,7 @@ inside 0-15 if the same source needs to look right on jDAAD too.
 
 ### `PAPER 8-15` is bright, matching the Spectrum's own `BRIGHT`
 
-*Settled.* 0 to 7 are the eight ULA colours and 8 to 15 are the same eight again,
+*Settled.* 0 to 7 are the eight classic Spectrum colours and 8 to 15 are the same eight again,
 bright - the ordinary Spectrum attribute convention, and the settled
 behaviour here. If you are bringing across a game that relied on 8-15
 folding to the dim hue instead, expect the picture to look different:
@@ -206,7 +205,7 @@ Do not nest `DOALL` loops. The loud failure is the point: a nested
 screen is better than finding it out as an inventory that silently lost
 half its objects.
 
-### `MOUSE` 6 and 7 set the pointer hotspot
+### `MOUSE n 6` and `MOUSE n 7` set the pointer hotspot
 
 *Settled.* Despite the symbol names `DELTAXMS` and `DELTAYMS`, these two do not
 report how far the mouse moved. They set the hotspot offset inside the
@@ -220,7 +219,7 @@ hotspot. Every value is listed in
 
 ### `EXTERN` implements three vectors
 
-*Settled.* `EXTERN n v` picks a dispatch vector - the mechanism MALUVA used to bolt
+*Settled.* `EXTERN n v` picks a vector - the mechanism MALUVA used to bolt
 extra features onto older DAAD. Three vectors are the interpreter's own
 here:
 
@@ -228,20 +227,20 @@ here:
   reads exactly like a message stored in the database: same token
   expansion, same word wrap, same More... paging. A missing or
   unreadable `0.XMB` prints nothing and the game carries on. In a
-  version 3 database the native `XMES` opcode reaches the same text with
+  version 3 database the `XMES` condact reaches the same text with
   no `EXTERN` involved; the vector stays for version 2 databases. See
   [Limits](reference/limits.md).
 - **Vector 4, `XPART`** - switch the running game to another part. See
   [Multi-part games](multi-part-games.md).
-- **Vector 7, `XUNDONE`** - clear the current action's done stamp, for a
+- **Vector 7, `XUNDONE`** - clear the current action's DONE status, for a
   `SYNONYM`-style entry that should not count as a completed turn.
 
-**Every other vector is a safe no-op unless a `GAME.XBN` is loaded**, in
+**Every other vector does nothing unless a `GAME.XBN` is loaded**, in
 which case it forwards to the extern (see
-[Externs](externs.md#the-extern-contract)); with no extern the condact is
-consumed and play continues. The rest of classic MALUVA - `XPICTURE`,
+[Externs](externs.md#the-extern-contract)); with no extern the condact
+does nothing and play continues. The rest of classic MALUVA - `XPICTURE`,
 `XSAVE`, `XLOAD`, `XBEEP`, `XSPEED`, `XNEXTCLS`, `XNEXTRST` - is deprecated
-in the compiler in favour of engine features this target covers natively:
+in the compiler in favour of interpreter features this target covers natively:
 `PICTURE`/`DISPLAY` for pictures, `SAVE`/`LOAD` for game state, `EXIT` for
 a reset, and `SFX` for sound.
 
@@ -249,9 +248,9 @@ Two things are deliberately unavailable. The compiler's `-X`
 (`dumpToXMB`) switch, which would route all of a game's text through
 `0.XMB` rather than only the text you asked for by name, is not
 implemented. And **do not hand-write `EXTERN n 3`** for anything else:
-vector 3 has a three-byte encoding of its own, and the engine always
-consumes the matching third byte whenever it sees that shape, so any
-other use of a literal 3 there misaligns every condact after it.
+vector 3 has a three-byte encoding of its own, and the interpreter always
+reads that extra byte, so any other use of a literal 3 there throws off
+every condact after it.
 
 ### `EXTERN` can fail an entry
 
@@ -259,10 +258,10 @@ other use of a literal 3 there misaligns every condact after it.
 the carry flag set, the `EXTERN` behaves as a failed condition: the entry
 stops and processing falls to the next matching entry. The done state is
 handled as for any failed condition: the extern does not count as an action
-performed, and an earlier action's done stamp in the same table survives.
+performed, and an earlier action's DONE status in the same table survives.
 With no `GAME.XBN` present, and for the three
 reserved vectors, `EXTERN` remains a pure action that never fails; `CALL`
-never carries a verdict. Classic DAAD interpreters treat `EXTERN` as an
+never fails an entry. Classic DAAD interpreters treat `EXTERN` as an
 action only; a database that relies on this extension is portable only to
 NextDAAD. The full contract is in
 [Externs](externs.md#condition-semantics).
@@ -468,7 +467,7 @@ game that sets volume or pan will not sound the same there.
 *Settled.* `CALL lsb msb` only runs code that falls inside the extent of the
 currently loaded `GAME.XBN` - it cannot jump anywhere else in the
 address space the way a classic `CALL` into a flat memory map could.
-An out-of-range address, or no XBN loaded at all, is a silent no-op.
+An out-of-range address, or no XBN loaded at all, does nothing.
 
 ### The #int hook is the 50Hz frame interrupt
 
@@ -498,7 +497,7 @@ rather than relying on the substitution to adjust the article.
 
 ### Enclitic pronouns are not implemented
 
-*May change.* Verbs ending -LO, -LA, -LOS or -LAS do not inject a pronoun token, so a
+*May change.* Verbs ending -LO, -LA, -LOS or -LAS do not add a pronoun, so a
 player typing `COGELO` does not get the "it" the verb is carrying. Flag
 53 bit 2, the V3 bit that suppresses enclitics, consequently has nothing
 to suppress.
@@ -506,7 +505,7 @@ to suppress.
 Ask for the pronoun as a separate word in your vocabulary until this
 lands.
 
-## Debug builds
+## The `#debug` directive
 
 ### A game built with `#debug` plays exactly like a normal one
 
@@ -520,5 +519,5 @@ the marker is read as `NEWTEXT`, which throws away the rest of a
 multi-command order - so a game built with `#debug` stops obeying `GET
 SWORD AND KILL ORC` half way through, with nothing on screen to say why.
 Take `#debug` out before you release a game that anyone might play on
-another interpreter, because the markers are in the release build too.
+another interpreter, because the markers stay in the game you release.
 See [Debugger](debugger.md#debug-markers).

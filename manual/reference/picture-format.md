@@ -303,10 +303,10 @@ table. They are tried after every whole-screen name, so a picture
 number that also has an NX2 or NXI file loads that file instead.
 
 The mode comes from the header, not the extension. A picture whose mode
-differs from the screen's switches the screen: the Layer 2 surfaces are
+differs from the screen's switches the screen: the Layer 2 screens are
 cleared and the mode changes before the picture draws. While the game is
 drawing off-screen (`GFX n 4`) a picture of the other mode is skipped
-instead, because the hidden surface cannot change mode on its own.
+instead, because the hidden screen cannot change mode on its own.
 
 ### What the loader refuses
 
@@ -316,8 +316,8 @@ mode 0; decompressed length other than 512 + W*H. It accepts a fixed
 picture that overhangs the screen (it is clipped), nonzero reserved or
 flag bits, and pixel indices outside the palette range.
 
-The authoring kit stages a ready-made NX3 (an `NNN.NX3` in the game
-folder's `IMAGES\`, copied into the game's `DATA\` folder) only when its header is valid
+The authoring kit copies a ready-made NX3 (an `NNN.NX3` in the game
+folder's `IMAGES\`) into the game's `DATA\` folder only when its header is valid
 and its mode byte matches the game's mode. The game's mode is decided
 by its plain pictures, sidecar `mode=` keys and other ready-made NX3
 files; it is 256 when nothing decides.

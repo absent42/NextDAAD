@@ -100,9 +100,8 @@ fails:</p>
    valid) or a genuine address strictly inside the loaded binary's
    extent (<code>$C000</code> up to, but not including, <code>$C000 + size</code>).</li>
 </ol>
-<p>Any rejection is silent in a Release build - the game plays exactly as
-it would with no <code>GAME.XBN</code> present at all, with no error shown to the
-player. A DEBUG build prints a rejection marker on the boot screen. No
+<p>Any rejection is silent - the game plays exactly as it would with no
+<code>GAME.XBN</code> present at all, with no error shown to the player. No
 partially-valid state is ever committed: a file that fails validation
 never has its entry points wired up, whatever they contained.</p>
 <p>A <code>GAME.XBN</code> with both <code>extEntry</code> and <code>intEntry</code> set to <code>0</code> is legal and

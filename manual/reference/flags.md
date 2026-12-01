@@ -12,7 +12,7 @@ page covers what is particular to the Next.
 | 0-63 | System | DAAD's system flags: location, carried count, the parsed sentence, the referenced object and the rest. Reading one is fine; writing one changes how the game behaves. |
 | 1 | System | Objects carried; `COPYOO` adjusts it (see [Porting](../porting.md#copyoo-adjusts-flag-1)). |
 | 25-27, 39-40 | Interpreter | The second object of a sentence: number, container, location and attribute pair. Not free - see [below](#flags-25-27-and-39-40-the-second-object). |
-| 28 | System | The only byte of the default attribute bank the interpreter leaves free; DAAD Ready's TEST.DSF and the kit's STARTER.DSF both use it, so check before you do. |
+| 28 | System | The only flag of the default attribute bank the interpreter leaves free; DAAD Ready's TEST.DSF and the kit's STARTER.DSF both use it, so check before you do. |
 | 29 | Interpreter | Graphics capability: 129 - see [below](#flags-29-and-62-describe-this-machine). |
 | 37, 52 | System | Carry limits, set by `ABILITY`. |
 | 38 | System | The player's location. |
@@ -37,7 +37,7 @@ see it overwritten whenever a sentence references a second object.
 
 Keep your own data in flags 64-255 (minus any an extern you ship
 claims). If you are bit-packing booleans with `SETAT` under the
-default attribute bank, flag 28 is the only byte in that bank the
+default attribute bank, flag 28 is the only flag in that bank the
 interpreter leaves free - and both DAAD Ready's TEST.DSF convention
 and the kit's own STARTER.DSF already claim it, so check before
 building on it.
@@ -56,7 +56,7 @@ its location, weight, container and wearable state and attributes in
 flags 54-59, as after `GET` or `WHATO`. Read the object from flag 51,
 which the original ZX interpreter and jDAAD also set on every pass.
 
-Flag 50 is a plain global. After `PROCESS n`, where process n ran a
+Flag 50 is shared by every process. After `PROCESS n`, where process n ran a
 `DOALL` of its own, flag 50 holds that `DOALL`'s location. Do not carry
 a value in flag 50 across a `PROCESS` call.
 

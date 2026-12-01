@@ -12,29 +12,29 @@
 <p>Drawing a picture off-screen and revealing it whole, setting and
 cycling palette entries, and fading.</p>
 <h2 id="drawing-off-screen-and-revealing">Drawing off-screen and revealing</h2>
-<p>Buffer mode (sub 4) is transient: once opened it lasts until sub 3,
+<p>Buffer mode (<code>GFX n 4</code>) is transient: once opened it lasts until <code>GFX n 3</code>,
 <code>RESTART</code>, a same-part <code>LOAD</code>/<code>RAMLOAD</code>, or any game (re)start -
-whichever comes first. Revealing a staged picture (sub 0 or 2) clears
+whichever comes first. Revealing a buffered picture (<code>GFX n 0</code> or <code>GFX n 2</code>) clears
 only the pending reveal, never the mode itself - a game that opens
 buffer mode and reveals a picture is still in buffer mode afterwards,
-and the next <code>DISPLAY</code> stages again rather than drawing to screen. The
-canonical sequence for one scene change is <code>GFX n 4</code>, <code>DISPLAY 0</code>,
+and the next <code>DISPLAY</code> draws off-screen again rather than to the screen. The
+usual sequence for one scene change is <code>GFX n 4</code>, <code>DISPLAY 0</code>,
 <code>GFX n 2</code>, <code>GFX n 3</code> - always close with an explicit <code>GFX n 3</code>, even
 though nothing in the reveal itself does it for you.</p>
-<p>While a deferred picture's resolution differs from the one currently
+<p>While a buffered picture's size differs from the one currently
 on screen, the only supported buffer operations are <code>DISPLAY 0</code>
-(re-stage) and <code>GFX n 2</code> (the reveal, above); <code>GFX n 0</code>, <code>1</code> and <code>5</code>
-all operate on front-surface sizing that is stale for the length of
-that deferral.</p>
+(draw it off-screen again) and <code>GFX n 2</code> (the reveal, above); <code>GFX n 0</code>,
+<code>GFX n 1</code> and <code>GFX n 5</code> all work to the size of the picture on screen,
+which is out of date until the reveal.</p>
 <p>Video playback (<code>GFX n 13</code>/<code>14</code>) while buffer mode is active is
 unsupported - issue <code>GFX n 3</code> first.</p>
-<p>Known limitation: when the picture cache is exhausted by an oversized,
+<p>Known limitation: when the picture cache is filled by an oversized,
 uncompressed picture - effectively unreachable on a 2MB Next - a
 buffered scene change can flash its picture early and reveal it on a
 mismatched surface or palette until the next picture change.</p>
 <h2 id="colour-cycling-and-palette-entries">Colour cycling and palette entries</h2>
-<p><code>GFX n 11</code> rotates a run of Layer 2 palette entries on the frame
-interrupt, the classic water and fire effect, and <code>GFX n 12</code> stops it.
+<p><code>GFX n 11</code> rotates a run of Layer 2 palette entries once per
+frame, the classic water and fire effect, and <code>GFX n 12</code> stops it.
 The three parameters travel in flags, PC/DOS style:</p>
 <pre><code>LET 100 16      ; first entry
 LET 101 31      ; last entry
@@ -51,7 +51,7 @@ run is read from the picture's own palette as it stands, so a <code>DISPLAY</cod
 of a new picture is simply cycled on from wherever its palette puts
 those indices - stop the cycle first, or start a fresh one, if the new
 room does not want it.</p>
-<p><strong>Units.</strong> A frame is one frame interrupt: 1/50 s in 50 Hz timing modes,
+<p><strong>Units.</strong> A frame is one display frame: 1/50 s in 50 Hz timing modes,
 1/60 s in 60 Hz ones, the same clock <code>PAUSE</code> runs on. PC/DOS's own
 interpreter counts milliseconds despite what its documentation says, so
 a value ported from a PC game runs twenty times slower here: divide it
@@ -66,9 +66,9 @@ the restored picture.</p>
 <p><strong>Rules.</strong> Index 255 is the reserved transparent entry and never moves:
 a last index of 255 is treated as 254. Do not overlap a cycle with the
 fade extern - stop the cycle before <code>EXTERN 0 40</code>, restart it after
-<code>EXTERN 0 43</code> - the two would fight over the same palette registers.
+<code>EXTERN 0 43</code> - the two would fight over the same palette entries.
 A cycle skips a step, rather than corrupting anything, while the
-interpreter is itself programming a palette (a picture load, a text
+interpreter is itself setting a palette (a picture load, a text
 colour allocation, a sprite start), so a brief hesitation at a
 <code>DISPLAY</code> is normal.</p>
 <p><code>GFX n 9</code> and <code>GFX n 10</code> set and read one entry through flags, which is
@@ -81,10 +81,10 @@ GFX 110 9       ; entry 40 is now red
 GFX 110 10      ; flags 111-113 read back 224, 0, 0
 </code></pre>
 <p>The Next keeps three bits per channel, so a read never returns the exact
-value written: the eight levels are 0, 32, 64 ... 224. Both subs act on
+value written: the eight levels are 0, 32, 64 ... 224. <code>GFX n 9</code> and <code>GFX n 10</code> both act on
 the palette the display shows, except between a <code>DISPLAY 0</code> under
 buffer mode (<code>GFX n 4</code>) and its <code>GFX n 2</code> reveal, when they act on the
-staged palette so a tweak reaches the screen with the picture.</p>
+buffered picture's palette so a tweak reaches the screen with the picture.</p>
 <h2 id="fades">Fades</h2>
 <p>The <code>fade</code> extern fades the picture to any colour and back, for a scene
 change. Its scene-change sequence, buffered so the new picture never

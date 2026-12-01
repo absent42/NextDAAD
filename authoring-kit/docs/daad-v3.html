@@ -22,8 +22,8 @@ it, and the V3 features below are simply available.</p>
   other condacts, where the second parameter is taken from a flag rather
   than written literally.</li>
 <li><strong><code>GETKEY</code></strong> as a keyword of its own, waiting for a keypress.</li>
-<li><strong><code>XMES</code></strong> as a native 3-byte opcode rather than a 4-byte <code>EXTERN</code>
-  call with a MALUVA vector behind it. See
+<li><strong><code>XMES</code></strong> as a native 3-byte condact rather than a 4-byte <code>EXTERN</code>
+  call to MALUVA. See
   <a href="reference/limits.html">Limits</a> for what XMESSAGE and XMES cost.</li>
 <li><strong>The flag 53 attribute bits</strong>, below.</li>
 </ul>
@@ -46,7 +46,7 @@ duration you actually meant, if you wanted the wait.</p>
 a whole value, such as <code>EQ 53 n</code>. Either changes behaviour under V3; see
 <a href="#flag-53-bit-1-and-the-alternative-attribute-bank">Flag 53 bit 1 and the alternative attribute bank</a>.</p>
 <p>The starter game that ships with the kit passes all three checks, and
-compiles byte-identically in either dialect apart from the version byte
+compiles byte-identically in either version apart from the version byte
 in its header.</p>
 <h2 id="flag-53-bit-1-and-the-alternative-attribute-bank">Flag 53 bit 1 and the alternative attribute bank</h2>
 <p>Under version 3, bit 1 of flag 53 moves the attribute flag bank from
@@ -58,20 +58,20 @@ its attribute reads looking somewhere else entirely.</p>
 which it does not touch under V2. A game that reads flag 53 as a whole
 value - <code>EQ 53 n</code> rather than <code>HASAT</code> - sees different numbers even if
 it never writes the flag.</p>
-<p>The bank switch is gated on the database being version 3. Under version
+<p>The bank switch only happens in a version 3 database. Under version
 2 the interpreter never looks at flag 53 bit 1, so a version 2 game is
 free to use flag 53 as scratch.</p>
-<h2 id="the-version-3-opcodes">The version 3 opcodes</h2>
-<p>Opcodes 120 (<code>XMES</code>), 122 (<code>INDIR</code>) and 124 (<code>SETAT</code>) are live only when
+<h2 id="the-version-3-condacts">The version 3 condacts</h2>
+<p>Condacts 120 (<code>XMES</code>), 122 (<code>INDIR</code>) and 124 (<code>SETAT</code>) are live only when
 the database header says version 3. In a version 2 database they raise
-runtime error 5. The compiler will not emit them into a version 2
+runtime error 5. The compiler will not produce them in a version 2
 database in the first place, so ordinary authoring never reaches that
 error - it matters only if you are producing DDBs by some other route.</p>
 <h2 id="compiling-version-2-instead">Compiling version 2 instead</h2>
 <p>Add <code>SET DAADVER=2</code> to your game's <code>&lt;GAME&gt;.CFG</code>. Blank, or <code>3</code>,
 compiles version 3. The setting covers the main game and every
 <code>PART&lt;n&gt;\</code> together, and any other value stops the build.</p>
-<p><strong>Every part the same dialect.</strong> A
+<p><strong>Every part the same version.</strong> A
 <a href="multi-part-games.html">multi-part game</a> must compile all its parts to the
 same version, because a part switch reloads a header while the flags
 carry across.</p>

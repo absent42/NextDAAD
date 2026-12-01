@@ -23,7 +23,7 @@ reserved flags, no reserved objects, no change to any existing condact.
 **Set numbers are 0 to 254.** 255 is reserved as the stop-all argument.
 Set numbers are their own namespace, nothing to do with picture numbers:
 set 3 and picture 3 are unrelated files. The file is looked for in
-`PARTn\` first and then in the game's `DATA\` folder, the same probe order
+`PARTn\` first and then in the game's `DATA\` folder, the same search order
 pictures and `POINTER.SPR` use.
 
 **Positions are picture pixels**, the coordinates you already think in:
@@ -34,11 +34,11 @@ plane for you, so the 32-pixel sprite border never appears in your source.
 **`GFX f 20` reads its four flags once, at the call, and reserves
 nothing.** They are ordinary flags you may use for anything else before
 and after; writing to them later does not move a running set. `f` above
-252 is refused, because the four reads would run off the end of the flag
-table, and so is an X high byte above 1.
+252 is refused, because the four reads would run past flag 255,
+and so is an X high byte above 1.
 
-**Starting a set that is already running restarts it from frame 0.** It
-is not reloaded and nothing is reallocated, so a restart cannot fail and
+**Starting a set that is already running restarts it from frame 0.** Nothing
+is reloaded, so a restart cannot fail and
 costs nothing. That holds for `GFX f 20` too: the X and Y in the flags
 are ignored on a restart, so a set has to be stopped before it can be
 started somewhere else. **Stopping a set that is not running does
@@ -51,14 +51,13 @@ of the eight is stopped.
 pointer stays above all of them whether or not your game ever calls
 `MOUSE`.
 
-**Playback.** Every frame carries its own delay, 1 to 255 frame
-interrupts. A looping set cycles forever; a one-shot plays to its last
+**Playback.** Every frame carries its own delay, 1 to 255
+frames. A looping set cycles forever; a one-shot plays to its last
 frame and holds that frame on screen until something stops it.
 
 **A start that cannot be satisfied is silently ignored** and the game
-carries on: a missing file, a file the loader refuses, no free set, no
-room left in one of the budgets below. A release build says nothing at
-all; a DEBUG build prints a short marker naming the reason. The reasons
+carries on: a missing file, a file the interpreter refuses, no free set, no
+room left in one of the budgets below. Nothing is printed. The reasons
 are listed in [ANI format](reference/ani-format.md#4-what-the-loader-refuses).
 
 ## Drawing a set
@@ -163,7 +162,7 @@ whose corners repeat costs fewer than sixteen.
 bytes is 15 frames at 128x128, 60 frames at 64x64, 204 frames at 32x32
 and 255 frames (the frame limit itself) at 16x16.
 
-**Not a limit, but worth knowing:** the sprite unit guarantees at least
+**Not a limit, but worth knowing:** the sprite hardware guarantees at least
 100 sprites on any one scanline. Eight sets of the widest possible
 frames, plus the pointer, is 65 sprites on a line, so no arrangement of
 sets can reach that guarantee. There is no per-line rule to design
@@ -180,7 +179,7 @@ included. Think of it as **16 blocks of 16 colours**.
   too, and needs the blocks its own artwork uses.
 - **A 4-bit set claims whole blocks** and writes its own 16 colours into
   each. That is what lets it pack two pixels per byte and use half the
-  pattern space.
+  sprite memory.
 
 So the rule is a simple one: **a 4-bit set may not claim a block that an
 8-bit set or the pointer is using, and an 8-bit set may not use a block a
@@ -217,13 +216,13 @@ everything they held:
 - a change of part
 
 These do **not** touch a running set: `RESTART`, `CLS`, the window
-condacts, `GFX 17` (layer order), `GFX 18` (text width), `MOUSE`,
+condacts, `GFX n 17` (layer order), `GFX n 18` (text width), `MOUSE`,
 installing a font, and `SAVE`. A set keeps playing through all your text
 output and while the game waits for a key. [What survives what](reference/persistence.md#the-table)
 sets this beside the rest of the game's state.
 
 `RESTART` is deliberately absent from the first list. In a template game
-it is the per-move re-entry into the response loop, so a set that died
+it goes back to the start of process 0 each move, so a set that died
 there would be unusable in practice.
 
 **Animation state is never saved.** A save file records no sets, and a
@@ -232,7 +231,7 @@ where you re-issue `PICTURE`, in the location process, and the room comes
 back complete.
 
 **A restarted set costs no card read after the first one.** The file
-image stays in memory once loaded, so stopping and starting a set as the
+stays in memory once loaded, so stopping and starting a set as the
 player walks in and out of a location touches the SD card only the first
 time. A change of part clears that, since set numbers belong to the part.
 
@@ -241,7 +240,7 @@ with no sets running. Start the ones you want again after the video.
 
 ## Timing
 
-Frame delays are counted in frame interrupts, so a set plays at the
+Frame delays are counted in display frames, so a set plays at the
 machine's frame rate: 50 ticks a second in a 50 Hz display mode, 60 in a
 60 Hz one. What that does to a set authored at 50 Hz is in
 [Testing your game](testing.md#50-hz-and-60-hz-displays).

@@ -13,8 +13,8 @@
 NextDAAD's own NXV format.</p>
 <p>Drop a video source in your game folder's <code>VIDEO\</code>, named by video
 number. <code>VIDEO\001.mp4</code> is encoded by the build to <code>VIDEO\001.vid</code> and
-staged as <code>RELEASE\&lt;GAME&gt;\DATA\001.VID</code>; a pre-encoded <code>VIDEO\001.vid</code> with no <code>.mp4</code> beside
-it is staged as it is. <code>.mkv</code> sources are accepted the same way, with
+copied to <code>RELEASE\&lt;GAME&gt;\DATA\001.VID</code>; a pre-encoded <code>VIDEO\001.vid</code> with no <code>.mp4</code> beside
+it is copied as it is. <code>.mkv</code> sources are accepted the same way, with
 the same numeric naming (<code>VIDEO\001.mkv</code>).</p>
 <p>Your game plays one with <code>GFX n 13</code> (play once) or <code>GFX n 14</code> (loop
 until any key), where <code>n</code> is the video number - <code>GFX 3 13</code> plays
@@ -23,8 +23,8 @@ until any key), where <code>n</code> is the video number - <code>GFX 3 13</code>
 <a href="reference/condacts.html#sfx">Condacts on the Next</a>.</p>
 <p>In a <a href="multi-part-games.html">multi-part game</a>, <code>PART&lt;n&gt;\NNN.VID</code> shadows
 the root copy for that part only.</p>
-<p><strong>Video needs a 2MB Next.</strong> Playback works through a large pool of RAM
-banks, and while a clip plays it takes 80K more for a third screen (see
+<p><strong>Video needs a 2MB Next.</strong> Playback needs a large amount of memory,
+and while a clip plays it takes 80K more for a third screen (see
 <a href="#memory">Memory</a>). A 1MB machine does not have the room.</p>
 <p><strong>Video needs real hardware to judge.</strong> The player reads the card
 directly and paces itself off a hardware timer, so check every
@@ -39,8 +39,8 @@ it chose; <a href="#the-two-routes">The two routes</a> and
 explain the choice so you can read its notes
 and overrule it when you want to.</p>
 <h2 id="shapes">Shapes</h2>
-<p>An NXV file is fully self-describing - there is nothing to select at
-the DSF level. A clip is encoded to a <em>shape</em>, a width and a height in
+<p>An NXV file is fully self-describing - there is nothing to select in
+your source. A clip is encoded to a <em>shape</em>, a width and a height in
 pixels. Five preset shapes ship:</p>
 <table>
 <thead>
@@ -551,7 +551,7 @@ whichever you prefer.</p>
 <p><strong>There is a floor.</strong> One frame may carry at most 3072 sound bytes, so
 15625 Hz stereo needs 10.17 fps or more. The encoder refuses an encode
 below the floor and names the remedy - raise the frame rate. A few
-rates leave no room in a frame for the player's own marker bytes; the
+rates do not fit the file's frame layout; the
 encoder refuses those too, naming the nearest rates that work.</p>
 <p><strong>Your footage is retimed for you.</strong> Almost no source material is 25p:
 film is 24 (or 23.976), and most cameras and stock libraries shoot 30 or
@@ -1125,11 +1125,11 @@ slower card a clip right at that limit may show late frames.</p>
 <h2 id="how-a-clip-plays">How a clip plays</h2>
 <p>Every clip this kit encodes, compressed or uncompressed, is read
 straight from the card as it plays, a section at a time, while its
-sound plays from a ring in RAM. The sound sets the clock: each section
+sound plays from a buffer in memory. The sound sets the clock: each section
 is due when the sound before it has played, and the sound never waits
 for a picture.</p>
 <p>The player paints each picture on one of three Layer 2 screens that is
-not showing, then switches the display to it at a raster point it
+not showing, then switches the display to it at a moment it
 chooses, so no picture is ever seen half drawn. A compressed picture is
 painted over the screen that showed the picture three before it and
 changes only what differs from that one. A picture that is not ready
@@ -1140,26 +1140,25 @@ before it stays up while its sound plays.</p>
 puts music and looping effects back when it ends - see
 <a href="audio.html#two-sample-channels">Audio</a>.</p>
 <p><strong>Automatic picture restore.</strong> When a cutscene ends, the player puts
-the screen back by itself: the visible picture surface AND its palette
-are snapshotted before the video starts and restored before the screen
-is re-shown - no post-video redraw is needed (the starter's MOVIE verb
-is just the play). Details worth knowing: the hidden back surface is
-NOT preserved (its contents are undefined after a video - only matters
-if a game draws there directly), the snapshot reserves a few memory
-banks per session (see <a href="#memory">Memory</a>: the picture cache is emptied
-first if the pool is short; a 1MB machine is outside video support
+the screen back by itself: the picture on screen AND its palette
+are saved before the video starts and restored before the screen
+is shown again - no post-video redraw is needed (the starter's MOVIE verb
+is just the play). Details worth knowing: the hidden screen is
+NOT kept (whatever was drawn there with <code>GFX n 4</code> is lost after a
+video), the saved copy takes some memory (see <a href="#memory">Memory</a>: the
+picture cache is emptied first if memory is short; a 1MB machine is outside video support
 entirely), and a text-only game with the picture layer hidden pays nothing. A full
 redescribe (<code>CLS</code> then <code>RESTART</code>, the starter's REEL verb) remains a
 scene-change choice when the story moves on - a choice, not a
 necessity.</p>
-<p><strong>Contiguity.</strong> Videos are read from the SD card at a rate that assumes
-the file is reasonably contiguous. A heavily fragmented file refuses
-to play: the ceiling is 8 fragments for a clip read off the card live,
+<p><strong>Fragmented files.</strong> Videos are read from the SD card at a rate that assumes
+the file is stored in one piece, or close to it. A heavily fragmented file refuses
+to play: the ceiling is 8 pieces for a clip read off the card live,
 which includes every clip this kit encodes.
 Defragment the card (or re-copy the file to a freshly formatted card)
 if a video will not start or stutters.</p>
 <h2 id="memory">Memory</h2>
-<p>Video needs a 2MB Next. While a clip plays it holds a set of RAM banks
+<p>Video needs a 2MB Next. While a clip plays it holds memory
 for reading ahead, a copy of the picture that was on screen (put back
 when the clip ends), and, for every clip this kit encodes, 80K for a
 third screen, which is what makes playback tear-free.</p>

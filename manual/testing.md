@@ -9,9 +9,8 @@ tell you.
 choose jNext with `EMULATOR`. Most of a game develops and tests in
 CSpect; check sound and cutscenes on a real Next before you release.
 
-In an emulator, use CSpect 4.5.9.0 or later: the interpreter reads Next
-registers with `NEXTREG A,n` and draws with the zxnDDMA blitter, which
-older CSpect lacks, and `RUN.BAT` (or `run.sh` on Linux) warns when it
+In an emulator, use CSpect 4.5.9.0 or later: the interpreter uses Next
+hardware features that older CSpect lacks, and `RUN.BAT` (or `run.sh` on Linux) warns when it
 finds an older one. jNext cannot run the game yet - see
 [Running in jNext](#running-in-jnext).
 

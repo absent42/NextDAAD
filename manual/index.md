@@ -50,7 +50,7 @@ Everything you need to build a DAAD game for the ZX Spectrum Next.
 - [Condacts on the Next](reference/condacts.md) - every `GFX`, `SFX`, `MOUSE` and `EXTERN` value
 - [Flags](reference/flags.md) - who owns each flag, and what the interpreter sets
 - [What survives what](reference/persistence.md) - game state across `RESTART`, `LOAD`, parts and cutscenes
-- [Messages and errors](reference/messages.md) - every build, start, runtime and DEBUG message
+- [Messages and errors](reference/messages.md) - every build, start, runtime and debugger message
 - [Limits](reference/limits.md) - every size and ceiling
 - [Porting from other interpreters](porting.md) - how this target differs, and what to write instead
 - [What changed](changes.md) - author-visible changes by version

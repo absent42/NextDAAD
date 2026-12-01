@@ -58,9 +58,8 @@ fails:
    valid) or a genuine address strictly inside the loaded binary's
    extent (`$C000` up to, but not including, `$C000 + size`).
 
-Any rejection is silent in a Release build - the game plays exactly as
-it would with no `GAME.XBN` present at all, with no error shown to the
-player. A DEBUG build prints a rejection marker on the boot screen. No
+Any rejection is silent - the game plays exactly as it would with no
+`GAME.XBN` present at all, with no error shown to the player. No
 partially-valid state is ever committed: a file that fails validation
 never has its entry points wired up, whatever they contained.
 

@@ -19,13 +19,13 @@ builds by default, never touches any of the machinery below.</p>
 <h2 id="laying-the-parts-out">Laying the parts out</h2>
 <ul>
 <li><strong>Part 1 is your main <code>.DSF</code></strong> in your game folder, built exactly as
-  it always was and staged as <code>GAME.DDB</code> in the game's <code>DATA\</code> folder.
+  it always was and written as <code>GAME.DDB</code> in the game's <code>DATA\</code> folder.
   Nothing about a single-part build changes.</li>
 <li><strong>Parts 2 to 9</strong> - the supported range - each get a <code>PART&lt;n&gt;\</code> folder
   inside your game folder, holding exactly one <code>.DSF</code> plus that part's
   own already-converted art and audio, if any.</li>
 <li><code>BUILD.BAT</code> compiles each <code>PART&lt;n&gt;\</code> DSF the same way as the main game
-  and stages the result as <code>RELEASE\&lt;GAME&gt;\DATA\GAME&lt;n&gt;.DDB</code> and
+  and writes the result as <code>RELEASE\&lt;GAME&gt;\DATA\GAME&lt;n&gt;.DDB</code> and
   <code>RELEASE\&lt;GAME&gt;\DATA\PART&lt;n&gt;\0.XMB</code> if that part uses XMESSAGE or
   XMES. It then copies every other file from <code>PART&lt;n&gt;\</code> into
   <code>RELEASE\&lt;GAME&gt;\DATA\PART&lt;n&gt;\</code> untouched.</li>
@@ -46,12 +46,12 @@ file beside it - a <code>GAMEn.DSF</code> source left next to the compiled DDB, 
 <li><code>EXTERN n 4</code> (<code>XPART n</code> under MALUVA) switches the running game to
   part <code>n</code>, 1 to 9. It loads <code>GAMEn.DDB</code> (<code>GAME.DDB</code> for part 1) from
   the game's <code>DATA\</code> folder.</li>
-<li><strong>If that file is not there, the switch is a silent no-op.</strong> The game
+<li><strong>If that file is not there, the switch silently does nothing.</strong> The game
   keeps running in the current part, unaffected. A game that ships an
   <code>EXTERN n 4</code> trigger must also ship that part's DDB, or the trigger
   quietly does nothing.</li>
 <li><strong>A part over 64K is fine.</strong> A part switch is never refused for lack of
-  memory banks: a DDB larger than 64K takes one extra 16K bank for each
+  memory: a DDB larger than 64K takes 16K of extra memory for each
   16K, or part of 16K, above 64K, and the interpreter finds them whatever
   the current part holds. Parts may be any size within the DDB limit.</li>
 <li>A successful switch is a <strong>fresh entry</strong> into the new part, not a
@@ -63,8 +63,8 @@ file beside it - a <code>GAMEn.DSF</code> source left next to the compiled DDB, 
 <code>PART&lt;n&gt;\&lt;name&gt;</code> <strong>first</strong>, and fall back to <code>DATA\</code> itself if they are
 not there:</p>
 <ul>
-<li>location art (the whole extension probe runs under <code>PART&lt;n&gt;\</code>, then
-  again in <code>DATA\</code> if that whole pass misses) - see
+<li>location art (every picture file type is looked for in <code>PART&lt;n&gt;\</code>
+  first, then in <code>DATA\</code> if none is found) - see
   <a href="pictures.html">Pictures</a></li>
 <li><code>NNN.WAV</code> samples, and numbered <code>NNN.AYS</code> / <code>NNN.AKY</code> songs, and
   <code>GAME.SFB</code> - see <a href="audio.html">Audio</a></li>
@@ -76,9 +76,9 @@ not there:</p>
 </ul>
 <p><strong>Root-only, never shadowed:</strong> the title screen (<code>DAAD.*</code>, shown once at
 cold boot), and the boot-autoplay default song (<code>GAME.AYS</code> /
-<code>GAME.AKY</code>). The music sub-commands' <code>n=255</code> sentinel - the "play
+<code>GAME.AKY</code>). The music sub-commands' special value 255 - the "play
 <code>GAME.AYS</code>/<code>GAME.AKY</code>" case, see <a href="audio.html#music">Audio</a> - is
-also always root-only and behaves identically from every part. <code>SFX 255
+also always root-only and behaves identically from every part: <code>SFX 255
 6</code> or <code>SFX 255 7</code> plays the game's theme from anywhere. That is by
 design, not an override that failed.</p>
 <p>Part 1 never looks in <code>PART&lt;n&gt;\</code> at all, so a part-1-only game is
@@ -110,12 +110,12 @@ in the SAVED part, and everything above applies to the restored state
 exactly as it does to a live switch. A cross-part LOAD is a part entry,
 exactly like <code>EXTERN n 4</code>: it enters the saved part at <code>PRO 0</code> rather
 than resuming mid-turn. A same-part LOAD behaves as classic DAAD.</p>
-<p>Save files share one filename namespace in <code>DATA\</code> regardless of part -
+<p>Save files share one set of file names in <code>DATA\</code> regardless of part -
 SAVE and LOAD never look inside <code>PART&lt;n&gt;\</code>, and identical names
 overwrite across parts.</p>
 <p><strong>Only distribute save files your own build wrote, and do not hand-edit
-them.</strong> Save files are length-detected, and a malformed or hand-edited
-file can be misclassified. The outcome is always bounded to a wrong-part
+them.</strong> The interpreter tells save files apart by their length, so a
+malformed or hand-edited file can be mistaken for another kind. The outcome is always bounded to a wrong-part
 restore or a clean rejection, never file corruption, but it is a
 pointless class of bug to invite.</p>
 <p>RAMSAVE and RAMLOAD use ONE buffer that also survives a switch, so a
@@ -146,7 +146,7 @@ within the same part.</p>
 </ol>
 <h2 id="compiling-every-part-the-same-way">Compiling every part the same way</h2>
 <p>Every part of a multi-part game must be compiled in the same DAAD
-dialect, because a part switch reloads a header while the flags carry
+version, because a part switch reloads a header while the flags carry
 across. The kit's <code>DAADVER</code> setting applies to the main game and every
 <code>PART&lt;n&gt;\</code> together, so a game built by the kit always meets this. See
 <a href="daad-v3.html">DAAD V3</a>.</p>

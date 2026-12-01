@@ -72,9 +72,9 @@ binary, header included, must fit in 16384 bytes - see
 ## The EXTERN contract
 
 `EXTERN p1 fn` calls your extern's entry point with the second parameter
-as a dispatch selector, the way classic DAAD externs always worked. In a
-Release build - the one your players run - three function codes are
-reserved by the interpreter itself and never reach your code: 3 is
+as a dispatch selector, the way classic DAAD externs always worked. Three
+function codes are reserved by the interpreter itself and never reach
+your code: 3 is
 `XMESSAGE`, 4 is `XPART`, 7 is `XUNDONE`. Every other code your database
 can compile - 0, 1, 2, 5, 6, 8-15, and everything from 16 upward -
 forwards straight to your extern's entry point when one is loaded, and
@@ -82,13 +82,6 @@ behaves exactly as it did before externs existed (a harmless no-op) when
 it is not. That is what makes it safe to ship a database written against
 an XBN to a player who has none: nothing crashes, nothing errors, the
 `EXTERN` calls that would have reached your code simply do nothing.
-
-A DEBUG build additionally reserves function codes 6 and 8-14 for the
-interpreter's own internal probes, so those codes do not reach your
-extern there. Write your database against function codes outside
-3-15 and it behaves identically in both builds; if you use 6 or 8-14,
-expect that behaviour only in a Release build - test against Release
-when you rely on it.
 
 Registers on entry to your extern's `EXTERN`/`CALL` entry point:
 
@@ -184,8 +177,7 @@ the commonest way an incidental carry leaks into a `ret`. Document, for
 every function you publish, whether it is an action (always carry clear)
 or a condition (what "no" means).
 
-Three things never fail an entry, whatever your code does (nor do the
-DEBUG build's probe codes 6 and 8-14, which never reach you there): an
+Three things never fail an entry, whatever your code does: an
 `EXTERN` with no `GAME.XBN` loaded (still a pure no-op, so a database
 written against an XBN stays shippable to a player who has none), the
 reserved codes 3, 4 and 7 (the interpreter's own vectors), and `CALL`

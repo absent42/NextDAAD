@@ -37,7 +37,7 @@ The settings:
 | `JNEXTIMG` | The SD-card image jNext downloaded on its first run. Blank means jNext's own copy in your home folder (`.jnext\sdcard\`). The kit copies it and never changes it. |
 | `VIDTOOLSDIR` | Same, for the folder holding `videnc.exe` and `vidtune.exe`, which the kit ships. You should not need to set this. On Linux the encoder runs from `lib\videnc.py` and this setting is unused. |
 | `NDRCVER` | Normally unset: the compiler version the kit was tested against is pinned in `lib\toolversions.txt` and the build refuses any other. Set it only alongside your own `NDRC` override. |
-| `NEXFILE` | The interpreter file to ship. Default `nextdaad.nex`. The build stages it under your game's name - see [What comes out](first-game.md#what-comes-out). |
+| `NEXFILE` | The interpreter file to ship. Default `nextdaad.nex`. The build copies it under your game's name - see [What comes out](first-game.md#what-comes-out). |
 | `NEXTDAWDIR` | Your NextDAW install, only for `MUSIC NDR` in a [loader intro](intro.md). |
 | `INTRONEX` | The loader intro launcher to ship. Default `intro.nex`. |
 | `VIDASPECT`, `VIDFPS`, `VIDOPTS`, `VIDOPTS_NNN` | Cutscene encoding - see [Video](video.md). |

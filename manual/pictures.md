@@ -8,7 +8,7 @@ drawing, palettes and colour cycling are in [Picture effects](picture-effects.md
 
 Put your artwork in your game folder's `IMAGES\`, named by DAAD picture
 number: `001.png`, `002.png`, and so on. `BUILD.BAT` converts each one
-and stages it in `RELEASE\<GAME>\DATA\` under the same number. Your game shows it with
+and writes it to `RELEASE\<GAME>\DATA\` under the same number. Your game shows it with
 the ordinary `PICTURE` and `DISPLAY` condacts - nothing about drawing a
 picture is Next-specific.
 
@@ -128,7 +128,7 @@ every picture carries its own palette - so do not put palette files in
 
 Either route works. The indexed PNG is the one to reach for by default,
 because the build audits the palette of everything it converts and tells
-you what it found. A ready-made file is staged untouched, so it only
+you what it found. A ready-made file is copied untouched, so it only
 gets that check if it is uncompressed, and a compressed one cannot be
 checked at all.
 
@@ -175,8 +175,7 @@ its own X and Y, so its hole is counted from the picture's own top-left
 corner. Work out `left` and `top` as above - for a picture in the
 256x192 mode, taking 8 off the column and 4 off the row first - then
 subtract the picture's X from `left` and its Y from `top`. A floating
-picture has X and Y of 0 in its header and sits at its window's corner,
-so subtract the window's corner instead: `left = (column - window
+picture sits at its window's corner, so subtract the window's corner instead: `left = (column - window
 column) x 4`, `top = (row - window row) x 8`. In 40-column mode a
 column is 8 pixels, not 4, and the 256x192 inset is 4 columns, not 8.
 
@@ -254,7 +253,7 @@ pixels tall, and 4 wide in an 80-column game or 8 wide in a 40-column
 game. A floating picture larger than the window is cut to the window.
 In a 256-wide game the window corner can sit outside the picture area
 (it is inset by 32 pixels), so a floating picture in a window that
-reaches the border loses its top-left strip. An armed position override
+reaches the border loses its top-left strip. A position set with `GFX x 8` or `GFX y 15`
 (below) turns the cut to the window off.
 
 ### Making one
@@ -292,8 +291,8 @@ mode=256         ; optional, 256 or 320
   plain pictures and titles.
 
 A picture you have already converted can be dropped in as `NNN.NX3`
-(or `NNN.NX3.ZX0` / `NNN.N3Z`). The kit stages it as it is after
-checking the header (magic, version 1, mode 0 or 1, raw length 16 + 512 +
+(or `NNN.NX3.ZX0` / `NNN.N3Z`). The kit copies it as it is after
+checking the header (file signature, version 1, mode 0 or 1, raw length 16 + 512 +
 width x height) and that its mode matches the game's. See
 [Picture format](reference/picture-format.md) for the file layout.
 
@@ -313,8 +312,8 @@ what is on screen and does not clear anything else. Three consequences:
   sidecar with `at=0,0`, with `mode=` set if no ordinary picture fixes the
   mode) so showing a new location leaves the frame
   alone.
-- `GFX n 2` swaps the surfaces and shows the other one whole, so it also
-  reveals anything else the back surface holds.
+- `GFX n 2` swaps the visible and hidden screens, so it also reveals
+  anything else drawn on the hidden screen.
 
 ### Splitting the palette
 
@@ -345,21 +344,21 @@ picture file:
   game or 0 to 39 in a 320 game. For finer X, put the position in the
   sidecar.
 - `GFX y 15` sets the Y position to `y` pixels.
-- Either one arms the override and an axis you did not set is 0.
+- Either one sets the override and an axis you did not set is 0.
   Both apply to the next `DISPLAY 0` only, then clear. They apply to
   fixed pictures, floating pictures and ordinary pictures alike, and an
   ordinary picture drawn this way is drawn at its full size and takes
   the whole palette.
 - A position that runs off the screen is clipped to the screen, not
   refused.
-- `GFX n 27` cancels an armed override without drawing. Any `DISPLAY` of
+- `GFX n 27` cancels a pending override without drawing. Any `DISPLAY` of
   a number other than 0 cancels it too. `RESTART`, `LOAD` and a move to
   another part do NOT cancel it, so cancel with `GFX n 27` if a game could
-  get that far with one armed.
+  get that far with one pending.
 - The parameter takes indirection like any other, so a flag can hold the
   position: `GFX @10 8`.
 
-`GFX n 7` clears both Layer 2 surfaces, the front and the back, in one
+`GFX n 7` clears both the visible and the hidden screen in one
 call. It is the same as `GFX n 5` followed by `GFX n 6`, and `n` is
 ignored. Use it to clear positioned art before a screen with no frame.
 
@@ -370,9 +369,9 @@ ignored. Use it to clear positioned art before a screen with no frame.
   pictures is built to one mode, so do not plan on mixing modes in one,
   but a picture of the wrong mode does not leave a half-drawn screen. While drawing into the buffer
   (`GFX n 4`), a picture of the other mode is skipped, since the hidden
-  surface cannot change mode.
+  screen cannot change mode.
 - In buffer mode (`GFX n 4`), a positioned `DISPLAY 0` draws to the
-  hidden surface, and its palette range changes only the hidden palette,
+  hidden screen, and its palette range changes only the hidden palette,
   so nothing shows until `GFX n 0` or `GFX n 2`.
 - A tall positioned picture may tear for one frame, with its upper part
   showing before the lower part. The colours of its palette range also
@@ -387,7 +386,7 @@ Known limitations:
   still be shown. A positioned picture is then drawn at `PICTURE` time,
   with the window and override as they are then, and a plain picture
   under an override draws as a plain picture: the override is not
-  applied and the next `DISPLAY 0` spends it.
+  applied and the next `DISPLAY 0` uses it up.
 
 ## Title screens
 
@@ -409,7 +408,7 @@ intro](intro.md); a game may ship both.
 
 ## Already-converted artwork
 
-Picture files converted elsewhere are staged untouched - the build does
+Picture files converted elsewhere are copied untouched - the build does
 not try to reconvert them.
 
 **Location pictures go in `IMAGES\`**, named by number exactly as the
@@ -418,7 +417,7 @@ compressed `001.NX2.ZX0`, `001.N2Z`, `001.NXI.ZX0` or `001.NXZ`. A
 positioned picture is `001.NX3`, or compressed `001.NX3.ZX0` or
 `001.N3Z`; the kit checks its header and mode first. If both
 a `001.png` and a ready-made `001.NX2` are there, the PNG conversion
-wins. If you have several forms of the same number, the one staged is
+wins. If you have several forms of the same number, the one copied is
 the one the interpreter would load first: `.NX2` forms, then `.NXI`,
 then `.NX3`, each compressed before uncompressed. Either way the build
 prints a note naming the file used and the files set aside. Two files of
@@ -433,11 +432,11 @@ loaded does not pass unnoticed.
 a ready-made `DAAD.NX2` or `DAAD.NXI`, or a compressed variant. An
 `IMAGES\DAAD.png` wins if you have both.
 
-Staged-as-is means the kit never saw your source art, so the palette
+Copying as-is means the kit never saw your source art, so the palette
 audit is the only check these files get, and it can only read the
-uncompressed ones. A compressed file is staged unexamined.
+uncompressed ones. A compressed file is copied unexamined.
 
 [Picture format](reference/picture-format.md) documents the file layout
-itself - what the palette bytes mean, what the loader refuses, and which
+itself - what the palette bytes mean, what the interpreter refuses, and which
 ZX0 variant to compress with - for anyone writing a converter or paint
 tool export.
