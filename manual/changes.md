@@ -25,6 +25,10 @@ game behaves, how it builds, or what the kit gives you, it is here.
   Blank, or `3`, is the default version 3. It replaces editing
   `lib\build.ps1`, which a kit update undid. See
   [DAAD V3](daad-v3.md#compiling-version-2-instead).
+- **A build no longer starts the emulator.** The shipped `CONFIG.BAT`
+  now has `RUN=0`: `BUILD.BAT` builds and stops, and `RUN.BAT` plays the
+  game. Add `SET RUN=1` to `CONFIG.local.BAT` to have each build start
+  the emulator as before. See [Configuration](configuration.md).
 - **NextDAAD needs core 3.03.03 or later.** An older core stops at start
   with `NextDAAD needs core 3.03.03 or later`. Update the core on
   real hardware (launched from the Browser or a `.nexload`, NextZXOS's loader

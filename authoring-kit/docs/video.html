@@ -726,7 +726,7 @@ from your <code>.CFG</code>, or reset the clip in the tuner.</p>
 </tr>
 <tr>
 <td><code>VIDFPS</code></td>
-<td>Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate; a clip kept compressed gets a warning only where it would have gone uncompressed had no rate been set (<a href="#how-the-build-chooses-and-when-to-choose-yourself">How the build chooses</a>). A <code>--direct</code> clip whose shape cannot keep it is refused.</td>
+<td>Frames per second for every encode (<code>12.5</code> or <code>12,5</code>). Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate; a clip kept compressed gets a warning only where it would have gone uncompressed had no rate been set (<a href="#how-the-build-chooses-and-when-to-choose-yourself">How the build chooses</a>). A <code>--direct</code> clip whose shape cannot keep it is refused.</td>
 </tr>
 <tr>
 <td><code>VIDOPTS</code></td>

@@ -129,3 +129,14 @@ def test_invalid_width_named_in_the_encoders_words(fixture_kit, qtbot, monkeypat
     assert panel.get_settings()["width"] == text           # kept as typed, not snapped
     _width(win, "200")
     assert panel.width_note.isHidden()
+
+
+def test_compressed_refusal_names_the_option_typed(monkeypatch, tmp_path):
+    tail = (": the compressed route plays only on the 320 wide screen; 256x154 plays at full rate "
+            "uncompressed with --direct")
+    rc, _lines = _run(monkeypatch, tmp_path, ["--width", "256"])
+    assert rc == "error: --width 256" + tail
+    rc, _lines = _run(monkeypatch, tmp_path, ["--width", "256", "--aspect", "16:9"])
+    assert rc == "error: --width 256 --aspect 16:9" + tail
+    rc, _lines = _run(monkeypatch, tmp_path, ["--width", "256", "--shape", "256x154"])
+    assert rc == "error: --shape 256x154" + tail

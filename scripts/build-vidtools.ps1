@@ -35,9 +35,17 @@ for dist, name, out in (("numpy", "LICENSE.txt", "numpy-LICENSE.txt"),
     f = next(f for f in d.files if f.name == name and "dist-info" in str(f))
     print(d.locate_file(f), out, sep="|")
 '@
-foreach ($line in (& python -c $pick)) {
+# Run from a file: Windows PowerShell 5.1 drops the double quotes of a -c argument.
+$pickFile = Join-Path $OutDir 'pick-licenses.py'
+[IO.File]::WriteAllText($pickFile, $pick)
+$picked = @(& python $pickFile)
+if ($LASTEXITCODE -ne 0) { throw "could not locate the build environment's licence texts" }
+foreach ($line in $picked) {
     $src, $name = $line -split '\|'
-    Copy-Item $src (Join-Path $lic $name)
+    Copy-Item -LiteralPath $src (Join-Path $lic $name)
+}
+foreach ($name in 'Python-LICENSE.txt', 'numpy-LICENSE.txt', 'Pillow-LICENSE.txt', 'PyInstaller-COPYING.txt') {
+    if (-not (Test-Path -LiteralPath (Join-Path $lic $name))) { throw "licence text missing from the bundle: $name" }
 }
 
 & python "$root\tests\check_frozen_exes.py" $dist
