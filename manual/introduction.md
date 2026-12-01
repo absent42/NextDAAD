@@ -15,7 +15,8 @@ Everything you need to build a DAAD game for the ZX Spectrum Next.
 - How do I put text over a picture? - [Text over a picture](screen-and-text.md#text-over-a-picture)
 - Which video route should this clip take? - [How the build chooses](video.md#how-the-build-chooses-and-when-to-choose-yourself)
 - I want a hint book, a clock or a timer without writing assembler - [Ready-made externs](extern-collection.md)
-- Where did a page go? - every old page address still opens, with links to where its contents now live
+- Where did a page go? - every old page address still opens, with links to where its contents now live - see [Old page addresses](index.md#old-page-addresses)
+- Every page, A to Z - [Index](index.md)
 
 ## Start here
 
@@ -54,6 +55,7 @@ Everything you need to build a DAAD game for the ZX Spectrum Next.
 - [Limits](reference/limits.md) - every size and ceiling
 - [Porting from other interpreters](porting.md) - how this target differs, and what to write instead
 - [What changed](changes.md) - author-visible changes by version
+- [Index](index.md) - every page of the manual, A to Z
 
 ## File formats, for tool writers
 
