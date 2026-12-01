@@ -350,8 +350,12 @@ LS256 111     verb
 ;   NXBP - verb 135, flag 248 = 7 + GFX @140 13 after PICK nn: the RT1
 ;          rows on a raw clip (12 rows: NR $07 bit 2 - a check, spins,
 ;          sectors and card sums); no turbo prints NXB NOTURBO.
+;   NXBS - verb 136, flag 248 = 8 + GFX @140 13 after PICK nn: the RS1
+;          rows on a raw sparse bench clip (28 rows: six sparse frames,
+;          each a sum and a timed row per decoder, then four armed rows);
+;          a clip whose schedule leaves no room prints NXB SHORT.
 ;          Session verbs REPLACE playback; a clip of the wrong delivery
-;          (or a raw clip on NXBD, a non-raw clip on NXBW, NXBM or NXBP,
+;          (or a raw clip on NXBD, a non-raw clip on NXBW, NXBM, NXBP or NXBS,
 ;          a two-channel clip on NXBM) prints NXB SESSION.
 ; Rows print at tilemap rows 8+ and become visible when the timeline
 ; report hides Layer 2 at teardown. Each verb ends with the log step
@@ -382,6 +386,7 @@ NXBM  132     verb
 MCTC  133     verb
 MDMA  134     verb
 NXBP  135     verb
+NXBS  136     verb
 
 ; BUILD WAVE W5 GRAND STAGING: numbered play. The staged library for
 ; the build-then-judge sitting is dozens of NNN.VID files - far more
@@ -402,6 +407,13 @@ NXBP  135     verb
 ; video sittings (100 also aliases TORCH, the same harmless synonymy).
 ; Verb numbers 116-118: 116 is the last of the retired NXBEN block,
 ; 117-118 were never assigned.
+; Video cache flush pair (-VidSparse): FLUSH fills the picture cache with
+; 18 full-screen pictures (011-028) so the sparse open of 049 is refused
+; for banks and empties the cache; KEEP is the same sequence unfilled.
+FLUSH 137     verb
+KEEP  138     verb
+; SHOW nnn (-VidShape): picture nnn alone, the text window on rows 28-31.
+SHOW  139     verb
 PICK  116     verb
 GO    117     verb
 PLAY  117     verb
@@ -754,7 +766,7 @@ S 1
                 #endif
                 WINDOW 1
                 WINAT 0 0               ; Full screen text window
-                WINSIZE 8 127           ; rows 0-7: DEBUG bench rows start at 8, VID report on 24-27
+                WINSIZE 8 127           ; rows 0-7: DEBUG bench rows start at 8, VID report on 23-29
                 CLS
 $pictureOK
 
@@ -1179,7 +1191,7 @@ $pictureOK
 ; SP17 player bench (see the vocabulary block). The standalone
 ; modes set flag 250 then share EXTERN 0 12; the mode cell self-clears
 ; in the handler, so a stray EXTERN can never re-run a row set. The
-; session verbs (NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP) set flag 248, arm it with mode 14
+; session verbs (NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP/NXBS) set flag 248, arm it with mode 14
 ; (EXTERN 0 12, which clears flag 248), and then play the
 ; clip PICK armed: the player opens the file exactly as it ships, and
 ; the bench hook diverts to the session rows once the session is staged
@@ -1253,7 +1265,7 @@ $pictureOK
                 EXTERN  0 12
                 DONE
 
-; NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP: the DS1/REAL/SYN/SYS/RW1/RD1/RT1 session bench on the
+; NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP/NXBS: the DS1/REAL/SYN/SYS/RW1/RD1/RT1/RS1 session bench on the
 ; clip PICK armed (flag 140). Mode 14 copies flag 248 into the arm cell.
 > NXBD    _     LET     248 1
                 LET     250 14
@@ -1318,6 +1330,15 @@ $pictureOK
                 PROCESS 10
                 DONE
 
+> NXBS    _     LET     248 8
+                LET     250 14
+                EXTERN  0 12
+                GFX     @140 13
+                LET     250 15
+                EXTERN  0 12
+                PROCESS 10
+                DONE
+
 ; MCTC/MDMA: the sound path of a raw one-channel clip, from the next open on.
 > MCTC    _     LET     250 18
                 EXTERN  0 12
@@ -1339,9 +1360,9 @@ $pictureOK
 ; NOTZERO so an un-armed GO prints the hint rather than hunting for
 ; 000.VID. Same PROCESS 10 post-video redraw convention as every
 ; other video verb. DEBUG play log around the play: LET 250 17 /
-; EXTERN 0 12 blanks rows 23-27 and 31, LET 250 16 / EXTERN 0 12
+; EXTERN 0 12 blanks rows 23-29 and 31, LET 250 16 / EXTERN 0 12
 ; appends flag 140, the pool, the sound path, the reader variant and
-; rows 23-27 to NXPLAY.TXT (LOG OK on row 31). Release: vector 12 forwards to an XBN, none staged, so no-op.
+; rows 23-29 to NXPLAY.TXT (LOG OK on row 31). Release: vector 12 forwards to an XBN, none staged, so no-op.
 > PICK    _     NOTEQ   fNoun 255
                 COPYFF  fNoun 140
                 MES "Clip "
@@ -1384,6 +1405,97 @@ $pictureOK
 > GOX     _     MES "No clip armed - PICK nn first.#n"
                 DONE
 
+; FLUSH / KEEP: blank Layer 2, (FLUSH only) PICTURE 011-028 fill the pool,
+; PICTURE 30 (320x128) staged, clip 049 once with the play log, then
+; DISPLAY 0 with the text window on rows 16-22 below the picture (rows
+; 0-15) and the report on rows 23-29. A key clears it and restores rows 0-7.
+> FLUSH   _     DISPLAY 1
+                PICTURE 11
+                PICTURE 12
+                PICTURE 13
+                PICTURE 14
+                PICTURE 15
+                PICTURE 16
+                PICTURE 17
+                PICTURE 18
+                PICTURE 19
+                PICTURE 20
+                PICTURE 21
+                PICTURE 22
+                PICTURE 23
+                PICTURE 24
+                PICTURE 25
+                PICTURE 26
+                PICTURE 27
+                PICTURE 28
+                PICTURE 30
+                LET     140 49
+                LET     250 17
+                EXTERN  0 12
+                GFX     @140 13
+                LET     250 16
+                EXTERN  0 12
+                WINDOW  1
+                WINAT   16 0
+                WINSIZE 7 128
+                CLS
+                DISPLAY 0
+                MES "FLUSH: picture 30 above.#n"
+                ANYKEY
+                DISPLAY 1
+                WINAT   0 0
+                WINSIZE 8 128
+                CLS
+                DONE
+
+> KEEP    _     DISPLAY 1
+                PICTURE 30
+                LET     140 49
+                LET     250 17
+                EXTERN  0 12
+                GFX     @140 13
+                LET     250 16
+                EXTERN  0 12
+                WINDOW  1
+                WINAT   16 0
+                WINSIZE 7 128
+                CLS
+                DISPLAY 0
+                MES "KEEP: picture 30 above.#n"
+                ANYKEY
+                DISPLAY 1
+                WINAT   0 0
+                WINSIZE 8 128
+                CLS
+                DONE
+
+; SHOW nnn: rows 0-7 cleared, picture nnn (rows 0-23 at 320x256, 4-27 at 256x192)
+; with its caption on rows 28-31 below both; a key clears picture and caption, then
+; the reply prints on rows 0-7 and stays.
+> SHOW    _     NOTEQ   fNoun 255
+                PICTURE @fNoun
+                WINDOW  1
+                CLS
+                WINAT   28 0
+                WINSIZE 4 128
+                CLS
+                DISPLAY 0
+                MES     "Picture "
+                PRINT   fNoun
+                MES     " - measure it.#n"
+                ANYKEY
+                DISPLAY 1
+                CLS
+                WINAT   0 0
+                WINSIZE 8 128
+                MES     "Picture "
+                PRINT   fNoun
+                MES     " cleared.#n"
+                DONE
+
+> SHOW    _     MES "No such picture - SHOW 101-103 or 111-113.#n"
+                DONE
+
 ; The VSTG/VS* staged-entry ladder responses (verbs 88-91, 96-100)
 ; are retired with the v1 player they instrumented (SP15 3a) - see
 ; the vocabulary block note (96/97 reused by VSTR2/VSTRU). git holds
@@ -1395,7 +1507,7 @@ $pictureOK
 > _       _     
                 WINDOW  0                  ; Make window 0 be full screen, and clear it
                 WINAT 0 0
-                WINSIZE 8 128              ; rows 0-7: DEBUG bench rows start at 8, VID report on 24-27
+                WINSIZE 8 128              ; rows 0-7: DEBUG bench rows start at 8, VID report on 23-29
                 BORDER 1                   ; blue surround: one-look NR $4A fallback check
                 CLS
                 WINDOW  1                  ; Define text Window starting at line 14

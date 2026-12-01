@@ -33,7 +33,11 @@ import nxv2dec as dec
 import nxv2_bench_rows as bench
 import vidbuild
 
-SINTEL = ROOT / "tools" / "demo-files" / "Sintel_1080_10s_30MB.mp4"
+# In-process encodes without direct use the delta writer here; the sparse
+# route's cases select it with _layout("sparse").
+enc.COMPRESSED_LAYOUT = "delta"
+
+SINTEL =ROOT / "tools" / "demo-files" / "Sintel_1080_10s_30MB.mp4"
 BBB = ROOT / "tools" / "demo-files" / "Big_Buck_Bunny_1080_10s_30MB.mp4"
 FFMPEG = ROOT / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe"
 
@@ -894,8 +898,9 @@ def t8_free_height():
     # (2.35:1) derives height 145 (a free height, distinct from the
     # 'scope' preset's fixed 144).
     expect(enc.derive_free_height(320, 2.35) == 145, f"320@2.35 -> {enc.derive_free_height(320, 2.35)}")
-    # width=256 (mode-0) uses NO pixel-aspect correction - square pixels.
-    expect(enc.derive_free_height(256, 256 / 131) == 131, "256 has no correction (roundtrip)")
+    # width=256 (mode-0) takes the same 1.067 correction as 320.
+    expect(enc.derive_free_height(256, 256 * 1.067 / 131) == 131, "256 corrected (roundtrip)")
+    expect(enc.derive_free_height(256, 16 / 9) == 154, "256@16:9 -> 154")
     # Clamps to the header's representable range.
     expect(enc.derive_free_height(320, 0.001) == 256, "clamped to max height 256")
     expect(enc.derive_free_height(320, 1000.0) == 1, "clamped to min height 1")
@@ -908,14 +913,17 @@ def t8_cli_end_to_end():
     import subprocess
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "cli_test.vid"
+        # --direct: classic is an uncompressed shape (the compressed route plays the 320 screen)
         cmd = [sys.executable, str(LIB / "videnc.py"), str(SINTEL), str(out),
                "--shape", "classic", "--fps", "25", "--duration", "1",
-               "--ffmpeg", str(FFMPEG)]
+               "--direct", "--ffmpeg", str(FFMPEG)]
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         expect(proc.returncode == 0, f"videnc.py CLI failed:\n{proc.stderr.decode('utf-8', 'replace')}")
         expect(out.exists(), "CLI did not produce an output file")
         hdr = enc.unpack_header(out.read_bytes()[:enc.HEADER_SIZE])
-        expect(hdr["width"] == 256 and hdr["height"] == 192, f"CLI --shape classic -> {hdr['width']}x{hdr['height']}")
+        # all-full: 256 wide, centred on the 320 surface
+        expect(hdr["width"] == 320 and hdr["raw_width"] == 256 and hdr["height"] == 192,
+               f"CLI --shape classic -> {hdr['raw_width']}x{hdr['height']} on {hdr['width']}")
         issues = dec.validate(out)
         expect(issues == [], f"CLI output failed validate(): {issues}")
 
@@ -953,7 +961,7 @@ def t9_height_cap_by_width():
     expect(enc.resolve_shape((320, 256)) == (320, 256), "resolve_shape 320x256 still accepted")
 
     # derive_free_height: an aspect ratio that would derive a height
-    # past 192 for a 256-wide (square-pixel) shape must clamp to 192,
+    # past 192 for a 256-wide shape must clamp to 192,
     # not the old unconditional 256 ceiling.
     h256 = enc.derive_free_height(256, 0.1)   # tiny aspect -> huge raw height
     expect(h256 == 192, f"derive_free_height(256, 0.1) should clamp to 192, got {h256}")
@@ -1153,9 +1161,10 @@ def t10_silicon_coeffs():
         "gapped": ((0.4, 0.974), (0.696, 0.963), (0.867, 0.965))},
         f"silicon R anchors {enc.TMODEL_SILICON_R}")
     # S11: floor(min(1316.6, 1314.9, 1314.9)) B/ms, unarmed; S10: 24.938 T/B
-    # at REAL 008 rounds up to 25.0; S12: RING D= 80 + 1 - 1 - 5 = 75 banks.
+    # at REAL 008 rounds up to 25.0; S12: RING D= 80 + 1 - 1 - 5 = 75 banks,
+    # less the bank the sparse staging page took: 74.
     expect(enc.SD_WIRE_BYTES_PER_MS == 1314.0 and enc.AUDIO_COPY_T_PER_B == 25.0
-           and enc.STREAM_RESIDENT_POOL_B == 75 * 16384 == 1228800,
+           and enc.STREAM_RESIDENT_POOL_B == 74 * 16384 == 1212416,
            "wire rate, audio copy and resident pool")
     expect(enc.FILLMIN == 30, f"FILLMIN is S12's 30, got {enc.FILLMIN}")
     expect(enc.is_gapped(320, 192) and enc.is_gapped(320, 144),
@@ -1509,7 +1518,7 @@ def _synth_frame(frame, preset, sites):
 
 SESSION_ASM_LABELS = {"DS1": "nxbSesDs1", "REAL": "nxbSesReal", "SYN": "nxbSesSyn",
                       "SYS": "nxbSesSys", "RW1": "nxbSesRw1", "RD1": "nxbSesRd1",
-                      "RT1": "nxbSesRt1"}
+                      "RT1": "nxbSesRt1", "RS1": "nxbSesRs1"}
 
 
 def _session_asm_parity(asm):
@@ -1594,7 +1603,7 @@ def t10_session_tables():
     import re as _re
     asm = (ROOT / "src" / "video.asm").read_text(encoding="utf-8")
     last = _re.search(r"^NXB_SESS_LAST\s+equ (\d+)\b", asm, _re.M)
-    expect(last and int(last.group(1)) == 7, "video.asm NXB_SESS_LAST equ 7")
+    expect(last and int(last.group(1)) == 8, "video.asm NXB_SESS_LAST equ 8")
     expect(sorted(bench.SESSION_TABLES) == sorted(bench.SESSION_MODES)
            == sorted(bench.SESSION_DELIVERY),
            "every session table has a flags+248 mode and its deliveries")
@@ -1654,6 +1663,26 @@ def t10_session_tables():
         if min(got["left"].values()) < bench.NXB_RW_MIN or dict(
                 (t, b) for t, b, _n in got["rows"])["TSEC"] != 1 + 8709:
             bad.append(f"RT1 clip {clip:03d}: {got['left']} blocks left, rows {got['rows']}")
+    # RS1 (no IDEN): per slot (1-4 real, Y tiny, G big) the KQ sum and timed rows, then the
+    # arm, slot 2 and tiny timed again armed, the disarm; a timed row's reps are its slot's
+    # SPARSE_REPS. RS1_SPA1 (sitting SPA1's layout) also carries the retired KR rows.
+    for name, rs1, decs in (("RS1", bench.SESSION_TABLES["RS1"], "Q"),
+                            ("RS1_SPA1", bench.RS1_SPA1, "RQ")):
+        want_rs1 = [f"S{f}{d}{k}" for f in bench.SPARSE_SLOTS for d in decs for k in "UT"]
+        want_rs1 += ["ARMS"] + [f"S{f}{d}A" for f in "2Y" for d in decs] + ["DSRM"]
+        n = 12 * len(decs)
+        if [r[0] for r in rs1] != want_rs1:
+            bad.append(f"{name}: rows {[r[0] for r in rs1]}")
+        for r in rs1[:n] + rs1[n + 1:-1]:
+            kind = "spsum" if r[0][3] == "U" else "sptim"
+            p = "RQ".index(r[0][2])
+            reps = 1 if kind == "spsum" else bench.SPARSE_REPS[r[0][1]][p]
+            if (r[1], r[2], r[3]) != (kind, p, reps):
+                bad.append(f"{name} {r[0]}: kind {r[1]}, param {r[2]}, reps {r[3]}")
+        if [r[1] for r in rs1[n:]] != ["sparm"] + ["sptim"] * (2 * len(decs)) + ["spdis"]:
+            bad.append(f"{name}: arm, armed and disarm kinds {[r[1] for r in rs1[n:]]}")
+    if len(bench.session_printed("RS1", "direct")) != 14:
+        bad.append(f"RS1 prints {bench.session_printed('RS1', 'direct')}")
     for name, rows in sorted(bench.SESSION_TABLES.items()):
         deliveries = bench.SESSION_DELIVERY[name]
         if not deliveries or not set(deliveries) <= {"resident", "streaming", "direct"}:
@@ -1670,7 +1699,7 @@ def t10_session_tables():
             bad.append(f"{name} {tag}: a printed tag repeated in the table")
         if any(r[1] in bench.SESSION_SILENT and r[0] in shown for r in rows):
             bad.append(f"{name}: a silent row shares a printed row's tag")
-        if not rows or rows[0][:2] != ("IDEN", "id"):
+        if not rows or (rows[0][:2] != ("IDEN", "id") and name != "RS1"):
             bad.append(f"{name}: the first row is IDEN (kind id)")
         tail = [bench.session_strm(r) for r in rows if r[1] in bench.SESSION_KINDS]
         if True in tail and not all(tail[tail.index(True):]):
@@ -1765,12 +1794,14 @@ def t10_session_tables():
                 bad.append(f"{name} {tag}: {kind.upper()} {param} must be 0 (normal) or 1 (turbo)")
             if kind == "tsum" and param > 3:
                 bad.append(f"{name} {tag}: TSUM {param} must be 0-3")
+            if kind in ("spsum", "sptim") and param > 1:
+                bad.append(f"{name} {tag}: {kind.upper()} {param} must be 0 (KR) or 1 (KQ)")
             if kind in bench.SESSION_RAW_FRAMES and card_rows:
                 bad.append(f"{name} {tag}: {kind.upper()} after a card row (the frames are off the wire)")
             if kind in bench.SESSION_RAW_CARD and reps + 1 >= bench.NXB_RW_MIN:
                 bad.append(f"{name} {tag}: {reps} reps and the untimed sector reach NXB_RW_MIN")
             if kind not in ("sweep", "frame", "loop", "dsweep", "dsblk", "rblk", "rhist",
-                            "moff", "tspin", "tblk", "tsum") and param:
+                            "moff", "tspin", "tblk", "tsum", "spsum", "sptim") and param:
                 bad.append(f"{name} {tag}: {kind} rows carry param 0")
             scanned |= kind == "scan"
             blocks_direct |= kind == "dsblk"
@@ -1796,11 +1827,11 @@ def t10_session_tables():
             for tag, kind, *_ in bench.session_rows(name, delivery):
                 if kind in bench.SESSION_ARMS and armed:
                     bad.append(f"{name} {view} {tag}: ARM while armed")
-                if kind == "disarm" and not armed:
+                if kind in bench.SESSION_DISARMS and not armed:
                     bad.append(f"{name} {view} {tag}: DISARM while unarmed")
-                armed = kind in bench.SESSION_ARMS or (armed and kind != "disarm")
-            if armed and name == "RW1":
-                bad.append(f"{name} {view}: ends armed (ARMOLD's handler is only undone by a DISARM)")
+                armed = kind in bench.SESSION_ARMS or (armed and kind not in bench.SESSION_DISARMS)
+            if armed and name in ("RW1", "RS1"):
+                bad.append(f"{name} {view}: ends armed (only a disarm row undoes its arm)")
             untimed = {r[0] for r in rows if r[1] in bench.SESSION_UNTIMED}
             for tag in printed:
                 if tag in untimed:
@@ -2037,6 +2068,17 @@ def t10_bench_log():
     expect(len(w_rows) == 15, f"RW1 prints 15 rows (6 silent arm/disarm rows), got {len(w_rows)}")
     walked = [(t, 1 if t in ("RSEC", "SPN0", "IDEN") else 0, r, f, d) for t, _o, r, f, d in w_rows]
     expect(bench.rw_walked("RW1", walked) == ["RSEC"], "the walk mark: O = 01 on frame and card rows only")
+    # NXBS: the RS1 rows in one column (14 printed; ARMS and DSRM are silent)
+    s_rows = vals(bench.session_printed("RS1", "direct"), 0x00)
+    screen_s = {0: {0: "> pick 151"}, 1: {0: "> nxbs"}}
+    for i, g in enumerate(s_rows):
+        screen_s.setdefault(8 + i % 16, {})[40 if i >= 16 else 0] = _bench_group(*g)
+    srun = blog.parse(_bench_capture(0x0800, _bench_screen(screen_s)))[0]
+    expect((srun.command, srun.table, srun.clip, srun.rows, srun.warnings)
+           == ("NXBS", "RS1", 151, s_rows, []) and len(s_rows) == 14,
+           f"NXBS capture: {srun.command} {srun.rows} {srun.warnings}")
+    s_walk = [(t, 1 if t in ("S2QT", "S1QU") else 0, r, f, d) for t, _o, r, f, d in s_rows]
+    expect(bench.rw_walked("RS1", s_walk) == ["S1QU", "S2QT"], "RS1's walk mark: sum and timed rows")
     bad_h = blog.parse(w_text + "#HIST RHST 0001 0002\r\n")[0]
     expect(len(bad_h.warnings) == 1 and "malformed #HIST" in bad_h.warnings[0],
            f"a malformed #HIST line warns: {bad_h.warnings}")
@@ -2918,7 +2960,7 @@ def _gap_hidden():
          "pace": 301.0, "aud": {c: 140000.0 if c == 9 else 36000.0 for c in range(1, 10)}, "h_frame": 480.0,
          "prod": {7: 10480.0, 8: 10150.0, 9: 10820.0}, "comp": {"flat": 1.031, "gapped": 1.243},
          "direct": (11.53, 60.4, 30120.0), "dt": {"DTI0": 6010.0, "DTB0": 6400.0, "DTC0": 6230.0, "DTD0": 6620.0},
-         "pool": 80, "depth": 2400, "fill": 120, "remn": 3000, "m_strm": 40, "cal": 5003, "h_rep": 712.0,
+         "pool": 79, "depth": 2400, "fill": 120, "remn": 3000, "m_strm": 40, "cal": 5003, "h_rep": 712.0,
          "row_extra": _gap_row_extra(),                                  # T per op off the model
          "sweep_extra": {55: 3000.0, 60: 3000.0, 65: 0.0, 70: 2000.0, 75: 3000.0, 81: 4000.0},   # T per frame
          "delivery": {**{c: "resident" for c in (1, 2, 3, 4, 5, 6)}, **{c: "streaming" for c in (7, 8, 9)},
@@ -3466,7 +3508,7 @@ def t10_gap_rules():
             bad.append(f"{term}: {v[term]:.2f}, hidden {hid:.2f}, band {band:.2f} + raise {lift:.2f}")
     print("    note: held to their +-1 line bound: " + (", ".join(by_bound) or "none"))
     expect(not bad, f"{len(want)} terms, outside:\n  " + "\n  ".join(bad))
-    expect(v["audio_factor"] == 0.86 and v["STREAM_RESIDENT_POOL_B"] == 75 * 16384
+    expect(v["audio_factor"] == 0.86 and v["STREAM_RESIDENT_POOL_B"] == 74 * 16384
            and abs(v["SD_WIRE_BYTES_PER_MS"] - 512 * 28000 / (X["prod"][9] + 104 + X["pace"] + 161)) <= 3,
            f"audio_factor {v['audio_factor']}, pool {v['STREAM_RESIDENT_POOL_B']}, wire {v['SD_WIRE_BYTES_PER_MS']}")
     expect(not v["split"] and set(v["hand"]) >= {"slow_fetch_t", "slow_cmp_t", "src_wrap_t", "gap_chunk_hi_t"},
@@ -5072,48 +5114,45 @@ RAW_TARGET_ROUTES = {(256, 192, 25.0): "fullrate", (320, 160, 25.0): "fullrate-w
                      (320, 240, 16.67): "action", (256, 240, 16.67): "action-narrow"}
 
 
-def _raw_pick(w, h, fps):
-    """(form, utilisation) raw_pick_sound auto gives, or None when refused."""
-    sw, _ = enc.raw_surface(w, h)
+def _allfull_pick(w, h, fps):
+    """The form allfull_pick_sound auto gives, or None when refused."""
     try:
-        form, chk = _quiet(enc.raw_pick_sound, w, h, sw, fps)[0]
+        return _quiet(enc.allfull_pick_sound, w, h, fps)[0][0]
     except SystemExit:
         return None
-    return form, chk["utilization"]
 
 
-@case(11, "direct kit routes - every --direct preset passes the raw gate at its shape and rate, "
+@case(11, "direct kit routes - every --direct preset passes the all-full gate at its shape and rate, "
           "the target shapes are routes or REFUSED_TARGETS, manual/video.md sections 4 and 6 quote them")
 def t11_direct_routes():
     import re as _re
     from vidtune import presets
-    from vidtune.settingsmodel import KNOBS
-    kit_fps = float(next(k.default for k in KNOBS if k.name == "fps"))
+    kit_fps = 25.0      # no rate typed: the fastest steady rate up to 25
     routes = {}
     for r in presets.all_routes():
         if not r.values.get("direct"):
             continue
         shape = r.values["shape"]
         w, h = enc.PRESETS[shape] if shape in enc.PRESETS else tuple(map(int, shape.lower().split("x")))
-        fps = float(r.values.get("fps") or kit_fps)
-        sw, _ = enc.raw_surface(w, h)
-        (form, chk), _out = _quiet(enc.raw_pick_sound, w, h, sw, fps)   # a refusal fails here
+        if r.values.get("fps"):
+            fps = float(r.values["fps"])
+            (form, _st), _out = _quiet(enc.allfull_pick_sound, w, h, fps)   # a refusal fails here
+        else:
+            best = enc.uncompressed_best_fit(w, h, kit_fps)                  # no fps: the best fit
+            expect(best is not None, f"route {r.key}: no all-full rate up to {kit_fps:g}")
+            fps, form = best
         routes[r.key] = (shape, w, h, fps, form)
         expect("direct_sound" not in r.values, f"route {r.key} forces a sound form")
         expect(("mono" in r.blurb.lower()) == (form == "mono"),
                f"route {r.key} plays {form}; its blurb must say mono exactly when it is: {r.blurb!r}")
-        print(f"    {r.key}: {w}x{h}@{fps:g} {form} util {chk['utilization']:.4f}")
+        print(f"    {r.key}: {w}x{h}@{fps:g} {form}")
     # the preset rule: a target that is admitted gets its route, at its rate
     refused = {tuple(map(int, s.split("x"))) + (float(f),): u for s, f, u in presets.REFUSED_TARGETS}
     want = {}
     for (w, h, fps), key in RAW_TARGET_ROUTES.items():
-        rate = fps if _raw_pick(w, h, fps) else None
+        rate = fps if _allfull_pick(w, h, fps) else None
         if rate is None:
             expect((w, h, fps) in refused, f"{w}x{h}@{fps:g} is refused but not in REFUSED_TARGETS")
-            for form, u in refused[(w, h, fps)].items():
-                got = enc.raw_supply_check(w, h, enc.raw_surface(w, h)[0], fps, form)["utilization"]
-                expect(u > 1.0 and abs(u - got) < 5e-5,
-                       f"REFUSED_TARGETS {w}x{h}@{fps:g} {form} {u} vs gate {got:.4f}")
         else:
             expect((w, h, fps) not in refused, f"{w}x{h}@{fps:g} plays but is in REFUSED_TARGETS")
             want[key] = (w, h, rate)
@@ -5124,7 +5163,7 @@ def t11_direct_routes():
     doc = (ROOT / "manual" / "video.md").read_text(encoding="utf-8")
     sec4 = doc[doc.index("## 4. The presets"):doc.index("## 5. ")]
     quoted = set()
-    for line in _re.findall(r"^SET VIDOPTS_\d{3}=(.*--direct.*)$", sec4, _re.M):
+    for line in _re.findall(r"^SET VIDOPTS_\d{3}=(.*--direct(?![\w-]).*)$", sec4, _re.M):
         shape = _re.search(r"--shape (\S+)", line).group(1)
         fps = _re.search(r"--fps (\S+)", line)
         quoted.add((shape, float(fps.group(1)) if fps else kit_fps))
@@ -5137,13 +5176,13 @@ def t11_direct_routes():
     for (w, h, f) in refused:
         expect(f"{w}x{h}" in sec4, f"manual/video.md section 4 never names refused {w}x{h}")
     # section 6's card-space table: the same shapes, bytes per frame (sound in the form the
-    # gate picks + pixel sectors; palette sectors not counted) and MB/s
+    # route encodes, as the manual states it + pixel sectors; palette sectors not counted) and MB/s
+    forms = {(w, h, f): fm for _s, w, h, f, fm in routes.values()}
     rows = _re.findall(r"^\| \d \| (\d+)x(\d+) at ([\d.]+) fps \| ([\d,]+) bytes \| "
                        r"about ([\d.]+) MB per second \|$", doc, _re.M)
     expect({(int(w), int(h), float(f)) for w, h, f, _b, _mb in rows}
            == {(w, h, f) for _s, w, h, f, _fm in routes.values()},
            f"manual/video.md card-space rows {rows} do not match the direct routes")
-    forms = {(w, h, f): fm for _s, w, h, f, fm in routes.values()}
     for w, h, f, nb, mb in rows:
         w, h, f = int(w), int(h), float(f)
         snd = enc.audio_layout(f, 2 if forms[(w, h, f)] == "stereo" else 1, raw=True)[3]
@@ -5154,20 +5193,23 @@ def t11_direct_routes():
 
 
 def _raw_limit_figures(doc):
-    """The 25 fps tallest heights and the 'every shape at 16.67 and 12.5'
-    claims, wherever the manual pages and the --direct help state them."""
+    """The 25 fps tallest heights (the all-full fastest steady rate, no --fps) and the
+    'every shape at 16.67 and 12.5' claims (an author's --fps), wherever the manual pages
+    state them; the --direct help's rates."""
     import re as _re
     import videnc as vv
 
     def tall(w, form, fps=25):
-        return enc.raw_max_height(w, "auto", fps, form)
+        return next((h for h in range(256, 0, -1)
+                     if enc.allfull_fastest(w, h, fps, form) == float(fps)), 0)
 
     def flat(text):
         return " ".join(text.split())
 
     for fps in (16.67, 12.5):
         for form in enc.RAW_K:
-            short = [w for w in range(4, 321, 4) if tall(w, form, fps) < 256]
+            short = [w for w in range(4, 321, 4)
+                     if not enc._allfull_holds(w, 256, fps, form, 1.0)]
             expect(not short, f"{fps:g} fps {form}: widths {short[:5]} do not reach 256 lines")
     rows = _re.findall(r"^\| (\d+) \| (\d+) lines \| (\d+) lines \|$", doc, _re.M)
     expect({(int(w), int(s), int(m)) for w, s, m in rows}
@@ -5192,13 +5234,13 @@ def _raw_limit_figures(doc):
     v = list(map(int, m.groups()))
     for (w, h), form in zip(zip(v[::2], v[1::2]), ("stereo",) * 3 + ("mono",) * 3):
         expect(h == tall(w, form), f"reference/video-delivery.md: {w}x{h} {form}, gate {tall(w, form)}")
+    # the --direct help quotes the all-full rates, not the raw gate's
     help_text = flat(_quiet_help(vv))
-    m = _re.search(r"at 25 fps up to (\d+)x(\d+), (\d+)x(\d+) or (\d+)x(\d+) stereo "
-                   r"\((\d+)x(\d+), (\d+)x(\d+) or (\d+)x(\d+) mono\)", help_text)
-    expect(m, "videnc --direct help: the 25 fps limits are missing or reworded")
-    v = list(map(int, m.groups()))
-    for (w, h), form in zip(zip(v[::2], v[1::2]), ("stereo",) * 3 + ("mono",) * 3):
-        expect(h == tall(w, form), f"videnc --direct help: {w}x{h} {form}, gate {tall(w, form)}")
+    m = _re.search(r"\(320x256: ([\d.]+) stereo, ([\d.]+) mono; 320x192 and smaller at 25\)", help_text)
+    expect(m and (float(m.group(1)), float(m.group(2)))
+           == tuple(enc.uncompressed_best_fit(320, 256, 25, f)[0] for f in ("stereo", "mono"))
+           and enc.uncompressed_best_fit(320, 192, 25, "stereo") == (25.0, "stereo"),
+           f"videnc --direct help: the all-full rates are missing or wrong: {m and m.groups()}")
 
 
 def _quiet_help(vv):
@@ -5414,6 +5456,7 @@ def t13_amplitude_threading_e2e():
                 return out.read_bytes()
 
             # raw layout: the amplitude reaches _encode_raw's sites too
+            enc.DIRECT_LAYOUT = "raw"
             raw_amp = run("r_amp.vid", direct=True, dither=AMP)
             raw_def = run("r_def.vid", direct=True)
             expect(raw_amp[12] == 0x13 and raw_def == run("r_def2.vid", direct=True),
@@ -6343,9 +6386,10 @@ def t15_starvation_report_key_parity():
                            ffmpeg=str(FFMPEG), direct=direct,
                            report_path=str(rp))
             reps[tag] = json.loads(rp.read_text())
-        expect(set(reps["direct"]) == set(reps["streaming"]),
-               f"report key sets must match across modes; direct-only "
-               f"{sorted(set(reps['direct']) - set(reps['streaming']))}, "
+        # Direct writes all-full sparse: its report adds the sparse-only key list.
+        extra = set(reps["direct"]) - set(reps["streaming"])
+        expect(set(reps["streaming"]) <= set(reps["direct"]) and extra <= {"sparse_left_out_frames"},
+               f"report key sets must match across modes; direct-only {sorted(extra)}, "
                f"streaming-only {sorted(set(reps['streaming']) - set(reps['direct']))}")
         d = reps["direct"]
         for k, want in (("delta_frames", 0), ("budget_bound_frames", 0),
@@ -6846,7 +6890,7 @@ def t17_end_to_end_identity():
             out = Path(td) / "r.vid"
             cmd = [sys.executable, str(LIB / "videnc.py"), str(src), str(out),
                    "--shape", "classic", "--fps", "25", "--duration", "0.6",
-                   "--ffmpeg", str(FFMPEG)] + extra
+                   "--direct", "--ffmpeg", str(FFMPEG)] + extra
             proc = subprocess.run(cmd, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE)
             expect(proc.returncode == 0,
@@ -6900,10 +6944,19 @@ def t17_cli_and_arg_hash():
     # list it invokes the encoder with, and a --retime override really
     # does move the hash.
     ps1 = (ROOT / "authoring-kit" / "lib" / "video.ps1").read_text(encoding="utf-8")
-    expect("$videoArgs = @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)" in ps1,
-           "video.ps1 must build the arg vector from VIDOPTS + VIDOPTS_NNN")
-    expect("$hash = Get-ArgHash $videoArgs" in ps1,
-           "video.ps1 must hash that same vector")
+    # Convert-RetiredArgs drops only the $deltaOnly options; --retime must not be one.
+    ps1n = ps1.replace("\r\n", "\n")
+    expect("$glob = @($shapeArgs + $fpsArgs + $globalOpts)\n" in ps1n
+           and "$conv = Convert-RetiredArgs @(@($aside.Args) + $perOpts)\n" in ps1n
+           and "    $videoArgs = @($conv.Args)\n"
+           "    $hash = Get-ArgHash $videoArgs" in ps1n,
+           "video.ps1 must build the arg vector from shape, fps, VIDOPTS + VIDOPTS_NNN "
+           "through Convert-RetiredArgs and hash that same vector")
+    m = _re.search(r"\$deltaOnly = @\{(.*?)\}", ps1, _re.S)
+    expect(m, "video.ps1 must carry the $deltaOnly retired-option table")
+    retired = _re.findall(r"'(--[\w-]+)'\s*=", m.group(1))
+    expect(retired and "--retime" not in retired,
+           f"--retime must pass Convert-RetiredArgs into the hash (retired: {retired})")
     expect("& $enc[0] $enc[1..($enc.Length)] $clip.FullName $vid --ffmpeg $ffmpeg @encArgs" in ps1,
            "video.ps1 must invoke the encoder with the hashed vector")
     m = _re.search(r"\$encoderGeneration = '([^']+)'", ps1)
@@ -7862,7 +7915,7 @@ def t19_cli_and_arg_hash():
         stdout=subprocess.PIPE, stderr=subprocess.PIPE
     ).stdout.decode("utf-8", "replace")
     expect("--tile-slack" in help_out, "--tile-slack must appear in --help")
-    for word in ("OPT-IN", "headroom", "CAP"):
+    for word in ("retired", "headroom", "CAP"):
         expect(word in help_out, f"--help must explain {word!r}")
     for bad in ("1.5", "-0.1"):
         r = subprocess.run(
@@ -8252,8 +8305,8 @@ def t22_prefilter():
         expect(gone not in help_out,
                f"{gone} was withdrawn and must not appear in --help")
     expect("hqdn3d" in help_out, "--help must name the bare-flag filter")
-    for word in ("OPT-IN", "default OFF"):
-        expect(word in help_out, f"--prefilter help must say {word!r}")
+    expect("off unless given" in " ".join(help_out.split()),
+           "--prefilter help must say 'off unless given'")
     cli = (LIB / "videnc.py").read_text(encoding="utf-8")
     expect("prefilter=args.prefilter" in cli and "kf_cadence=args.kf_cadence" in cli,
            "videnc.py must pass both surviving W4 options through to nxv2enc.encode")
@@ -8997,6 +9050,7 @@ def t16_raw_encode_threads_options():
     real_extract, real_layout = enc._extract_source, enc.DIRECT_LAYOUT
     try:
         enc._extract_source = fake_extract
+        enc.DIRECT_LAYOUT = "raw"
         with tempfile.TemporaryDirectory() as td:
             def run(name, **kw):
                 return _quiet(enc.encode, "dummy.mp4", str(Path(td) / name), shape=(320, 192),
@@ -9062,7 +9116,7 @@ def _cut_encode(w, h, cuts, n=6):
     real_x, real_c = enc._extract_source, enc.detect_scene_cuts
     enc._extract_source, enc.detect_scene_cuts = fake, (lambda chg: list(cuts))
     try:
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory() as td, _direct_layout("raw"):
             def run(name, **kw):
                 del calls[:]
                 p = Path(td) / name
@@ -9160,7 +9214,7 @@ def t16_direct_cli_writes_raw():
     src = _raw_demo_src()
 
     def run(*args):
-        return subprocess.run([sys.executable, str(LIB / "videnc.py"), str(src), *args,
+        return subprocess.run([sys.executable, str(ROOT / "tests" / "videnc_raw_direct.py"), str(src), *args,
                                "--start", "00:00:00", "--ffmpeg", str(FFMPEG)],
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
@@ -9205,7 +9259,8 @@ def t16_direct_cli_writes_raw():
         h, text = enc_hdr("g.vid", "--shape", "280x224", "--fps", "25")
         expect(h[9] == 2 and "stereo does not hold rate" not in text,
                f"280x224 auto: stereo, no mono note:\n{text}")
-        for opt in (("--direct-surface", "320"), ("--direct-sound", "mono"), ("--stall-budget", "measured")):
+        # --direct-sound and --stall-budget also serve the compressed route (its fallback)
+        for opt in (("--direct-surface", "320"),):
             out = Path(td) / "e.vid"
             r = run(str(out), "--shape", "256x192", "--duration", "1", *opt)
             text = r.stdout.decode("utf-8", "replace")
@@ -9229,6 +9284,2450 @@ def t16_videnc_shape_refusal():
             if needs == "width 256":
                 expect("320" in msg and "--direct" in msg and "4-320" in msg,
                        f"--shape {shape}: names the compressed widths and --direct: {msg!r}")
+
+
+# =======================================================================
+# Step 17 (sparse video): section layout, relq pictures, two-screen decode
+# =======================================================================
+
+RAW13 = enc.FLAG_DELTA_STREAM | enc.FLAG_DIRECT_SERVE | enc.FLAG_RAW
+
+
+def _sparse_hdr(w, h, ch, frames, cap, sparse=True):
+    padded = enc.audio_layout(25, ch, raw=True)[3]
+    return enc.pack_header(width=320, height=h, fps=25, channels=ch, arate=15625,
+                           frame_count=frames, audio_bytes_per_frame=625 * ch,
+                           ring_start_margin_blocks=cap, per_frame_cap_blocks=cap,
+                           raw_width=w, flags=RAW13, sparse=sparse), padded
+
+
+@case(17, "sparse layout - section bytes")
+def t17_sparse_section_bytes():
+    import nxv2sparse as sps
+    px = bytes((i * 7 + 3) & 255 for i in range(280 * 224))      # 123 sectors, 256 B pad
+    full = bytes(320 * 256)                                       # 160 sectors
+    pic = bytes(range(256)) * 6                                   # 3 sectors
+    pal = bytes((i * 5) & 255 for i in range(512))
+    for ch in (2, 1):
+        _rate, _n, real, padded = enc.audio_layout(25, ch, raw=True)
+        snd = bytes((i * 3) & 255 for i in range(real))
+        rows = ((sps.KIND_FULL, px, None, 123), (sps.KIND_FULL_PAL, px, pal, 124),
+                (sps.KIND_FULL, full, None, 160), (sps.KIND_FULL_PAL, full, pal, 161),
+                (sps.KIND_SPARSE, pic, None, 3), (sps.KIND_NONE, b"", None, 0))
+        for kind, picture, p, count in rows:
+            tag = f"ch {ch} kind {kind} count {count}"
+            f = enc.emit_sparse_section(snd, padded, kind, picture, p)
+            expect(len(f) == padded + 512 * count, f"{tag}: length {len(f)}")
+            expect(f[:real] == snd and set(f[real:padded - 2]) == {0x80}, f"{tag}: sound and pad")
+            expect(f[padded - 1] == kind and f[padded - 2] == count,
+                   f"{tag}: kind {f[padded - 1]} count {f[padded - 2]}")
+            body = f[padded:]
+            if p is not None:
+                expect(body[:512] == pal, f"{tag}: palette sector")
+                body = body[512:]
+            expect(body[:len(picture)] == picture and not any(body[len(picture):]),
+                   f"{tag}: picture, zero pad")
+            if kind in (sps.KIND_FULL, sps.KIND_FULL_PAL):         # a raw frame bar the count byte
+                r = bytearray(enc.emit_raw_frame(snd, padded, picture, p))
+                r[padded - 2] = count
+                expect(bytes(r) == f, f"{tag}: differs from the raw frame beyond the count byte")
+        # at least 3 pad bytes: kind, count and one $80
+        expect(enc.emit_sparse_section(bytes(padded - 3), padded, sps.KIND_NONE)[padded - 3] == 0x80,
+               f"ch {ch}: 3 pad bytes")
+        _raises(ValueError, enc.emit_sparse_section, bytes(padded - 2), padded, sps.KIND_NONE)
+        _raises(ValueError, enc.emit_sparse_section, bytes(padded - 2), padded, sps.KIND_SPARSE, pic)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_SPARSE, bytes(256 * 512))
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_FULL_PAL,
+                bytes(255 * 512), pal)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, 4)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_FULL_PAL, px)
+        _raises(ValueError, enc.emit_sparse_section, snd, padded, sps.KIND_NONE, pic)
+    expect(enc.emit_sparse_section(b"", 512, sps.KIND_SPARSE, bytes(255 * 512))[510] == 255,
+           "255 sectors fit the count byte")
+
+
+@case(17, "sparse layout - picture round trip")
+def t17_sparse_picture_round_trip():
+    import nxv2sparse as sps
+    import sparse_proto
+    for kind in ("tiny", "big"):
+        prev, tgt = sparse_proto.synthetic(kind)
+        plan = sps.plan_picture(prev, tgt)
+        data = sps.picture_bytes(plan)
+        expect(plan.sectors == plan.list_sectors + plan.pixel_sectors
+               and len(data) == 512 * plan.sectors, f"{kind}: {len(data)} B for {plan.sectors} sectors")
+        out = sps.apply_picture(prev, data)
+        expect(np.array_equal(out, tgt) and not np.array_equal(prev, tgt), f"{kind}: round trip")
+        expect(plan.entries == {"tiny": 4000, "big": 730}[kind], f"{kind}: {plan.entries} entries")
+    # an empty picture: one chunk, an end op, one zero pixel sector
+    z = np.zeros((320, 256), np.uint8)
+    plan = sps.plan_picture(z, z)
+    data = sps.picture_bytes(plan)
+    expect((plan.entries, plan.list_sectors, plan.pixel_sectors) == (0, 1, 1) and data == bytes(1024),
+           f"empty picture: {plan.entries} {plan.list_sectors} {plan.pixel_sectors}")
+    expect(np.array_equal(sps.apply_picture(z, data), z), "empty picture applies to nothing")
+    # gap widening at the op cap, a read never crossing a page end
+    tgt = z.copy()
+    tgt.reshape(-1)[3 * 8192:4 * 8192:3] = 0xA5
+    tgt.reshape(-1)[2 * 8192 - 300:2 * 8192 + 300] = 2
+    plan = sps.plan_picture(z, tgt, gap=0)
+    expect(plan.widened > 0 and np.array_equal(sps.apply_picture(z, sps.picture_bytes(plan)), tgt),
+           "widened plan round trip")
+    for bad in (bytes([34, 0, 254, 256 - 10, 0, 0]) + bytes(506) + bytes(512),   # crosses a page end
+                bytes([0, 0x81, 0, 0]) + bytes(508) + bytes(512),                 # odd j
+                bytes([0, 252] * 256) + bytes(512)):                              # no terminator
+        _raises(ValueError, sps.apply_picture, z, bad)
+
+
+@case(17, "sparse layout - old bytes unchanged")
+def t17_sparse_old_bytes():
+    import nxv2sparse as sps
+    import sparse_proto
+    # relq frame bytes and raw/delta header bytes as they were before nxv2sparse existed
+    want = {"tiny": "0633d3d80a47af883a8a9c6843e9efdde98dd8807c79fd3cf0f90e190a891a17",
+            "big": "263509a6013eec15ec986501fa18d54a0d8ae01dd64037520704802e08713a05"}
+    for kind, digest in want.items():
+        prev, tgt = sparse_proto.synthetic(kind)
+        fb = sparse_proto.frame_bytes(sparse_proto.plan_frame(prev, tgt, form="relq"))
+        expect(hashlib.sha256(fb).hexdigest() == digest, f"{kind}: sparse_proto relq bytes moved")
+        expect(sps.picture_bytes(sps.plan_picture(prev, tgt, page_ops=False)) == fb,
+               f"{kind}: nxv2sparse differs")
+    raw = enc.pack_header(width=320, height=224, fps=25, channels=1, arate=15625,
+                          frame_count=10, audio_bytes_per_frame=625, ring_start_margin_blocks=124,
+                          per_frame_cap_blocks=124, raw_width=280, flags=RAW13)
+    delta = enc.pack_header(width=320, height=256, fps=25, channels=2, arate=15625,
+                            frame_count=250, audio_bytes_per_frame=1250, ring_start_margin_blocks=10,
+                            per_frame_cap_blocks=40, flags=enc.FLAG_DELTA_STREAM | enc.FLAG_DIRECT_SERVE)
+    expect(hashlib.sha256(raw).hexdigest()
+           == "5b4c33267690c7dbab9863dc2452acc1cc3cbea4b3b8abb2467107cecd2b40fd", "raw header moved")
+    expect(hashlib.sha256(delta).hexdigest()
+           == "60c9afbc0f852d8cf47aa1401f170d10279d3c91efbc00a71e983e5e58126ccd", "delta header moved")
+    # the sparse header: the raw header with flags $73
+    expect(enc.FLAG_SPARSE == sps.FLAG_SPARSE == 0x20, "FLAG_SPARSE")
+    s, _ = _sparse_hdr(280, 224, 1, 10, 124)
+    expect(s[12] == 0x73 and s[:12] == raw[:12] and s[13:] == raw[13:], "sparse header = raw with $73")
+    u, r = enc.unpack_header(s), enc.unpack_header(raw)
+    expect(u["sparse"] and u["raw"] and u["raw_width"] == 280 and not r["sparse"]
+           and not enc.unpack_header(delta)["sparse"], "unpack_header sparse")
+    _raises(ValueError, enc.pack_header, **_hdr_args(sparse=True))                    # not raw
+    _raises(ValueError, enc.pack_header, **_hdr_args(flags=RAW13, raw_width=256, sparse=True))  # 256 surface
+    _raises(ValueError, enc.pack_header, **_hdr_args(width=320, flags=RAW13 | 0x20, raw_width=280))
+
+
+def _sparse_clip_bytes(sections, w=280, h=224, ch=2):
+    """Header and sections (kind, picture, pal); the header counts all but the opener."""
+    hdr, padded = _sparse_hdr(w, h, ch, len(sections) - 1, enc.raw_layout(w, h, 320)["cap_blocks"])
+    snd = bytes([0x80]) * (625 * ch)
+    body = b"".join(enc.emit_sparse_section(snd, padded, k, p, pal) for k, p, pal in sections)
+    return hdr + body, padded
+
+
+@case(17, "sparse decode - two screens")
+def t17_sparse_decode_two_screens():
+    import nxv2sparse as sps
+    # memory placement: columns x0 = (320 - w) / 2 on, rows 0..h-1; border zero
+    expect((sps.picture_x0(280), sps.picture_x0(320), sps.picture_x0(4)) == (20, 0, 158), "picture_x0")
+    for bad_w in (0, 282, 324):
+        _raises(ValueError, sps.picture_x0, bad_w)
+    pic = np.arange(280 * 224, dtype=np.uint32).astype(np.uint8).reshape(280, 224)
+    m = sps.to_memory(pic.tobytes(), 280, 224)
+    expect(np.array_equal(m[20:300, 0:224], pic) and not m[:20].any() and not m[300:].any()
+           and not m[:, 224:].any() and np.array_equal(sps.from_memory(m, 280, 224), pic), "to/from_memory")
+    for w, h in ((280, 224), (320, 136)):
+        _sparse_two_screens(sps, w, h)
+
+
+def _sparse_two_screens(sps, w, h):
+    tag = f"{w}x{h}"
+    rng = np.random.default_rng(17 + w + h)
+    pal = bytes(rng.integers(0, 256, 512, dtype=np.uint8))
+    p1 = rng.integers(0, 256, (w, h), dtype=np.uint8)            # [x][y], surface order
+    p2 = rng.integers(0, 256, (w, h), dtype=np.uint8)
+    q3, q5 = p1.copy(), p2.copy()
+    q3[0:40, 0:20] = 9
+    q3[100:140:3, 50:120] ^= 0x33
+    q5[w - 20:w, h - 16:h] = 7
+    q5[10:200:7, :] ^= 0x5C
+    zero = np.zeros((320, 256), np.uint8)
+    s1, s2 = sps.to_memory(p1, w, h), sps.to_memory(p2, w, h)   # screens B, A
+    t3, t5 = sps.to_memory(q3, w, h, base=s1), sps.to_memory(q5, w, h, base=s2)
+    d3 = sps.picture_bytes(sps.plan_picture(s1, t3))
+    d5 = sps.picture_bytes(sps.plan_picture(s2, t5))
+    expect(not np.array_equal(sps.apply_picture(s2, d3), t3), f"{tag}: section 3 must need screen B")
+    sections = [(sps.KIND_NONE, b"", None), (sps.KIND_FULL_PAL, p1.tobytes(), pal),
+                (sps.KIND_FULL, p2.tobytes(), None), (sps.KIND_SPARSE, d3, None),
+                (sps.KIND_NONE, b"", None), (sps.KIND_SPARSE, d5, None)]
+    buf, padded = _sparse_clip_bytes(sections, w, h)
+    hdr = enc.unpack_header(buf)
+    expect(dec.picture_shape(hdr) == (w, h, True), f"{tag}: picture_shape {dec.picture_shape(hdr)}")
+    want = [(np.zeros((w, h), np.uint8), False), (p1, True), (p2, True), (q3, True), (q3, False),
+            (q5, True)]
+    got = list(dec._iter_sparse_frames(buf, hdr, screens=2))
+    expect(len(got) == 6, f"{tag}: {len(got)} sections walked")
+    pdec = dec._decode_palette_block(pal)
+    for i, ((wpic, wsw), (p, surf, sw, start, used)) in enumerate(zip(want, got)):
+        expect(surf.shape == (w * h,) and np.array_equal(surf.reshape(w, h), wpic),
+               f"{tag} section {i}: picture differs")
+        expect(sw == wsw, f"{tag} section {i}: switched {sw}")
+        expect(np.array_equal(p, pdec if i else np.zeros((256, 3), np.uint8)),
+               f"{tag} section {i}: palette")
+        expect(buf[start - 1] == sections[i][0] and used == 512 * buf[start - 2],
+               f"{tag} section {i}: start {start} used {used}")
+    # a sparse read outside the picture area: below row h, or left of column x0
+    x0 = sps.picture_x0(w)
+    outs = [(x0, h)] + ([(x0 - 1, 0)] if x0 else [])
+    for x, y in outs:
+        t = t3.copy()
+        t[x, y] ^= 0xFF
+        d = sps.picture_bytes(sps.plan_picture(s1, t))
+        sps.apply_picture(s1, d)                              # within the surface: fine
+        _raises(ValueError, sps.apply_picture, s1, d, area=(w, h))
+        b, _ = _sparse_clip_bytes(sections[:3] + [(sps.KIND_SPARSE, d, None)], w, h)
+        try:
+            list(dec._iter_sparse_frames(b, enc.unpack_header(b)))
+        except dec.Nxv2FormatError as exc:
+            expect("picture area" in str(exc), f"{tag} read at ({x}, {y}): {exc}")
+        else:
+            raise AssertionError(f"{tag}: read at ({x}, {y}) outside the picture accepted")
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "s.vid"
+        path.write_bytes(buf)
+        frames = list(dec.decode(path))
+        expect(len(frames) == 5 and all(img.shape == (h, w) for _p, img in frames),
+               f"{tag} decode: {len(frames)} frames")
+        # decode keeps three screens: section 5 lands on screen 0, which holds p1
+        last = sps.from_memory(sps.apply_picture(s1, d5), w, h)
+        expect(np.array_equal(frames[-1][1], last.T), f"{tag} decode: last frame")
+        expect(dec.validate(path) == [], f"{tag} validate {dec.validate(path)}")
+        # refusals: decode raises, validate lists
+        S = enc.raw_layout(w, h, 320)["sectors"]
+        sec0 = 512 + 2 * padded                               # section 1's picture
+        sec2 = sec0 + (S + 1) * 512 + padded + S * 512 + padded  # section 3's picture
+        bad = []
+        for name, off, val, word in (
+                ("kind 4", sec2 - 1, 4, "kind"),
+                ("kind 2 count 0", sec2 - 2, 0, "count"),
+                ("kind 2 count short", sec2 - 2, buf[sec2 - 2] - 1, "sector"),
+                ("full count wrong", sec0 - 2, S, "count"),
+                ("first picture kind 0", sec0 - 1, 0, "kind 1"),
+                ("opener kind 1", 512 + padded - 1, 1, "kind 3")):
+            b = bytearray(buf)
+            b[off] = val
+            bad.append((name, bytes(b), word))
+        bad.append(("truncated", buf[:-512], "end of file"))
+        for name, b, word in bad:
+            path.write_bytes(b)
+            try:
+                list(dec.decode(path))
+            except dec.Nxv2FormatError as exc:
+                expect(word in str(exc), f"{tag} {name}: {exc}")
+            else:
+                raise AssertionError(f"{tag} {name}: decoded")
+            expect(dec.validate(path), f"{tag} {name}: validate clean")
+
+
+# Part 3 format: three screens, next-page ops, flags $73
+
+def _sparse3_moves(plan):
+    """Per op of a plan, in order: (op, page p after it, linear target or None).
+    Position is linear; a next-page op steps p only."""
+    out, lin, p = [], 0, 0
+    for ch in plan.chunks:
+        for op in ch.ops:
+            if op[0] == "read":
+                lin += op[1]
+                out.append((op, p, lin))
+                lin += op[2]
+            elif op[0] == "skip256":
+                lin += 256 * op[1]
+                out.append((op, p, lin))
+            elif op[0] == "page":
+                p += 1
+                out.append((op, p, None))
+            else:
+                out.append((op, p, None))
+    return out
+
+
+def _sparse3_check_layout(sps, plan, tag):
+    """Format rules: every target lies in the current page, a page op comes
+    immediately before the first op targeting the next page, no op moves
+    the position across more than one page boundary."""
+    moves = _sparse3_moves(plan)
+    last, after_page, pages = 0, False, 0
+    for op, p, tgt in moves:
+        if op[0] == "page":
+            expect(not after_page, f"{tag}: two page ops in a row")
+            expect(p <= 9, f"{tag}: page op at p = 9")
+            after_page, pages = True, pages + 1
+            continue
+        if tgt is None:
+            continue
+        expect(tgt // sps.PAGE == p, f"{tag}: {op} targets page {tgt // sps.PAGE} at p = {p}")
+        expect(tgt // sps.PAGE - last // sps.PAGE <= 1, f"{tag}: {op} crosses two page boundaries")
+        if op[0] == "read":
+            expect(tgt % sps.PAGE + op[2] <= sps.PAGE, f"{tag}: {op} leaves its page")
+            last = tgt + op[2]
+        else:
+            last = tgt
+        after_page = False
+    expect(plan.page_ops == pages, f"{tag}: Plan.page_ops {plan.page_ops}, list has {pages}")
+    return moves
+
+
+@case(17, "sparse3 layout - page ops")
+def t17_sparse3_page_ops():
+    import nxv2sparse as sps
+    for skip_pages in ((), (4, 5)):
+        tag = f"unchanged pages {skip_pages}"
+        prev = np.zeros((320, 256), np.uint8)
+        tgt = prev.copy()
+        flat = tgt.reshape(-1)
+        for q in range(10):
+            if q in skip_pages:
+                continue
+            for off in (100, 3000, 7000):
+                flat[q * 8192 + off:q * 8192 + off + 20] = q + 1
+        plan = sps.plan_picture(prev, tgt)
+        moves = _sparse3_check_layout(sps, plan, tag)
+        expect(plan.page_ops == 9, f"{tag}: {plan.page_ops} page ops")
+        # page ops between the last read of one changed page and the first of the next
+        reads = [(p, i) for i, (op, p, _t) in enumerate(moves) if op[0] == "read"]
+        for (pa, ia), (pb, ib) in zip(reads, reads[1:]):
+            n = sum(op[0] == "page" for op, _p, _t in moves[ia:ib])
+            expect(n == pb - pa, f"{tag}: {n} page ops from page {pa} to {pb}")
+        if skip_pages:
+            expect(any(op[0] == "skip256" for op, _p, _t in moves), f"{tag}: no advance")
+        expect(np.array_equal(sps.apply_picture(prev, sps.picture_bytes(plan)), tgt),
+               f"{tag}: round trip")
+
+
+@case(17, "sparse3 layout - read stays in page")
+def t17_sparse3_read_in_page():
+    import nxv2sparse as sps
+    prev = np.zeros((320, 256), np.uint8)
+    tgt = prev.copy()
+    tgt.reshape(-1)[8192 - 50:8192 + 10] = 7
+    plan = sps.plan_picture(prev, tgt)
+    ops = [op for ch in plan.chunks for op in ch.ops]
+    expect(ops == [("skip256", 31), ("read", 206, 50), ("page",), ("read", 0, 10), ("end",)],
+           f"ops {ops}")
+    # HL model: the first read ends exactly at $6000, the page's end
+    hl = 0x4000 + 256 * ops[0][1] + ops[1][1] + ops[1][2]
+    expect(hl == 0x6000, f"read ends at HL = ${hl:04X}")
+    _sparse3_check_layout(sps, plan, "page end")
+    expect(np.array_equal(sps.apply_picture(prev, sps.picture_bytes(plan)), tgt), "round trip")
+
+
+def _short_pair(sps, w, h, rng, dens=None, rows=None):
+    """A noisy picture and a change of it: random bits flipped at `dens`, or
+    every column's `rows` flipped (a horizontal edge moving)."""
+    pic = rng.integers(0, 256, (w, h), dtype=np.uint8)
+    prev = sps.to_memory(pic, w, h)
+    new = pic.copy()
+    if dens is not None:
+        new[rng.random((w, h)) < dens] ^= 1
+    else:
+        new[:, rows] ^= 1
+    return prev, sps.to_memory(new, w, h, base=prev)
+
+
+@case(17, "sparse3 layout - reads stay in a short picture")
+def t17_sparse3_short_picture():
+    import nxv2sparse as sps
+    rng = np.random.default_rng(31)
+    cases = [(320, 255, 0.05, None), (320, 252, 0.3, None), (320, 250, 0.3, None),
+             (320, 248, 0.5, None), (320, 200, 0.9, None), (320, 192, 0.1, None),
+             (280, 224, 0.1, None), (320, 136, 0.04, None), (320, 136, 0.008, None),
+             (320, 136, None, slice(70, 72)), (320, 64, 0.2, None), (320, 8, None, slice(3, 4))]
+    for w, h, dens, rows in cases:
+        tag = f"{w}x{h} {dens if rows is None else rows}"
+        prev, tgt = _short_pair(sps, w, h, rng, dens, rows)
+        plan = sps.plan_picture(prev, tgt, height=h)
+        expect(plan is not None, f"{tag}: no plan")
+        _sparse3_check_layout(sps, plan, tag)
+        out = sps.apply_picture(prev, sps.picture_bytes(plan), area=(w, h))
+        expect(np.array_equal(out, tgt), f"{tag}: round trip")
+        reads = [op for ch in plan.chunks for op in ch.ops if op[0] == "read"]
+        expect(plan.entries == len(reads), f"{tag}: entries {plan.entries}, list has {len(reads)}")
+    # the edge case widens past the column gap (120 unchanged rows under each column)
+    prev, tgt = _short_pair(sps, 320, 136, np.random.default_rng(5), rows=slice(70, 72))
+    expect(sps.plan_picture(prev, tgt, height=136).widened > 0, "edge: not widened")
+    # 256 high: the height changes nothing
+    import sparse_proto
+    for kind in ("tiny", "big"):
+        prev, tgt = sparse_proto.synthetic(kind)
+        expect(sps.picture_bytes(sps.plan_picture(prev, tgt, height=256))
+               == sps.picture_bytes(sps.plan_picture(prev, tgt)), f"{kind}: 256 high moved")
+    # 2 rows, every column changed: no list fits a sector, the caller sends it full
+    z = np.zeros((320, 256), np.uint8)
+    t = z.copy()
+    t[:, 0:2] = 1
+    expect(sps.plan_picture(z, t, height=2) is None, "2-row picture: a plan")
+
+
+@case(17, "sparse3 layout - a change below a short picture is not read")
+def t17_sparse3_change_below_picture():
+    import nxv2sparse as sps
+    for row in (8, 100, 250):
+        prev = np.zeros((320, 256), np.uint8)
+        tgt = prev.copy()
+        tgt[:, 0] = 1
+        tgt[5, row] = 7
+        plan = sps.plan_picture(prev, tgt, height=8)
+        expect(plan is not None, f"row {row}: no plan")
+        _sparse3_check_layout(sps, plan, f"row {row}")
+        out = sps.apply_picture(prev, sps.picture_bytes(plan), area=(320, 8))
+        expect(np.array_equal(out[:, :8], tgt[:, :8]), f"row {row}: picture rows")
+        expect(not out[:, 8:].any(), f"row {row}: wrote below the picture")
+    runs = list(sps._runs(np.array([1280 + 3, 1280 + 100]), 0, 255, height=8, minlen=4))
+    expect(runs == [(1280 + 3, 4)], f"runs {runs}")
+
+
+@case(17, "sparse3 layout - refusals")
+def t17_sparse3_refusals():
+    import nxv2sparse as sps
+    z = np.zeros((320, 256), np.uint8)
+
+    def pic(ops):
+        return bytes(ops) + bytes(512 - len(ops)) + bytes([0x5A]) * 512
+
+    for name, ops, word in (("read past $6000", [34, 0, 254, 256 - 10, 0, 0], "outside page"),
+                            ("read below $4000 after a page op", [3, 0, 0, 254, 0, 0], "outside page"),
+                            ("page op at p = 9", [3, 0] * 10 + [0, 0], "page 9"),
+                            ("advance across two boundaries", [67, 0, 3, 0, 3, 0, 0, 254, 0, 0],
+                             "two page boundaries")):
+        try:
+            sps.apply_picture(z, pic(ops))
+        except ValueError as exc:
+            expect(word in str(exc), f"{name}: refused for {exc}")
+            continue
+        raise AssertionError(f"{name}: accepted")
+    # controls: nine page ops, one boundary per advance, code 3 is not an end
+    sps.apply_picture(z, pic([3, 0] * 9 + [0, 0]))
+    out = sps.apply_picture(z, pic([35, 0, 3, 0, 0, 254, 0, 0])).reshape(-1)
+    expect(out[8192] == 0x5A and np.count_nonzero(out) == 1, "page op then read at page 1's start")
+    out = sps.apply_picture(z, pic([35, 0, 3, 0, 35, 0, 3, 0, 0, 254, 0, 0])).reshape(-1)
+    expect(out[16384] == 0x5A and np.count_nonzero(out) == 1, "two single-boundary advances")
+
+
+@case(17, "sparse3 decode - three screens")
+def t17_sparse3_decode_three_screens():
+    import nxv2sparse as sps
+    for w, h in ((280, 224), (320, 256)):
+        tag = f"{w}x{h}"
+        rng = np.random.default_rng(31 + w + h)
+        pal = bytes(rng.integers(0, 256, 512, dtype=np.uint8))
+        p = [rng.integers(0, 256, (w, h), dtype=np.uint8) for _ in range(3)]
+        mem = [sps.to_memory(x, w, h) for x in p]                 # screens 0, 1, 2
+        q = [x.copy() for x in p]
+        for i, x in enumerate(q):
+            x[10 * i:10 * i + 40, 0:30] = 9 + i
+            x[50 + i:w:5, 20:h - 20] ^= 0x5C
+        tq = [sps.to_memory(x, w, h, base=m) for x, m in zip(q, mem)]
+        d = [sps.picture_bytes(sps.plan_picture(m, t)) for m, t in zip(mem, tq)]
+        for i in range(3):
+            for k in range(3):
+                if k != i:
+                    expect(not np.array_equal(sps.apply_picture(mem[k], d[i]), tq[i]),
+                           f"{tag}: picture {i + 3} must need screen {i}")
+        sections = [(sps.KIND_NONE, b"", None), (sps.KIND_FULL_PAL, p[0].tobytes(), pal),
+                    (sps.KIND_FULL, p[1].tobytes(), None), (sps.KIND_FULL, p[2].tobytes(), None),
+                    (sps.KIND_SPARSE, d[0], None), (sps.KIND_NONE, b"", None),
+                    (sps.KIND_SPARSE, d[1], None), (sps.KIND_SPARSE, d[2], None)]
+        buf, _padded = _sparse_clip_bytes(sections, w, h)
+        hdr = enc.unpack_header(buf)
+        expect(buf[12] == 0x73, f"{tag}: flags {buf[12]:#x}")
+        want = [np.zeros((w, h), np.uint8), p[0], p[1], p[2], q[0], q[0], q[1], q[2]]
+        got = list(dec._iter_sparse_frames(buf, hdr))
+        expect(len(got) == 8, f"{tag}: {len(got)} sections walked")
+        for i, (wpic, (_pal, surf, sw, start, used)) in enumerate(zip(want, got)):
+            expect(np.array_equal(surf.reshape(w, h), wpic), f"{tag} section {i}: picture differs")
+            expect(sw == (sections[i][0] != sps.KIND_NONE) and used == 512 * buf[start - 2],
+                   f"{tag} section {i}: switched {sw} used {used}")
+        two = list(dec._iter_sparse_frames(buf, hdr, screens=2))
+        expect(not np.array_equal(two[4][1].reshape(w, h), q[0]), f"{tag}: screens=2 differs")
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "s.vid"
+            path.write_bytes(buf)
+            frames = list(dec.decode(path))
+            expect(len(frames) == 7 and np.array_equal(frames[-1][1], q[2].T), f"{tag}: decode")
+            expect(dec.validate(path) == [], f"{tag}: validate {dec.validate(path)}")
+
+
+@case(17, "sparse3 header - flags")
+def t17_sparse3_header_flags():
+    import nxv2sparse as sps
+    expect((sps.FLAG_SP3, sps.SPARSE_FLAGS, sps.OLD_SPARSE_FLAGS, sps.CODES["page"], sps.SCREENS)
+           == (0x40, 0x73, 0x33, 3, 3), "nxv2sparse constants")
+    expect(dec.SPARSE_FLAGS == 0x73 and enc.FLAG_SP3 == 0x40, "decoder and encoder flags")
+    s, _ = _sparse_hdr(280, 224, 1, 10, 124)
+    expect(s[12] == 0x73, f"pack_header(sparse=True) flags {s[12]:#x}")
+    msg = "sparse clip from an older encoder (flags $33): re-encode it"
+    sections = [(sps.KIND_NONE, b"", None),
+                (sps.KIND_FULL_PAL, bytes(280 * 224), bytes(512))]
+    buf, _ = _sparse_clip_bytes(sections)
+    old = bytearray(buf)
+    old[12] = 0x33
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "s.vid"
+        path.write_bytes(buf)
+        expect(dec.validate(path) == [], f"$73 validate {dec.validate(path)}")
+        path.write_bytes(bytes(old))
+        expect(dec.validate(path) == [msg], f"$33 validate {dec.validate(path)}")
+        try:
+            list(dec.decode(path))
+        except dec.Nxv2FormatError as exc:
+            expect(str(exc) == msg, f"$33 decode: {exc}")
+        else:
+            raise AssertionError("$33 clip decoded")
+
+
+# Part 3 switch model: raster, safe window, the switch rule
+
+def _sw_t(r, field, c, frac=0.0):
+    """Clip time of line c of field (counted from the tick's field) plus frac lines."""
+    off = r.int_cvc * r.line_t + r.int_t + r.start_lat_t
+    return (field * r.lines + c + frac) * r.line_t - off
+
+
+def _sw_line(r, t):
+    import math
+    return int(math.floor(r.cvc_at(t)))
+
+
+@case(17, "switch model - rows")
+def t17_switch_rows():
+    import nxv2switch as sw
+    expect(sw.START_LAT_T == 700 and sw.BENCH == sw.Raster(311, 1824, 248, 8, 700), "BENCH")
+    expect((sw.COPPER_T, sw.COPPER_PAL_T, sw.COPPER_NOW_T, sw.T_PER_BYTE, sw.TO_FIELDS)
+           == (52, 1, 5, {"stereo": 896.0, "mono": 1799.64}, 3), "constants")
+    # E = one byte under the row gap G = L - window lines
+    got = [sw.early_bytes(h, f, sw.BENCH) for h in (256, 136) for f in ("stereo", "mono")]
+    expect(got == [522, 259, 277, 137], f"early_bytes {got}")
+    m = sw.SwitchModel(136, "mono")
+    expect(abs(m.early_t - 137 * 1799.64) < 1e-6, f"early_t {m.early_t}")
+    for r in (sw.BENCH, sw.Raster(312, 1792, 248, 8, 700), sw.Raster(264, 1824, 216, 8, 700)):
+        for h in (256, 136):
+            g = (r.lines - sw.Window(h, r).length) * r.line_t
+            for f in ("stereo", "mono"):
+                e = sw.early_bytes(h, f, r) * sw.T_PER_BYTE[f]
+                expect(g - 2 * sw.T_PER_BYTE[f] < e < g, f"L={r.lines} h={h} {f}: E {e} gap {g}")
+    expect(sw.picture_rows(256) == (0, 255), f"rows 256 {sw.picture_rows(256)}")
+    w = sw.Window(256, sw.BENCH)
+    expect((w.bot_c, w.top_c, w.topm) == (224, 279, 277), f"256: {w.bot_c} {w.top_c} {w.topm}")
+    expect(w.in_window(224) and w.in_window(277) and not w.in_window(223)
+           and not w.in_window(278) and not w.in_window(0), "256 window bounds")
+    expect(sum(map(w.in_window, range(311))) == 54, "256 window is 54 lines")
+    expect(sw.picture_rows(136) == (60, 195), f"rows 136 {sw.picture_rows(136)}")
+    w = sw.Window(136, sw.BENCH)
+    expect((w.bot_c, w.top_c, w.topm) == (164, 28, 26), f"136: {w.bot_c} {w.top_c} {w.topm}")
+    expect(all(w.in_window(c) for c in (164, 310, 0, 26)) and not w.in_window(27)
+           and not w.in_window(163), "136 window wraps through 0")
+    # clock start: tick at cvc 248, 8 T in, plus START_LAT_T
+    expect(abs(sw.BENCH.cvc_at(0) - (248 + 708 / 1824)) < 1e-9, f"cvc_at(0) {sw.BENCH.cvc_at(0)}")
+    expect(abs(sw.BENCH.cvc_at(_sw_t(sw.BENCH, 5, 10, 0.5)) - 10.5) < 1e-9, "cvc_at wraps")
+
+
+@case(17, "switch model - due in window")
+def t17_switch_due_in_window():
+    import nxv2switch as sw
+    r = sw.BENCH
+    for h, dc in ((256, 250.5), (136, 300.25), (136, 5.75)):
+        m = sw.SwitchModel(h, "stereo")
+        d = _sw_t(r, 3, dc)
+        ready = 0.0
+        expect(ready < d - m.early_t, f"{h}: ready not well before D - E")
+        s = m.switch(ready, d, None)
+        expect(s.how == "direct", f"{h}: {s}")
+        k = (s.s - (d - m.early_t)) / m.poll_t           # polls run from D - E
+        expect(d <= s.s < d + m.poll_t and abs(k - round(k)) < 1e-6,
+               f"{h}: switch {s.s - d:.1f} T after D, not the first poll at or after D")
+        expect(s.decided == s.s and s.window == m.window_id(d) is not None, f"{h}: {s}")
+
+
+@case(17, "switch model - due in window never early")
+def t17_switch_due_in_window_never_early():
+    import nxv2switch as sw
+    r = sw.BENCH
+    for h in (256, 136):
+        for form in ("stereo", "mono"):
+            m = sw.SwitchModel(h, form)
+            w = m.window
+            for i in range(w.length):
+                for frac in (0.37, 0.9):
+                    d = _sw_t(r, 3, w.bot_c + i, frac)
+                    s = m.switch(0.0, d, None)
+                    if i == w.length - 1:
+                        # D on topm: the topm clause takes the first poll on that line
+                        ok = s.how == "direct" and _sw_line(r, s.s) == w.topm and s.s <= d
+                    else:
+                        ok = s.how == "direct" and 0 <= s.s - d < m.poll_t
+                    expect(ok, f"{h} {form} line +{i + frac}: {s.how} {s.s - d:.1f} T from D")
+                    expect(s.window == m.window_id(d), f"{h} {form} +{i}: earlier window")
+
+
+def _sw_rows_sweep(sw, h, form, step=0.25):
+    """D across the picture rows after one window, ready 0. Returns the
+    missed-window band width in lines (D within it switch by copper)."""
+    r = sw.BENCH
+    m = sw.SwitchModel(h, form)
+    w = m.window
+    g = r.lines - w.length
+    base = _sw_t(r, 3, w.topm + 1)                 # end of the window before D
+    wprev = m.window_id(base - 1.0)
+    missed = []
+    for k in range(int(g / step)):
+        x = k * step
+        d = base + x * r.line_t
+        expect(m.window_id(d) is None, f"{h} {form} x {x}: D not in rows")
+        s = m.switch(0.0, d, None)
+        if s.window == wprev:
+            expect(not missed and s.how == "direct", f"{h} {form} x {x}: {s} after the missed band")
+            expect(_sw_line(r, s.s) == w.topm,
+                   f"{h} {form} x {x}: line {_sw_line(r, s.s)} window {s.window}")
+            expect(0 < d - s.s < (g + 1) * r.line_t and s.s >= d - m.early_t,
+                   f"{h} {form} x {x}: D - s {(d - s.s) / r.line_t:.2f} lines")
+            prev = s.s - m.poll_t
+            expect(prev < d - m.early_t or _sw_line(r, prev) != w.topm,
+                   f"{h} {form} x {x}: not the first poll on topm")
+        else:
+            # missed: copper at the next bot_c, or a direct poll already on it
+            cop = s.how == "copper" and abs(s.s - (m.next_copper(d) + sw.COPPER_T)) < 1e-6
+            dirc = s.how == "direct" and 0 <= s.s - d < m.poll_t
+            expect((cop or dirc) and s.window == wprev + 1, f"{h} {form} x {x}: {s}")
+            missed.append(x)
+    return g - missed[0] if missed else 0.0
+
+
+@case(17, "switch model - due in rows")
+def t17_switch_due_in_rows():
+    import nxv2switch as sw
+    widths = {(h, f): _sw_rows_sweep(sw, h, f) for h in (256, 136) for f in ("stereo", "mono")}
+    # band = G - E / line_t: under 2 lines with E one byte under the gap
+    expect(all(0 < v < 2.5 for v in widths.values()), f"missed-window bands {widths}")
+    print(f"    note: missed-window bands {widths}")
+
+
+@case(17, "switch model - late")
+def t17_switch_late():
+    import nxv2switch as sw
+    r = sw.BENCH
+    for h, rc in ((256, 230.3), (136, 300.0), (136, 10.0)):
+        m = sw.SwitchModel(h, "stereo")
+        ready = _sw_t(r, 3, rc)
+        d = ready - 30 * r.line_t
+        s = m.switch(ready, d, None)
+        expect(s.how == "direct" and s.s == ready and s.decided == ready, f"{h} in window: {s}")
+        expect(s.window == m.window_id(ready), f"{h}: window {s.window}")
+    for h, rc, cop in ((256, 150.0, 224), (136, 120.0, 164)):
+        m = sw.SwitchModel(h, "stereo")
+        ready = _sw_t(r, 3, rc)
+        d = ready - 30 * r.line_t
+        bot = _sw_t(r, 3, cop)
+        expect(abs(m.next_copper(ready) - bot) < 1e-6, f"{h}: next_copper {m.next_copper(ready)}")
+        s = m.switch(ready, d, None)
+        expect(s.how == "copper" and abs(s.s - (bot + sw.COPPER_T)) < 1e-6 and s.decided == ready,
+               f"{h} in rows: {s}")
+        expect(s.window == m.window_id(s.s) is not None, f"{h}: window {s.window}")
+
+
+@case(17, "switch model - same window")
+def t17_switch_same_window():
+    import nxv2switch as sw
+    r = sw.BENCH
+    # (h, ready line, D field and line, field of the following window's bot_c)
+    for h, rc, df, dc, nf in ((256, 230.0, 3, 100.0, 4), (256, 230.0, 3, 260.0, 4),
+                              (136, 300.0, 3, 120.0, 4), (136, 2.0, 2, 200.0, 3)):
+        m = sw.SwitchModel(h, "stereo")
+        ready = _sw_t(r, 3, rc)
+        d = _sw_t(r, df, dc)
+        prev = m.window_id(ready)
+        expect(prev is not None and (d < ready or m.window_id(d) == prev), f"{h}: placement")
+        s = m.switch(ready, d, prev)
+        nxt = _sw_t(r, nf, m.window.bot_c)
+        expect(s.how == "next" and abs(s.s - (nxt + sw.COPPER_T)) < 1e-6, f"{h} {rc} {dc}: {s}")
+        expect(s.window == prev + 1 and s.decided >= max(ready, d), f"{h}: {s}")
+
+
+@case(17, "switch model - other rasters")
+def t17_switch_other_rasters():
+    import random
+    import nxv2switch as sw
+    rasters = (sw.Raster(312, 1792, 248, 8, sw.START_LAT_T),
+               sw.Raster(264, 1824, 216, 8, sw.START_LAT_T))
+    for r in rasters:
+        field = r.lines * r.line_t
+        for h in (256, 136):
+            tag = f"L={r.lines} h={h}"
+            m = sw.SwitchModel(h, "stereo", raster=r)
+            rng = random.Random(r.lines * 1000 + h)
+            prev, last, hows = None, field, set()
+            for i in range(200):
+                if rng.random() < 0.25:
+                    ready = last + rng.uniform(0, 3 * r.line_t)   # often the same window
+                else:
+                    ready = last + rng.uniform(0, 2 * field)
+                d = ready + rng.uniform(-field, 2 * field)
+                s = m.switch(ready, d, prev)
+                hows.add(s.how)
+                expect(m.window.in_window(_sw_line(r, s.s)), f"{tag} #{i}: {s} outside the window")
+                expect(s.window == m.window_id(s.s), f"{tag} #{i}: window {s.window}")
+                expect(prev is None or s.window > prev, f"{tag} #{i}: two switches in window {prev}")
+                expect(s.s >= ready and s.s >= d - m.early_t, f"{tag} #{i}: early {s}")
+                prev, last = s.window, s.s
+            expect(hows == {"direct", "copper", "next"}, f"{tag}: kinds {hows}")
+
+
+@case(17, "switch model - never early other rasters")
+def t17_switch_never_early_rasters():
+    import nxv2switch as sw
+    for r in (sw.BENCH, sw.Raster(312, 1792, 248, 8, 700), sw.Raster(264, 1824, 216, 8, 700)):
+        for h in (256, 136):
+            for form in ("stereo", "mono"):
+                m = sw.SwitchModel(h, form, raster=r)
+                w = m.window
+                for i in range(w.length):
+                    for frac in (0.02, 0.37, 0.6, 0.9):
+                        d = _sw_t(r, 3, w.bot_c + i, frac)
+                        s = m.switch(0.0, d, None)
+                        expect(s.window == m.window_id(d),
+                               f"L={r.lines} h={h} {form} line +{i + frac}: window {s.window}, "
+                               f"D's {m.window_id(d)}, {(s.s - d) / r.line_t:.2f} lines from D")
+
+
+@case(17, "switch model - pending previous")
+def t17_switch_pending_previous():
+    import nxv2switch as sw
+    r = sw.BENCH
+    m = sw.SwitchModel(256, "stereo")
+    # picture 1 late in the rows: copper at the next bot_c, still pending
+    r1 = _sw_t(r, 3, 150.0)
+    s1 = m.switch(r1, r1 - 30 * r.line_t, None)
+    expect(s1.how == "copper", f"first {s1}")
+    # picture 2 painted before that fires: D2 step 1 waits for it
+    end2 = s1.s - 10 * r.line_t
+    _raises(ValueError, m.switch, end2, end2 - r.line_t, s1.window, prev_s=s1.s)
+    for d2 in (end2 - r.line_t, s1.s + 5 * r.line_t, s1.s + 200 * r.line_t):
+        s2 = m.switch(max(end2, s1.s), d2, s1.window, prev_s=s1.s)
+        expect(s2.window is not None and s2.window > s1.window and s2.s > s1.s,
+               f"D {(d2 - s1.s) / r.line_t:.0f} lines after: {s2} against {s1}")
+
+
+@case(17, "switch model - player path")
+def t17_switch_player_path():
+    import random
+    import nxv2switch as sw
+    k = enc.SPARSE_K
+    p = k["path"]
+    for r in (sw.BENCH, sw.Raster(312, 1792, 248, 8, 700), sw.Raster(264, 1824, 216, 8, 700)):
+        for h in (256, 136):
+            m = enc.sparse_switch_model(h, "stereo", r, k)
+            w = m.window
+            tag = f"L={r.lines} h={h}"
+            # a late picture ready across the window's last two lines: a direct write only when
+            # the re-read under DI still sees the window, else the player backs off and the
+            # model gives program A at the next window
+            got = set()
+            base = _sw_t(r, 3, w.topm - 1)
+            win = m.window_id(base)
+            for i in range(0, 2 * r.line_t, 16):
+                ready = base + i
+                s = m.switch(ready, ready - 10 * r.line_t, None)
+                if s.how == "direct":
+                    w1 = m._wrap(s.decided + p["due_cvc"])
+                    rr = s.decided + p["due_rr"] + w1
+                    expect(w.in_window(_sw_line(r, rr)) and s.window == win
+                           and abs(s.s - s.decided - p["due_wr"] - w1 - m._wrap(rr)) < 1e-6
+                           and abs(s.ret - s.s - k["arm_t"]["direct"]) < 1e-6,
+                           f"{tag} ready topm-1+{i}: {s}, re-read on line {_sw_line(r, rr)}")
+                    got.add("direct")
+                else:
+                    c1 = s.decided + p["due_cvc"]
+                    expect(s.how == "copper" and s.window == win + 1
+                           and abs(s.ret - s.decided - k["arm_t"]["copper"] - m._wrap(c1)
+                                   - m._wrap(s.decided + p["cu_a"] + m._wrap(c1))) < 1e-6,
+                           f"{tag} ready topm-1+{i}: {s}")
+                    # backed off: the first read saw the window, its re-read did not
+                    c0 = ready + p["w2_s"] + p["w2_x"] + p["due_cvc"]
+                    got.add("back" if w.in_window(_sw_line(r, c0)) else "copper")
+            expect(got == {"direct", "back", "copper"}, f"{tag}: outcomes {got}")
+            # random ready and D: every write in the window or topm + 1 (after a re-read on
+            # topm), one switch a window, never before ready
+            rng = random.Random(r.lines + h)
+            field = r.lines * r.line_t
+            prev, last, hows = None, field, set()
+            for i in range(300):
+                ready = last + (rng.uniform(0, 3 * r.line_t) if rng.random() < 0.25
+                                else rng.uniform(0, 2 * field))
+                d = ready + rng.uniform(-field, 2 * field)
+                s = m.switch(ready, d, None if prev is None else prev.window,
+                             None if prev is None else prev.s, pal=rng.random() < 0.2)
+                hows.add(s.how)
+                ln = _sw_line(r, s.s)
+                expect(w.in_window(ln) or ln == (w.topm + 1) % r.lines,
+                       f"{tag} #{i}: {s} on line {ln}")
+                expect(s.window is not None and (prev is None or s.window > prev.window),
+                       f"{tag} #{i}: {s} after {prev}")
+                expect(s.s >= ready and s.ret >= s.decided >= ready, f"{tag} #{i}: {s}")
+                prev, last = s, max(s.s, s.ret)
+            expect(hows == {"direct", "copper", "next"}, f"{tag}: kinds {hows}")
+
+
+# =======================================================================
+# Step 18 (sparse video): encoder timeline, sound, encode, routes
+# =======================================================================
+
+@contextlib.contextmanager
+def _layout(name):
+    saved = enc.COMPRESSED_LAYOUT
+    enc.COMPRESSED_LAYOUT = name
+    try:
+        yield
+    finally:
+        enc.COMPRESSED_LAYOUT = saved
+
+
+@contextlib.contextmanager
+def _direct_layout(name):
+    saved = enc.DIRECT_LAYOUT
+    enc.DIRECT_LAYOUT = name
+    try:
+        yield
+    finally:
+        enc.DIRECT_LAYOUT = saved
+
+
+def _blocky(n, seed, w=320, h=256, same=False):
+    """n frames of 8 x 8 random blocks (one frame repeated when same)."""
+    rng = np.random.default_rng(seed)
+    f = rng.integers(0, 255, size=(1 if same else n, h // 8, w // 8, 3), dtype=np.uint8)
+    f = np.repeat(np.repeat(f, 8, axis=1), 8, axis=2)
+    return np.repeat(f, n, axis=0) if same else f
+
+
+def _walk(frames, scene_of, form="stereo", **kw):
+    pals = {int(s): enc.scene_palette(frames, int(np.flatnonzero(np.asarray(scene_of) == s)[0]),
+                                      int(np.flatnonzero(np.asarray(scene_of) == s)[-1]) + 1)
+            for s in set(scene_of)}
+    return enc.sparse_timeline(frames, scene_of, form, palettes=pals, **kw)
+
+
+def _sound_bound_ok(tl, tag, rule="return"):
+    """The leave rule and the switch rules on a three-screen timeline: every
+    shown picture switches inside a safe window, one a window, in order, within
+    the bound ("return": t_ret - D within (1 - margin) P and S by D + P;
+    "switch": max(S, t_ret) - D within (1 - margin) P)."""
+    import math
+    import nxv2switch as sw
+    P, m = tl.period_t, enc.SPARSE_LATE_MARGIN
+    prev = None
+    for i, s in enumerate(tl.sections):
+        if s.kind == 3:
+            continue
+        d = i * P
+        win = sw.Window(s.idx.shape[0], sw.BENCH)
+        expect(s.src == i - 1 and s.start >= (i - 1) * P - 1e-6,
+               f"{tag} section {i}: frame {s.src}, starts {s.start / P:.3f} P")
+        ok = (s.ret - d <= (1 - m) * P + 1e-6 and s.switch - d <= P + 1e-6 if rule == "return"
+              else max(s.switch, s.ret) - d <= (1 - m) * P + 1e-6)
+        expect(ok and abs(s.late - (s.switch - d) / P) < 1e-9,
+               f"{tag} section {i}: switch {s.late:.3f} P, return {(s.ret - d) / P:.3f} P past D ({rule})")
+        expect(win.in_window(int(math.floor(sw.BENCH.cvc_at(s.switch)))) and s.how in ("direct", "copper", "next"),
+               f"{tag} section {i}: switch at line {sw.BENCH.cvc_at(s.switch):.2f} ({s.how})")
+        expect(s.switch >= s.end and s.ret >= s.end, f"{tag} section {i}: switch before the paint ends")
+        if prev is not None:
+            expect(s.window > prev.window and s.switch > prev.switch and s.start >= prev.ret - 1e-6,
+                   f"{tag} section {i}: window {s.window} after {prev.window}")
+        prev = s
+    # _sparse_guarantee: after a frame left out the next picture always fits
+    runs = "".join("x" if s.kind == 3 else "." for s in tl.sections[1:])
+    expect("xx" not in runs, f"{tag}: two frames left out in a row: {runs}")
+
+
+def _first_three_full(tl, scene_of, tag):
+    """The first three pictures of the clip and of each scene are full: 1, 0, 0."""
+    shown = [s for s in tl.sections if s.kind != 3]
+    for sc in sorted(set(scene_of)):
+        mine = [s for s in shown if scene_of[s.src] == sc]
+        kinds = [s.kind for s in mine]
+        expect(kinds[:3] == [1, 0, 0][:len(kinds)] and all(s.forced for s in mine[:3]),
+               f"{tag}: scene {sc} opens {kinds}")
+
+
+@case(18, "sparse3 timeline - still clip")
+def t18_sparse3_still():
+    # 320x144: a full picture fits a period, so every picture is on time
+    frames = _blocky(10, 3, h=144, same=True)
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, [0] * 10, form)
+        kinds = [s.kind for s in tl.sections]
+        expect(kinds == [3, 1, 0, 0] + [2] * 7, f"{form}: kinds {kinds}")
+        pics = tl.sections[1:]
+        expect(tl.left_out == 0 and tl.forced_full == 3 and tl.shown == 10
+               and tl.on_time == 1.0 and all(s.on_time for s in pics),
+               f"{form}: on time {[s.on_time for s in pics]}, left out {tl.left_out}")
+        expect(all(s.how == "direct" for s in pics) and tl.direct == 10
+               and tl.copper == tl.next_window == tl.screen_waits == tl.palette_waits == 0,
+               f"{form}: switches {[s.how for s in pics]}")
+        _sound_bound_ok(tl, form)
+        expect(all(s.changed == 0 for s in tl.sections[4:]), f"{form}: a still picture changed")
+        expect(tl.sections[1].pal == enc.build_palette_block(enc.scene_palette(frames, 0, 10))
+               and tl.sections[2].pal is None, f"{form}: palette")
+    # full screen: the full pictures run late, the first three still full
+    frames = _blocky(10, 3, same=True)
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, [0] * 10, form)
+        _first_three_full(tl, [0] * 10, f"256 {form}")
+        _sound_bound_ok(tl, f"256 {form}")
+        # kind 2 on time; a switch the late fulls left pending may delay the
+        # first ones, then every switch is direct
+        k2 = [s for s in tl.sections if s.kind == 2]
+        hows = "".join("d" if s.how == "direct" else "x" for s in k2)
+        expect(k2 and all(s.on_time for s in k2) and hows.lstrip("x") == "d" * len(hows.lstrip("x"))
+               and hows.count("x") <= 2, f"256 {form}: kind 2 {[(s.on_time, s.how) for s in k2]}")
+
+
+@case(18, "sparse3 timeline - heavy clip")
+def t18_sparse3_heavy():
+    frames = _blocky(14, 4)
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, [0] * 14, form)
+        expect(tl.left_out > 0 and all(s.kind in (0, 1) for s in tl.sections[1:] if s.kind != 3),
+               f"{form}: kinds {[s.kind for s in tl.sections]}")
+        expect(tl.left_out_frames == [s.src for s in tl.sections[1:] if s.kind == 3]
+               and tl.shown + tl.left_out == 14, f"{form}: left out frames {tl.left_out_frames}")
+        _sound_bound_ok(tl, form)
+    st, mo = _walk(frames, [0] * 14, "stereo"), _walk(frames, [0] * 14, "mono")
+    expect(mo.avg_fps >= st.avg_fps, f"mono {mo.avg_fps} below stereo {st.avg_fps}")
+
+
+@case(18, "sparse3 timeline - leave rule")
+def t18_sparse3_leave_rule():
+    # full screen: a late full picture's copper switch lands between D + 0.9 P
+    # and D + P while its return is inside the bound
+    frames = _blocky(10, 3, same=True)
+    P_m = 1 - enc.SPARSE_LATE_MARGIN
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, [0] * 10, form)
+        sw_ = _walk(frames, [0] * 10, form, leave_rule="switch")
+        _sound_bound_ok(tl, f"default {form}", "return")
+        _sound_bound_ok(sw_, f"switch {form}", "switch")
+        P = tl.period_t
+        kept = [s for s in tl.sections if s.kind != 3 and P_m < s.late <= 1.0
+                and s.ret - (s.src + 1) * P <= P_m * P]
+        expect(kept and all(s.how == "copper" for s in kept), f"{form}: no picture between the rules")
+        expect(all(s.src in sw_.left_out_frames for s in kept) and tl.left_out <= sw_.left_out,
+               f"{form}: switch rule keeps {[s.src for s in kept]}, left out {sw_.left_out_frames}")
+    _raises(ValueError, enc.sparse_timeline, frames, [0] * 10, "stereo", leave_rule="late")
+
+
+@case(18, "sparse replay - reproduces the timeline")
+def t18_sparse_replay():
+    sys.path.insert(0, str(ROOT / "tests"))
+    import sparse_replay as rp
+    frames = _blocky(14, 4)
+    for form, ch in (("stereo", 2), ("mono", 1)):
+        tl = _walk(frames, [0] * 14, form)
+        r = rp.replay(dict(raw_width=320, height=256, fps_x10=250, channels=ch,
+                           audio_bytes_per_frame=625 * ch), rp.timeline_sections(tl))
+        pics = [s for s in tl.sections if s.kind != 3]
+        expect(r["left_out"] == tl.left_out and r["slips"] == 0 and abs(r["worst"] - tl.worst_late) < 1e-9
+               and r["late"] == sum(not s.on_time for s in pics) and abs(r["on_time"] - tl.on_time) < 1e-9,
+               f"{form}: replay {r['left_out']} out, {r['late']} late, worst {r['worst']:.3f}; "
+               f"timeline {tl.left_out}, worst {tl.worst_late:.3f}")
+
+
+@case(18, "sparse replay - period from the sound bytes")
+def t18_sparse_replay_period():
+    # the header's fps x 10 byte says 18.9 for 18.92 (827 samples, not 826)
+    sys.path.insert(0, str(ROOT / "tests"))
+    import sparse_replay as rp
+    hdr = dict(raw_width=320, height=256, fps_x10=189, channels=2, audio_bytes_per_frame=826 * 2)
+    expect(rp.rate_of(hdr) == 18.92, f"rate {rp.rate_of(hdr)}")
+    expect(rp.rate_of(dict(hdr, fps_x10=250, audio_bytes_per_frame=1250)) == 25.0, "25 fps")
+    expect(rp.rate_of(dict(hdr, fps_x10=203, channels=1, audio_bytes_per_frame=771)) == 20.27, "mono")
+    n = 30
+    frames = _blocky(n, 2, same=True)
+    tl = _walk(frames, [0] * n, fps=18.92, all_full=True)
+    r = rp.replay(hdr, rp.timeline_sections(tl))
+    pics = [s for s in tl.sections if s.kind != 3]
+    expect(r["late"] == tl.late and abs(r["worst"] - tl.worst_late) < 1e-9
+           and (r["direct"], r["copper"], r["next_window"]) == (tl.direct, tl.copper, tl.next_window),
+           f"replay late {r['late']} worst {r['worst']}; timeline {tl.late} {tl.worst_late}, {len(pics)} shown")
+
+
+@case(18, "sparse replay - DEBUG costs")
+def t18_sparse_replay_debug():
+    import raw_fit
+    expect({k: enc.SPARSE_DBG_T[k] for k in ("sector", "rl_poll")}
+           == {k: bench.RAW_DBG_T[k] for k in ("sector", "rl_poll")}
+           and enc.SPARSE_DBG_T["rl_div"] == raw_fit.inc_equ("VID_RL_DIV"),
+           f"SPARSE_DBG_T {enc.SPARSE_DBG_T}, RAW_DBG_T {bench.RAW_DBG_T}")
+    rel = enc.sparse_costs(320, 256, 18.92, "stereo")
+    dbg = enc.sparse_costs(320, 256, 18.92, "stereo", debug=True)
+    a = enc.SPARSE_K["armed"]["stereo"]
+    d = a * (86 + 231 / 16)
+    # 160 pixel sectors and 4 sound sectors, the palette sector on kind 1
+    expect(abs(dbg["full"][False] - rel["full"][False] - 164 * d) < 1e-6
+           and abs(dbg["full"][True] - rel["full"][True] - 165 * d) < 1e-6
+           and {k: v for k, v in dbg.items() if k != "full"} == {k: v for k, v in rel.items() if k != "full"},
+           f"debug full {dbg['full']}, release {rel['full']}")
+
+
+# legSPD1 (KS3, DEBUG build, sp4 clips): late a clip, and the DEBUG replay of the staged files
+_SPD1_BOARD = {"057": 1, "058": 26, "059": 1, "061": 50, "062": 1, "063": 0, "064": 3, "065": 155, "066": 0}
+_SPD1_DEBUG = {"057": 1, "058": 29, "059": 1, "061": 55, "062": 1, "063": 0, "064": 0, "065": 158, "066": 0}
+
+
+@case(18, "sparse replay - DEBUG prediction of legSPD1")
+def t18_sparse_replay_spd1():
+    sys.path.insert(0, str(ROOT / "tests"))
+    import sparse_replay as rp
+    leg = ROOT / "sd" / "LEGSPD1A"
+    if not all((leg / f"{c}.VID").exists() for c in _SPD1_BOARD):
+        raise SkipCase(f"{leg} not staged")
+    got = {}
+    for c in _SPD1_BOARD:
+        hdr, secs = rp.read_sections(leg / f"{c}.VID")
+        got[c] = rp.replay(hdr, secs, debug=True)["late"]
+        print(f"    {c}: DEBUG prediction late {got[c]}, board {_SPD1_BOARD[c]}")
+    expect(got == _SPD1_DEBUG, f"DEBUG prediction {got}")
+    off = [c for c in got if abs(got[c] - _SPD1_BOARD[c]) > max(0.1 * _SPD1_BOARD[c], 3)]
+    expect(not off, f"outside the larger of 10 percent or 3 of the board: {off}")
+
+
+@case(18, "sparse3 timeline - cut")
+def t18_sparse3_cut():
+    frames = np.concatenate([_blocky(6, 5, same=True), _blocky(6, 6, same=True)])
+    scene_of = [0] * 6 + [1] * 6
+    for form in ("stereo", "mono"):
+        tl = _walk(frames, scene_of, form)
+        shown = [s for s in tl.sections if s.kind != 3]
+        _first_three_full(tl, scene_of, form)
+        after = [s.kind for s in shown if scene_of[s.src] == 1]
+        expect(after[:3] == [1, 0, 0] and set(after[3:]) == {2}, f"{form}: after the cut {after}")
+        first = next(s for s in shown if scene_of[s.src] == 1)
+        expect(first.pal == enc.build_palette_block(enc.scene_palette(frames, 6, 12)) and first.forced,
+               f"{form}: the cut's first picture carries the new scene's palette")
+        expect(tl.forced_full == 6, f"{form}: forced {tl.forced_full}")
+        _sound_bound_ok(tl, form)
+    # a one-frame scene between two cuts: the next kind 1 waits for its palette switch
+    h = 192
+    frames = np.concatenate([_blocky(7, 5, h=h, same=True), _blocky(1, 7, h=h, same=True),
+                             _blocky(6, 6, h=h, same=True)])
+    scene_of = [0] * 7 + [1] + [2] * 6
+    tl = _walk(frames, scene_of, "stereo")
+    _first_three_full(tl, scene_of, "one-frame scene")
+    _sound_bound_ok(tl, "one-frame scene")
+    shown = [s for s in tl.sections if s.kind != 3]
+    b = next(s for s in shown if scene_of[s.src] == 1)
+    c = next(s for s in shown if scene_of[s.src] == 2)
+    expect(b.kind == c.kind == 1 and shown.index(c) == shown.index(b) + 1, "kind 1 after kind 1")
+    expect(tl.palette_waits == 1 and c.wait_pal > 0 and c.start >= b.switch - 1e-6,
+           f"palette waits {tl.palette_waits}: start {c.start:.0f}, wait {c.wait_pal:.0f}, "
+           f"previous switch {b.switch:.0f} ({b.how})")
+    off = _walk(frames, scene_of, "stereo", palette_wait=False)
+    c2 = next(s for s in off.sections if s.kind != 3 and scene_of[s.src] == 2)
+    expect(off.palette_waits == 0 and c2.start < b.switch, f"palette_wait=False: start {c2.start:.0f}")
+
+
+@case(18, "sparse3 timeline - hold reference")
+def t18_sparse3_hold_reference():
+    import nxv2sparse as sps
+    w, h, n = 320, 256, 14
+    x = np.arange(w, dtype=np.float64)[None, :, None]
+    y = np.arange(h, dtype=np.float64)[:, None, None]
+    frames = np.stack([np.clip(np.concatenate([
+        np.broadcast_to(40 + 0.5 * x + 0.3 * k, (h, w, 1)),
+        np.broadcast_to(30 + 0.6 * y + 0.2 * k, (h, w, 1)),
+        np.broadcast_to(90 + 0.2 * (x + y) - 0.4 * k, (h, w, 1))], axis=2), 0, 255)
+        for k in range(n)]).astype(np.uint8)
+    # three noise frames: the third is left out and the next kind 2 is against picture j - 3
+    rng = np.random.default_rng(11)
+    for k in (6, 7, 8):
+        frames[k] = rng.integers(0, 255, size=(h, w, 3), dtype=np.uint8)
+    pal = enc.scene_palette(frames, 0, n)
+    tl = _walk(frames, [0] * n)
+    kinds = [s.kind for s in tl.sections]
+    expect(any(a == 3 and b == 2 for a, b in zip(kinds[1:], kinds[2:])),
+           f"no frame left out before a kind 2 picture: {kinds}")
+    ring = [np.zeros((sps.SURFACE_W, sps.SURFACE_H), np.uint8) for _ in range(3)]
+    idxs = [None] * 3
+    j = k2 = 0
+    for s in tl.sections[1:]:
+        if s.kind == 3:
+            continue
+        want = sps.to_memory(s.idx.T, w, h, base=ring[j % 3])
+        if s.kind == 2:
+            k2 += 1
+            got = sps.apply_picture(ring[j % 3].copy(), s.picture)
+            expect(np.array_equal(got, want), f"picture {j}: not the difference against picture {j - 3}")
+            q, _ = enc.dither_quantize(frames[s.src], pal, prev_idx=idxs[j % 3],
+                                       hysteresis_eps=enc.HYSTERESIS_EPS)
+            expect(np.array_equal(q, s.idx), f"picture {j}: not held against picture {j - 3}")
+            if j >= 1:
+                expect(not np.array_equal(sps.apply_picture(ring[(j - 1) % 3].copy(), s.picture), want),
+                       f"picture {j}: also fits picture {j - 1}")
+        ring[j % 3], idxs[j % 3] = want, s.idx
+        j += 1
+    expect(k2 >= 3, f"{k2} kind 2 pictures")
+
+
+@case(18, "sparse timeline - sound bound")
+def t18_sparse_sound_bound():
+    heavy = _blocky(16, 8)
+    cuts = np.concatenate([_blocky(3, 20 + i) for i in range(5)])
+    import nxv2switch as sw
+    for form in ("stereo", "mono"):
+        for rule in enc.SPARSE_LEAVE_RULES:
+            tag = f"{form} {rule}"
+            _sound_bound_ok(_walk(heavy, [0] * 16, form, leave_rule=rule), f"heavy {tag}", rule)
+            tl = _walk(cuts, [i // 3 for i in range(15)], form, leave_rule=rule)
+            _sound_bound_ok(tl, f"cuts {tag}", rule)
+            expect(tl.left_out > 0, f"cuts {tag}: nothing left out {[s.kind for s in tl.sections]}")
+            for s in range(5):          # every scene opens with kind 1 on screen
+                first = [x for x in tl.sections if x.kind != 3 and x.src // 3 == s][:1]
+                expect(not first or first[0].kind == 1, f"cuts {tag}: scene {s} opens {first[0].kind}")
+    for form in ("stereo", "mono"):
+        # the forced full guarantee, its one-field wait for a safe moment included
+        enc._sparse_guarantee(enc.sparse_costs(320, 256, 25, form), form,
+                              sw.BENCH.lines * sw.BENCH.line_t)
+
+
+@case(18, "sparse hold - hidden against previous")
+def t18_sparse_hold():
+    w, h, n = 320, 256, 10
+    x = np.arange(w, dtype=np.float64)[None, :, None]
+    y = np.arange(h, dtype=np.float64)[:, None, None]
+    frames = np.stack([np.clip(np.concatenate([
+        np.broadcast_to(40 + 0.5 * x + 0.3 * k, (h, w, 1)),
+        np.broadcast_to(30 + 0.6 * y + 0.2 * k, (h, w, 1)),
+        np.broadcast_to(90 + 0.2 * (x + y) - 0.4 * k, (h, w, 1))], axis=2), 0, 255)
+        for k in range(n)]).astype(np.uint8)
+    got = {}
+    for hold in ("hidden", "previous"):
+        tl = _walk(frames, [0] * n, hold=hold)
+        expect(tl.hold == hold and tl.sections[0].kind == 3, f"{hold}: kinds")
+        _first_three_full(tl, [0] * n, hold)
+        got[hold] = sum(s.changed for s in tl.sections if s.kind == 2)
+    expect(got["hidden"] < got["previous"], f"bytes changed: {got}")
+    _raises(ValueError, enc.sparse_timeline, frames, [0] * n, "stereo", hold="next")
+
+
+@case(18, "sparse sound - sections")
+def t18_sparse_sound_sections():
+    frames = _blocky(5, 9, same=True)
+    for form, ch in (("stereo", 2), ("mono", 1)):
+        _r, _s, real, padded = enc.audio_layout(25, ch, raw=True)
+        audio = b"".join(bytes([k + 1]) * real for k in range(5))
+        tl = _walk(frames, [0] * 5, form)
+        secs = enc.sparse_sections(tl, audio, real, padded)
+        expect(len(secs) == 6 and secs[0][:real] == bytes([0x80]) * real, f"{form}: section 0 silent")
+        for i, b in enumerate(secs):
+            s = tl.sections[i]
+            if i:
+                expect(b[:real] == bytes([i]) * real, f"{form}: section {i} carries frame {i - 1}'s sound")
+            expect(set(b[real:padded - 2]) <= {0x80} and b[padded - 1] == s.kind
+                   and len(b) == padded + 512 * b[padded - 2], f"{form}: section {i} bytes")
+
+
+@case(18, "sparse3 gate - bench frames")
+def t18_sparse3_gate():
+    import json
+    import nxv2sparse as sps
+    import nxv2switch as sw
+    fit = json.loads((ROOT / "tests" / "core303" / "results" / "2026-11-30-ks3-legSPC1"
+                      / "fit.json").read_text())
+    q, k = fit["fit"]["QA"], enc.SPARSE_K
+    # tf: the fit's less the bench frames' page ops (9 a slot), priced apart at page_t
+    pg = {g["Q"]["page_ops"] for g in fit["geo"]["slots"].values()}
+    expect(pg == {9} and abs(q["te"] - k["te"]) < 0.01 and k["te"] == 70.50
+           and abs(q["tb"] - k["tb"]) < 0.001 and abs(q["tf"] - 9 * k["page_t"] - k["tf"]) < 1.0
+           and all(abs(fit["armed"][f] - k["armed"][f]) < 1e-5 for f in ("stereo", "mono")),
+           f"SPARSE_K {k} against the fit (page ops {pg})")
+    expect((k["open_t"], k["fast_open"]) == (50.0, 104.0), "the part 2 listing terms")
+    # the section and switch path terms: measured on the DEBUG player (sparse_contract's pin
+    # case, which skips on other builds); held here on any build
+    want = {
+        "sec_sparse": 366.0, "sec_full": 102.0, "sec_none": 483.0, "page_t": 325.0,
+        "pre_t": 453.0, "post_t": 426.0, "pend_t": 103.0, "scr_t": 221.0, "w2_t": 422.03,
+        "poll_t": 514.03, "arm_t": {"direct": 612.0, "copper": 1520.0, "next": 1431.0},
+        "path": {"w2_s": 207.0, "w2_x": 444.0, "cvc": 205.0, "due_cvc": 210.0, "due_rr": 464.0,
+                 "due_wr": 686.0, "topm_rr": 188.0, "topm_wr": 410.0, "cu_a": 1011.0,
+                 "wrap": 26.0, "stale": 24.0, "back": 411.0},
+        "by_form": {"mono": {
+            "post_t": 517.0, "w2_t": 513.03, "poll_t": 605.04,
+            "arm_t": {"copper": 1548.0, "next": 1458.0},
+            "path": {"w2_s": 271.0, "w2_x": 535.0, "cvc": 232.0, "due_cvc": 237.0,
+                     "due_rr": 491.0, "due_wr": 713.0, "cu_a": 1038.0, "back": 475.0}}}}
+    expect({n: k[n] for n in want} == want and set(k["path"]) == set(sw.PATH_KEYS),
+           "the three-screen terms: change them with the pin case's player figures")
+    mono = enc.sparse_form_k(k, "mono")
+    expect(mono["poll_t"] == 605.04 and mono["arm_t"]["direct"] == 612.0
+           and mono["path"]["topm_wr"] == 410.0 and "by_form" not in mono, "mono terms merged")
+    expect(k["play"] == 1.03 and enc.SPARSE_LATE_MARGIN == 0.1,
+           f"KS3 playback terms: play {k['play']}, margin {enc.SPARSE_LATE_MARGIN}")
+    worst = 0.0
+    glue = enc.TMODEL_COEFFS["glue_t"] / enc.TMODEL_COEFFS["audio_factor"]
+    for slot, geo in fit["geo"]["slots"].items():
+        g = geo["Q"]
+        sec = g["list_sectors"] + g["pixel_sectors"]
+        t = enc.sparse_kq_t(g["entries"], sec, fast=False, task4=False, page_ops=g["page_ops"])
+        dev = abs(t / fit["frames"]["Q" + slot] - 1)
+        worst = max(worst, dev)
+        expect(dev < 0.005, f"slot {slot}: {t:.0f} T against the bench {fit['frames']['Q' + slot]:.0f}")
+        plan = sps.Plan(entries=g["entries"], list_sectors=g["list_sectors"],
+                        pixel_sectors=g["pixel_sectors"], page_ops=g["page_ops"])
+        for form in ("stereo", "mono"):
+            a = k["armed"][form]
+            old = (a * (g["entries"] * q["te"] + sec * (512 * q["tb"] - 104) + q["tf"] + enc.RAW_FRAME_OV_T)
+                   + enc.RAW_K[form]["tf"] + glue)
+            new = enc.sparse_picture_t(plan, form) / k["play"] - a * (50 * sec + k["sec_sparse"])
+            expect(abs(new / old - 1) < 2e-4, f"slot {slot} {form}: {new:.0f} against {old:.0f}")
+            more = enc.sparse_picture_t(plan, form) - enc.sparse_picture_t(
+                sps.Plan(entries=g["entries"], list_sectors=g["list_sectors"],
+                         pixel_sectors=g["pixel_sectors"], page_ops=g["page_ops"] + 3), form)
+            expect(abs(more + k["play"] * a * 3 * k["page_t"]) < 1e-6, f"slot {slot} {form}: page ops {more}")
+    print(f"    note: worst bench deviation {100 * worst:.2f} percent")
+
+
+@case(18, "sparse3 encode - decodes")
+def t18_sparse3_encode_decodes():
+    import nxv2sparse as sps
+    src = _raw_demo_src()
+    w, h = 320, 256
+    with tempfile.TemporaryDirectory() as td:
+        ex, _ = _quiet(enc._extract_source, str(src), w, h, 25.0, "00:00:00", "0.8", str(FFMPEG),
+                       None, raw=True, channels=2)
+        out = Path(td) / "s.vid"
+        rep, text = _quiet(enc._encode_sparse, ex, w, h, 25.0, out, sound="stereo")
+        scene_of, pals, _cuts = enc.sparse_scenes(ex)
+        tl = enc.sparse_timeline(ex["orig"], scene_of, "stereo", palettes=pals)
+        buf = out.read_bytes()
+        hdr = enc.unpack_header(buf)
+        cap = enc.raw_layout(w, h, 320)["cap_blocks"]
+        n = ex["nframes"]
+        expect(buf[12] == 0x73 and hdr["sparse"] and hdr["raw_width"] == w and hdr["height"] == h
+               and hdr["channels"] == 2 and hdr["frame_count"] == n == tl.frames
+               and hdr["per_frame_cap_blocks"] == cap == hdr["ring_start_margin_blocks"],
+               f"header {hdr}")
+        got = list(dec._iter_sparse_frames(buf, hdr))
+        expect(len(got) == n + 1 == len(tl.sections), f"{len(got)} sections, timeline {len(tl.sections)}")
+        full = enc.raw_layout(w, h, 320)["sectors"]
+        for i, ((pal, pic, sw, start, used), s) in enumerate(zip(got, tl.sections)):
+            count, kind = buf[start - 2], buf[start - 1]
+            want = {0: full, 1: full + 1, 2: len(s.picture) // 512, 3: 0}[s.kind]
+            expect(kind == s.kind and count == want and used == 512 * count and sw == (kind != 3),
+                   f"section {i}: kind {kind} count {count} used {used}, timeline {s.kind}")
+            if sw:
+                expect(np.array_equal(pic.reshape(w, h), s.idx.T), f"section {i}: picture differs")
+        expect(any(s.kind == sps.KIND_SPARSE for s in tl.sections), "no sparse picture in the clip")
+        expect(dec.validate(out) == [], f"validate {dec.validate(out)}")
+        expect(rep.mode == "sparse" and rep.sparse_sound == "stereo" and rep.sparse_hold == "hidden"
+               and rep.sparse_avg_fps == tl.avg_fps and rep.sparse_on_time == tl.on_time
+               and rep.sparse_left_out == tl.left_out and rep.total_bytes == len(buf)
+               and (rep.sparse_direct, rep.sparse_copper, rep.sparse_next_window,
+                    rep.sparse_screen_waits, rep.sparse_palette_waits)
+               == (tl.direct, tl.copper, tl.next_window, tl.screen_waits, tl.palette_waits)
+               and tl.direct + tl.copper + tl.next_window == tl.shown,
+               f"report {rep}")
+        _first_three_full(tl, list(scene_of), "encode")
+        expect("frames a second on average" in text, f"author line missing:\n{text}")
+
+
+@case(18, "sparse3 encode - short picture validates")
+def t18_sparse3_short_validates():
+    import nxv2sparse as sps
+    src = _raw_demo_src()
+    with tempfile.TemporaryDirectory() as td:
+        for w, h in ((320, 252), (320, 250)):
+            ex, _ = _quiet(enc._extract_source, str(src), w, h, 25.0, "00:00:00", "1.2", str(FFMPEG),
+                           None, raw=True, channels=2)
+            out = Path(td) / f"s{h}.vid"
+            _quiet(enc._encode_sparse, ex, w, h, 25.0, out, sound="stereo")
+            buf = out.read_bytes()
+            hdr = enc.unpack_header(buf)
+            kinds = [buf[start - 1] for *_x, start, _u in dec._iter_sparse_frames(buf, hdr)]
+            expect(sps.KIND_SPARSE in kinds, f"{w}x{h}: no sparse picture")
+            expect(dec.validate(out) == [], f"{w}x{h}: validate {dec.validate(out)}")
+            expect(len(list(dec.decode(out))) == hdr["frame_count"], f"{w}x{h}: decoded frame count")
+    # widening past the column gap at 320x136: an edge moving over a noisy picture
+    w, h = 320, 136
+    rng = np.random.default_rng(7)
+    pic = rng.integers(0, 256, (w, h), dtype=np.uint8)
+    s0 = sps.to_memory(pic, w, h)
+    nxt = pic.copy()
+    nxt[:, 60:62] ^= 0x11
+    plan = sps.plan_picture(s0, sps.to_memory(nxt, w, h, base=s0), height=h)
+    expect(plan is not None and plan.widened > 0, f"edge: plan {plan}")
+    full = (sps.KIND_FULL, pic.tobytes(), None)
+    buf, _ = _sparse_clip_bytes([(sps.KIND_NONE, b"", None), (sps.KIND_FULL_PAL, pic.tobytes(), bytes(512)),
+                                 full, full, (sps.KIND_SPARSE, sps.picture_bytes(plan), None)], w, h)
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "e.vid"
+        path.write_bytes(buf)
+        expect(dec.validate(path) == [], f"320x136 edge clip: validate {dec.validate(path)}")
+
+
+@case(18, "sparse3 timeline - prototype parity")
+def t18_sparse3_parity():
+    # policy P3 of the switch study (scratch extraction cache): rate and frames
+    # left out only, its switch rule differs (one field early allowance)
+    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex"
+    want = {"151": (21.8, 21), "152": (24.3, 4)}
+    paths = {c: cache / f"VIDEO_{c}_ex.npz" for c in want}
+    if not all(p.exists() for p in paths.values()):
+        skip(f"extraction cache absent: {cache}")
+    proto = dict(te=92.83, tb=16.539, tf=30052.0, armed={"stereo": 1.06177, "mono": 1.00747},
+                 play=1.0, page_t=0.0, pre_t=0.0, post_t=0.0, arm_t=0.0, poll_t=0.0,
+                 w2_t=None, path={}, pend_t=0.0, scr_t=0.0,
+                 sec_sparse=720.0, sec_full=430.0, sec_none=200.0)
+    for c, (fps, out) in want.items():
+        z = np.load(paths[c])
+        ex = dict(orig=z["orig"], chg=z["chg"], nframes=len(z["orig"]))
+        scene_of, pals, _ = enc.sparse_scenes(ex, 0.5)
+        tl = enc.sparse_timeline(ex["orig"], scene_of, "stereo", 0.5, palettes=pals,
+                                 costs=proto, palette_wait=False, leave_rule="switch")
+        print(f"    note: {c}: {tl.avg_fps:.2f} fps, {tl.left_out} left out "
+              f"(P3 {fps}, {out}); direct {tl.direct} copper {tl.copper} next {tl.next_window}")
+        expect(abs(tl.avg_fps - fps) <= 0.3 and abs(tl.left_out - out) <= 3,
+               f"{c}: {tl.avg_fps:.2f} fps, {tl.left_out} left out against P3 {fps}, {out}")
+
+
+def _videnc_base(out):
+    # refused before ffmpeg runs: any existing file stands in for input and ffmpeg
+    return ["videnc", str(LIB / "videnc.py"), str(out), "--ffmpeg", sys.executable]
+
+
+@case(18, "videnc - compressed route writes sparse")
+def t18_videnc_sparse():
+    import json
+    import videnc
+    src = _raw_demo_src()
+    with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+        for name, extra, ch, hold in (("a", [], 2, "hidden"),
+                                      ("b", ["--direct-sound", "mono", "--sparse-hold", "previous"],
+                                       1, "previous")):
+            out, rp = Path(td) / f"{name}.vid", Path(td) / f"{name}.json"
+            rc, text = _quiet(videnc.main, ["videnc", str(src), str(out), "--shape", "320x200",
+                                            "--duration", "0.4", "--start", "00:00:00",
+                                            "--ffmpeg", str(FFMPEG), "--report", str(rp)] + extra)
+            hdr = out.read_bytes()[:512]
+            r = json.loads(rp.read_text())
+            expect(rc == 0 and hdr[12] == 0x73 and hdr[6] == 1 and hdr[7] == 200 and hdr[9] == ch,
+                   f"{name}: flags {hdr[12]:#x} code {hdr[6]} height {hdr[7]} channels {hdr[9]}")
+            expect(r["mode"] == "sparse" and r["sparse_hold"] == hold
+                   and r["sparse_sound"] == ("stereo" if ch == 2 else "mono")
+                   and {"sparse_avg_fps", "sparse_on_time", "sparse_left_out", "sparse_forced_full",
+                        "sparse_worst_late", "sparse_left_out_frames"} <= set(r), f"{name}: report {r}")
+            expect("frames a second on average" in text and "compressed route" in text
+                   and "sparse" not in text.replace("--sparse-hold", ""), f"{name}:\n{text}")
+            expect(dec.validate(out) == [], f"{name}: validate {dec.validate(out)}")
+        msg = _exit_text(videnc.main, _videnc_base(Path(td) / "x.vid") + ["--direct", "--sparse-hold",
+                                                                         "previous"])
+        expect("--sparse-hold" in msg and "--direct" in msg, f"--sparse-hold with --direct: {msg!r}")
+
+
+@case(18, "videnc - 256x192 compressed refused")
+def t18_videnc_256_refused():
+    import videnc
+    with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+        out = Path(td) / "x.vid"
+        for shape in ("256x192", "classic", "256x144", "classic-wide"):
+            msg = _exit_text(videnc.main, _videnc_base(out) + ["--shape", shape])
+            expect(msg.startswith("error: --shape ") and "\n" not in msg and "--direct" in msg
+                   and "uncompressed" in msg and not out.exists(), f"--shape {shape}: {msg!r}")
+        for shape in ("320x300", "282x224"):
+            msg = _exit_text(videnc.main, _videnc_base(out) + ["--shape", shape])
+            expect(msg.startswith(f"error: --shape {shape}:") and "4-320" in msg and "\n" not in msg,
+                   f"--shape {shape}: {msg!r}")
+        msg = _exit_text(videnc.main, _videnc_base(out) + ["--width", "256", "--aspect", "1.6"])
+        expect("--direct" in msg and not out.exists(), f"--aspect at width 256: {msg!r}")
+        msg = _exit_text(enc.encode, "dummy.mp4", str(out), shape=(256, 192))
+        expect("256x192" in msg and "--direct" in msg, f"encode() 256x192: {msg!r}")
+
+
+@case(18, "videnc - delta options refused on sparse")
+def t18_videnc_delta_options():
+    import videnc
+    with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+        out = Path(td) / "x.vid"
+        for opt in (["--byte-cap", "0.5"], ["--stream-budget", "0.8"], ["--budget-target", "0.8"],
+                    ["--tile-slack", "0.5"], ["--kf-cadence", "2"], ["--no-merge"]):
+            msg = _exit_text(videnc.main, _videnc_base(out) + opt)
+            expect(msg.startswith(f"error: {opt[0]}:") and "\n" not in msg and "old compressed" in msg
+                   and not out.exists(), f"{opt[0]}: {msg!r}")
+        msg = _exit_text(videnc.main, _videnc_base(out) + ["--byte-cap", "0.5", "--no-merge"])
+        expect(msg.startswith("error: --byte-cap, --no-merge:"), f"two options in one line: {msg!r}")
+        for kw in (dict(stream_budget=0.8), dict(merge_gaps=False), dict(kf_cadence=2.0)):
+            _raises(ValueError, enc.encode, "dummy.mp4", str(out), shape=(320, 256), **kw)
+
+
+_BF = 18.92                                # 320x256 all-full best fit at 25, stereo
+_BF_TXT = f"{_BF:.2f}"
+_ROUTE_HEAVY = dict(n=14)                  # sparse plan under _BF, all-full plays it at _BF
+_ROUTE_STILL = dict(n=10, same=True)       # sparse plan above _BF
+
+
+@contextlib.contextmanager
+def _route_run(n=14, cut_every=None, same=False, seed=4, cuts=None):
+    """videnc.main over a synthetic 320x256 clip (no ffmpeg); yields
+    run(name, extra) -> (rc, stdout, out path, report dict, calls)."""
+    import json
+    import videnc
+    frames = _blocky(n, seed, same=same)
+    if cuts is None:
+        cuts = [] if cut_every is None else list(range(cut_every, n, cut_every))
+    calls = dict(extract=[], timeline=0, allfull=0)
+    rng = np.random.default_rng(1)
+
+    def fake(src, w, h, fps, start, dur, ffmpeg, dither, **kw):
+        ch = kw.get("channels", 2)
+        calls["extract"].append((w, h, float(fps), ch))
+        rate, _s, real, pad = enc.audio_layout(fps, ch, raw=True)
+        return dict(orig=frames[:, :h, :w], chg=np.zeros(n), channels=ch, rate=rate,
+                    audio_bytes=bytes(rng.integers(0, 256, n * real, dtype=np.uint8)),
+                    abytes_real=real, abytes_pad=pad, nframes=n)
+
+    real_tl = enc.sparse_timeline
+
+    def counted(*a, **kw):
+        calls["allfull" if kw.get("all_full") else "timeline"] += 1
+        return real_tl(*a, **kw)
+
+    saved = (enc._extract_source, enc.detect_scene_cuts, enc.sparse_timeline, videnc.probe_dimensions,
+             videnc._probe_stderr)
+    enc._extract_source, enc.detect_scene_cuts = fake, (lambda chg: list(cuts))
+    enc.sparse_timeline, videnc.probe_dimensions = counted, (lambda *a, **k: (320, 256))
+    # square-pixel 320x256 banner: "ffmpeg" here is the Python executable
+    videnc._probe_stderr = lambda *a, **k: "  Stream #0:0: Video: rawvideo, 320x256, 25 fps\n"
+    try:
+        with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+            def run(name, extra=()):
+                calls["extract"], calls["timeline"], calls["allfull"] = [], 0, 0
+                out, rp = Path(td) / f"{name}.vid", Path(td) / f"{name}.json"
+                rc, text = _quiet(videnc.main, ["videnc", str(LIB / "videnc.py"), str(out),
+                                                "--ffmpeg", sys.executable, "--report", str(rp),
+                                                *extra])
+                return rc, text, out, json.loads(rp.read_text()), dict(calls)
+            yield run
+    finally:
+        (enc._extract_source, enc.detect_scene_cuts, enc.sparse_timeline,
+         videnc.probe_dimensions, videnc._probe_stderr) = saved
+
+
+def _route_lines(text, head):
+    return [l.strip() for l in text.splitlines() if l.strip().startswith(head)]
+
+
+_ROUTE_BODY = (r"compressed plays this clip at (\d+\.\d+) frames a second on average, below the "
+               + _BF_TXT.replace(".", r"\.") + r" the uncompressed route gives it at 320x256")
+
+
+def _on_time_body(share_txt):
+    return (f"compressed shows {share_txt} in 100 frames of this clip on time, under the 10 in 100 "
+            f"the kit's default route accepts; the uncompressed route gives it {_BF:g} frames a "
+            f"second at 320x256")
+
+
+@contextlib.contextmanager
+def _on_time_at(share):
+    """Every compressed plan's on-time share set to share; all-full timelines untouched."""
+    real = enc.sparse_timeline
+
+    def at(*a, **kw):
+        tl = real(*a, **kw)
+        if not kw.get("all_full"):
+            tl.on_time = share
+        return tl
+    enc.sparse_timeline = at
+    try:
+        yield
+    finally:
+        enc.sparse_timeline = real
+
+
+# (width, height): (stereo, mono) automatic all-full rates at 25 (ALLFULL_SCALE 1.01)
+_ALLFULL_PINS = {(320, 256): (18.92, 20.27), (320, 192): (25.0, 25.0), (320, 240): (19.96, 21.37),
+                 (280, 224): (24.49, 25.0), (256, 192): (25.0, 25.0)}
+
+
+def _allfull_holds(w, h, r, form, scale, **kw):
+    st = enc.allfull_steady(w, h, r, form, scale=scale, **kw)
+    return st["late"] == 0 and st["left_out"] == 0
+
+
+@case(18, "allfull - rates legal")
+def t18_allfull_rates_legal():
+    for form, ch in (("stereo", 2), ("mono", 1)):
+        rates = enc.allfull_rates(25, form)
+        expect(rates[0] == 25.0 and all(a > b for a, b in zip(rates, rates[1:])),
+               f"{form}: not fastest first from 25: {rates[:4]}")
+        ss = [enc.audio_layout(r, ch, raw=True)[1] for r in rates]
+        bad = [(r, s) for r, s in zip(rates, ss) if (s * ch) % 512 in (510, 511)]
+        expect(not bad, f"{form}: pad rule broken by {bad}")
+        expect(len(set(ss)) == len(ss), f"{form}: repeated sample counts")
+        if form == "mono":
+            expect(1022 not in ss and 1023 not in ss and 1021 in ss and 1024 in ss,
+                   f"mono list around s 1022, 1023: {[s for s in ss if 1019 < s < 1026]}")
+        else:
+            expect(767 not in ss and 766 in ss and 768 in ss,
+                   f"stereo list around s 767: {[s for s in ss if 764 < s < 770]}")
+
+
+@case(18, "allfull - fastest pinned")
+def t18_allfull_fastest_pinned():
+    for (w, h), pins in _ALLFULL_PINS.items():
+        for form, pin in zip(("stereo", "mono"), pins):
+            got = enc.allfull_fastest(w, h, 25, form)
+            scan = next((r for r in enc.allfull_rates(25, form)
+                         if _allfull_holds(w, h, r, form, enc.ALLFULL_SCALE)), None)
+            print(f"    {w}x{h} {form}: fastest {got}, scan {scan}, pin {pin}")
+            expect(got == pin and scan == pin, f"{w}x{h} {form}: {got}, scan {scan}, pin {pin}")
+
+
+@case(18, "allfull - margin")
+def t18_allfull_margin():
+    expect((enc.ALLFULL_SCALE, enc.ALLFULL_PROBE_N, enc.ALLFULL_COARSE) == (1.01, 250, 8),
+           f"constants {(enc.ALLFULL_SCALE, enc.ALLFULL_PROBE_N, enc.ALLFULL_COARSE)}")
+    for (w, h), pins in _ALLFULL_PINS.items():
+        for form, pin in zip(("stereo", "mono"), pins):
+            for sc in (1.0, enc.ALLFULL_SCALE):
+                expect(_allfull_holds(w, h, pin, form, sc), f"{w}x{h} {form} {pin} x{sc} fails")
+            rates = enc.allfull_rates(25, form)
+            i = rates.index(pin)
+            if i:
+                st = enc.allfull_steady(w, h, rates[i - 1], form, scale=enc.ALLFULL_SCALE)
+                expect(st["late"] > 0, f"{w}x{h} {form} {rates[i - 1]}: no late picture")
+
+
+@case(18, "allfull - pick sound")
+def t18_allfull_pick_sound():
+    msg = _exit_text(enc.allfull_pick_sound, 320, 256, 25)
+    expect(msg.startswith("error:") and "stereo" in msg and "mono" in msg
+           and "320x256" in msg, f"320x256 auto: {msg!r}")
+    msg = _exit_text(enc.allfull_pick_sound, 280, 224, 25, "stereo")
+    expect(msg.startswith("error:") and "stereo" in msg, f"280x224 stereo: {msg!r}")
+    (rc, _st), text = _quiet(enc.allfull_pick_sound, 320, 192, 25)
+    expect(rc == "stereo" and "note:" not in text, f"320x192 auto: {rc} {text!r}")
+    (rc, _st), text = _quiet(enc.allfull_pick_sound, 280, 224, 25)
+    expect(rc == "mono" and "note:" in text and "mono" in text, f"280x224 auto: {rc} {text!r}")
+    form, st = enc.allfull_pick_sound(320, 192, 25, "mono")
+    expect(form == "mono" and st["late"] == 0 and st["left_out"] == 0, f"320x192 mono {st}")
+
+
+@case(18, "allfull - kw reach the price")
+def t18_allfull_kw():
+    # the stall budget (23.38 T a frame) is under one sample's T: it moves the paint, not the rate
+    off = enc.allfull_steady(320, 256, 18.92, "stereo")["worst_end"]
+    on = enc.allfull_steady(320, 256, 18.92, "stereo", stall_budget="measured")["worst_end"]
+    expect(on > off, f"stall_budget measured worst end {on}, off {off}")
+    base = enc.allfull_fastest(320, 256, 25, "stereo")
+    tf = enc.allfull_fastest(320, 256, 25, "stereo", transport_factor=1.05)
+    expect(tf is not None and tf < base, f"transport_factor 1.05 {tf}, 1.00 {base}")
+
+
+@contextlib.contextmanager
+def _allfull_clip(w, h, n=8, cuts=(3,)):
+    """A synthetic stereo clip (scenes cut at cuts) written all-full and raw
+    (_encode_raw, 320 surface) at 25 fps; yields (ex, timeline, all-full bytes,
+    raw bytes, report, stdout)."""
+    ex = _synthetic_ex(n, w, h)
+    real = enc.detect_scene_cuts
+    enc.detect_scene_cuts = lambda chg: list(cuts)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            a, r = Path(td) / "a.vid", Path(td) / "r.vid"
+            scene_of, pals, _ = enc.sparse_scenes(ex)
+            tl = enc.sparse_timeline(ex["orig"], scene_of, "stereo", palettes=pals, fps=25.0,
+                                     all_full=True)
+            rep, text = _quiet(enc._encode_sparse, ex, w, h, 25.0, a, sound="stereo", all_full=True)
+            _quiet(enc._encode_raw, ex, w, h, 25.0, r, surface="320", gate=False)
+            yield ex, tl, a.read_bytes(), r.read_bytes(), rep, text
+    finally:
+        enc.detect_scene_cuts = real
+
+
+def _raw_frames(buf, w, h, n):
+    """(palette sector or None, pixel bytes) of each frame of a raw 320-surface clip."""
+    hdr = enc.unpack_header(buf)
+    apad = enc.audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    sectors = enc.raw_layout(w, h, 320)["sectors"]
+    pos, out = 512, []
+    for _ in range(n):
+        tag = buf[pos + apad - 1]
+        pos += apad
+        pal = buf[pos:pos + 512] if tag else None
+        pos += 512 if tag else 0
+        out.append((pal, buf[pos:pos + w * h]))
+        pos += sectors * 512
+    expect(pos == len(buf), f"raw walk ends at {pos}, file {len(buf)}")
+    return out
+
+
+def _sections(buf):
+    """(kind, palette sector or None, picture bytes) of each section of a sparse clip."""
+    hdr = enc.unpack_header(buf)
+    apad = enc.audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    pos, out = 512, []
+    for _ in range(hdr["frame_count"] + 1):
+        count, kind = buf[pos + apad - 2], buf[pos + apad - 1]
+        pos += apad
+        pal = buf[pos:pos + 512] if kind == 1 else None
+        out.append((kind, pal, buf[pos + (512 if kind == 1 else 0):pos + 512 * count]))
+        pos += 512 * count
+    expect(pos == len(buf), f"section walk ends at {pos}, file {len(buf)}")
+    return out
+
+
+@case(18, "allfull - pixels equal raw")
+def t18_allfull_pixels():
+    for w, h in ((320, 192), (256, 192)):
+        with _allfull_clip(w, h) as (ex, tl, buf, raw, _rep, _text):
+            frames = _raw_frames(raw, w, h, ex["nframes"])
+            secs = _sections(buf)
+            shown = 0
+            for (kind, pal, pic), s in zip(secs[1:], tl.sections[1:]):
+                if kind == 3:
+                    continue
+                shown += 1
+                rpal, rpix = frames[s.src]
+                expect(pic[:w * h] == rpix, f"{w}x{h} frame {s.src}: pixels differ from raw")
+                expect(kind == 0 or pal == rpal, f"{w}x{h} frame {s.src}: palette differs from raw")
+            expect(shown == ex["nframes"], f"{w}x{h}: {shown} pictures of {ex['nframes']}")
+
+
+@case(18, "allfull - kinds")
+def t18_allfull_kinds():
+    for w, h in ((320, 192), (256, 192)):
+        with _allfull_clip(w, h, n=8, cuts=(3, 6)) as (ex, tl, buf, _raw, _rep, _text):
+            kinds = [k for k, _p, _x in _sections(buf)]
+            expect(kinds == [3, 1, 0, 0, 1, 0, 0, 1, 0] == [s.kind for s in tl.sections],
+                   f"{w}x{h}: kinds {kinds}")
+            hdr = enc.unpack_header(buf)
+            expect(buf[12] == 0x73 and buf[6] == 1 and hdr["raw_width"] == w and hdr["height"] == h
+                   and hdr["frame_count"] == ex["nframes"], f"{w}x{h}: header {hdr}")
+
+
+@case(18, "allfull - decodes")
+def t18_allfull_decodes():
+    for w, h in ((320, 192), (256, 192)):
+        with tempfile.TemporaryDirectory() as td, _allfull_clip(w, h) as (ex, tl, buf, _r, _rep, _t):
+            got = list(dec._iter_sparse_frames(buf, enc.unpack_header(buf)))
+            expect(len(got) == len(tl.sections), f"{w}x{h}: {len(got)} sections")
+            for i, ((_pal, pic, sw, _start, _used), s) in enumerate(zip(got, tl.sections)):
+                if sw:
+                    expect(np.array_equal(pic.reshape(w, h), s.idx.T), f"{w}x{h} section {i} differs")
+            p = Path(td) / "a.vid"
+            p.write_bytes(buf)
+            expect(dec.validate(p) == [], f"{w}x{h}: validate {dec.validate(p)}")
+
+
+def _section_sound(buf, real):
+    """The first real sound bytes of each section of a sparse clip."""
+    hdr = enc.unpack_header(buf)
+    apad = enc.audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    pos, out = 512, []
+    for _ in range(hdr["frame_count"] + 1):
+        out.append(buf[pos:pos + real])
+        pos += apad + 512 * buf[pos + apad - 2]
+    return out
+
+
+@case(18, "allfull - one-frame scene left out")
+def t18_allfull_one_frame_scene():
+    # scenes of 3, 1, 3 frames: the one-frame scene's picture is left out, its sound kept
+    with tempfile.TemporaryDirectory() as td, _allfull_clip(320, 192, n=7, cuts=(3, 4)) as (
+            ex, tl, buf, _raw, rep, _t):
+        kinds = [k for k, _p, _x in _sections(buf)]
+        expect(kinds == [3, 1, 0, 0, 3, 1, 0, 0] == [s.kind for s in tl.sections],
+               f"kinds {kinds}, timeline {[s.kind for s in tl.sections]}")
+        expect(tl.left_out == 1 and tl.left_out_frames == [3] and rep.sparse_left_out == 1
+               and tl.palette_waits == 0, f"left out {tl.left_out_frames}, report {rep.sparse_left_out}")
+        real = ex["abytes_real"]
+        snd = _section_sound(buf, real)
+        expect(all(snd[i + 1] == ex["audio_bytes"][i * real:(i + 1) * real] for i in range(7)),
+               "a section's sound differs from its source frame's")
+        got = list(dec._iter_sparse_frames(buf, enc.unpack_header(buf)))
+        expect(len(got) == 8 and not got[4][2], f"{len(got)} sections, section 4 switches {got[4][2]}")
+        p = Path(td) / "a.vid"
+        p.write_bytes(buf)
+        expect(dec.validate(p) == [], f"validate {dec.validate(p)}")
+
+
+@case(18, "allfull - run of one-frame scenes")
+def t18_allfull_one_frame_run():
+    with _allfull_clip(320, 192, n=9, cuts=(3, 4, 5, 6)) as (_ex, tl, buf, _raw, _rep, _t):
+        kinds = [k for k, _p, _x in _sections(buf)]
+        expect(kinds == [3, 1, 0, 0, 3, 3, 3, 1, 0, 0] and tl.left_out_frames == [3, 4, 5],
+               f"kinds {kinds}, left out {tl.left_out_frames}")
+
+
+@case(18, "allfull - one-frame first scene")
+def t18_allfull_one_frame_first():
+    # the opening scene is one frame: left out, the first shown picture is kind 1 with its palette
+    with _allfull_clip(320, 192, n=7, cuts=(1, 4)) as (ex, tl, buf, raw, _rep, _t):
+        secs = _sections(buf)
+        kinds = [k for k, _p, _x in secs]
+        frames = _raw_frames(raw, 320, 192, ex["nframes"])
+        expect(kinds == [3, 3, 1, 0, 0, 1, 0, 0] and tl.left_out_frames == [0]
+               and secs[2][1] == frames[1][0] and secs[2][2][:320 * 192] == frames[1][1],
+               f"kinds {kinds}, left out {tl.left_out_frames}")
+
+
+@case(18, "allfull - no back-to-back kind 1")
+def t18_allfull_no_back_to_back():
+    # random cut patterns (fixed seed), every frame a cut candidate, at 25 fps: 320x192 keeps up,
+    # 320x256 does not (frames left out for lateness too). No two shown pictures in a row are
+    # kind 1, none waits on a palette.
+    rng = np.random.default_rng(11)
+    n = 10
+    frames = _blocky(n, 3)
+    late_out = 0
+    for t in range(6):
+        cuts = sorted(int(c) for c in np.flatnonzero(rng.random(n) < (0.3 + 0.1 * t)) if c)
+        scene_of = np.searchsorted(cuts, np.arange(n), side="right")
+        lone = {k for k in range(n) if (k == 0 or scene_of[k - 1] != scene_of[k])
+                and (k == n - 1 or scene_of[k + 1] != scene_of[k])}
+        for h in (192, 256):
+            tl = _walk(frames[:, :h], list(scene_of), fps=25.0, all_full=True)
+            shown = [s for s in tl.sections[1:] if s.kind != 3]
+            pairs = [a.src for a, b in zip(shown, shown[1:]) if a.kind == b.kind == 1]
+            none = [s.src for s in tl.sections[1:] if s.kind == 3]
+            late_out += len(set(none) - lone)
+            expect(not pairs and tl.palette_waits == 0 and shown and shown[0].kind == 1
+                   and tl.left_out_frames == none and len(tl.sections) == n + 1,
+                   f"cuts {cuts} 320x{h}: kind 1 pairs at {pairs}, palette waits "
+                   f"{tl.palette_waits}, kinds {[s.kind for s in tl.sections]}")
+    expect(late_out > 0, "no frame left out for lateness in any pattern")
+
+
+@case(18, "allfull - rollback over frames left out late")
+def t18_allfull_rollback_late():
+    # 320x256 at 25 is over its rate: frame 5 (scene 4-5) is left out late after the kind 1 at
+    # frame 4; frame 6 opens scene 6, so the rollback removes and re-walks both frames
+    rel = []
+    real = enc.SparseClock.none
+
+    def none(self, release):
+        rel.append(round(release / self.P, 6))
+        return real(self, release)
+    enc.SparseClock.none = none
+    try:
+        with _allfull_clip(320, 256, n=8, cuts=(4, 6)) as (ex, tl, buf, _raw, rep, _t):
+            pass
+    finally:
+        enc.SparseClock.none = real
+    expect(rel[:4] == [2, 5, 4, 5], f"kind 3 releases {rel}: frame 5 left out late, then frame 4 by the rule")
+    kinds = [k for k, _p, _x in _sections(buf)]
+    shown = [k for k in kinds[1:] if k != 3]
+    expect(kinds == [3, 1, 0, 3, 0, 3, 3, 1, 0] == [s.kind for s in tl.sections]
+           and len(kinds) == ex["nframes"] + 1 and shown[0] == 1
+           and not any(a == b == 1 for a, b in zip(shown, shown[1:])), f"kinds {kinds}")
+    expect(tl.left_out_frames == [2, 4, 5] and rep.sparse_left_out == kinds[1:].count(3) == 3
+           and tl.palette_waits == 0 and rep.sparse_palette_waits == 0,
+           f"left out {tl.left_out_frames}, report {rep.sparse_left_out}, waits {tl.palette_waits}")
+    real_b = ex["abytes_real"]
+    snd = _section_sound(buf, real_b)
+    expect(all(snd[i + 1] == ex["audio_bytes"][i * real_b:(i + 1) * real_b] for i in range(8)),
+           "a section's sound differs from its source frame's")
+    expect(len(list(dec._iter_sparse_frames(buf, enc.unpack_header(buf)))) == 9, "decode")
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "a.vid"
+        p.write_bytes(buf)
+        expect(dec.validate(p) == [], f"validate {dec.validate(p)}")
+
+
+@case(18, "allfull - steady timeline agrees with the price")
+def t18_allfull_steady_agrees():
+    n = 40
+    frames = _blocky(n, 5, same=True)
+    pal = {0: enc.scene_palette(frames, 0, n)}
+    for kw in ({}, {"stall_budget": "measured"}, {"transport_factor": 1.03}):
+        tl = enc.sparse_timeline(frames, [0] * n, "stereo", palettes=pal, fps=18.92, all_full=True, **kw)
+        st = enc.allfull_steady(320, 256, 18.92, "stereo", n=n, **kw)
+        P = tl.period_t
+        worst = max((s.end - (s.src + 1) * P) / P for s in tl.sections if s.kind != 3)
+        expect(tl.late == st["late"] and tl.left_out == st["left_out"] == 0
+               and abs(worst - st["worst_end"]) < 1e-9 and (tl.late == 0) == ("transport_factor" not in kw),
+               f"{kw}: timeline late {tl.late} out {tl.left_out} worst {worst}, price {st}")
+
+
+def _allfull_lines(text, head="note:"):
+    return [l.strip() for l in text.splitlines() if l.strip().startswith(head)]
+
+
+@case(18, "allfull - author rate")
+def t18_allfull_author_rate():
+    with _route_run(n=6) as run:
+        rc, text, out, r, calls = run("a", ["--direct", "--shape", "320x240", "--fps", "16.67"])
+        hdr = out.read_bytes()[:512]
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 16.67 and hdr[12] == 0x73
+               and hdr[8] == 167 and calls["extract"] == [(320, 240, 16.67, 2)],
+               f"320x240 at 16.67: {r['mode']} {r['fps']} {calls}:\n{text}")
+        msg = _exit_text(run, "b", ["--direct", "--fps", "25"])
+        expect(msg.startswith("error: the uncompressed route cannot keep 320x256 on time at 25 fps "
+                              "with stereo or mono sound. 320x256 plays at up to ")
+               and "the tallest picture 320 wide at 25 fps is 320x" in msg
+               and msg.endswith("Use a lower --fps or a smaller shape, or leave --fps out for the "
+                                "fastest steady rate."), f"320x256 at 25: {msg!r}")
+        # the advice quotes what the automatic choice uses (ALLFULL_SCALE), not the x1.00 edge
+        st, mo = (enc.allfull_fastest(320, 256, 25, f) for f in ("stereo", "mono"))
+        expect((st, mo) == (18.92, 20.27)
+               and f"320x256 plays at up to {st:.2f} fps stereo, {mo:.2f} fps mono; the tallest "
+                   "picture 320 wide at 25 fps is 320x192 stereo, 320x203 mono." in msg
+               and not enc._allfull_holds(320, 204, 25, "mono", enc.ALLFULL_SCALE),
+               f"advice at the automatic margin: {msg!r}")
+        expect(msg in (ROOT / "manual" / "video.md").read_text(encoding="utf-8"),
+               "manual/video.md section 8 does not quote the refusal word for word")
+        # auto at a rate stereo's pad rule breaks and mono cannot hold: both named
+        msg = _exit_text(enc.allfull_pick_sound, 320, 256, 20.37, transport_factor=1.5)
+        expect(msg.startswith("error: the uncompressed route cannot keep 320x256 on time at 20.37 fps "
+                              "with mono sound; --direct-transport-factor 1.5. Stereo sound leaves no "
+                              "room for its pad bytes at 20.37 fps. 320x256 plays at up to "),
+               f"pad and mono: {msg!r}")
+        # stereo s 767 at 20.37: 1534 sound bytes leave 2 pad bytes
+        msg = _exit_text(run, "c", ["--direct", "--shape", "320x192", "--fps", "20.37",
+                                    "--direct-sound", "stereo"])
+        expect(msg == "error: the uncompressed route cannot carry stereo sound at 20.37 fps: a "
+                      "frame's sound leaves no room for its pad bytes. The nearest rates that can "
+                      "are 20.4 and 20.35 fps.", f"pad rule: {msg!r}")
+
+
+@case(18, "allfull - no fps")
+def t18_allfull_no_fps():
+    with _route_run(n=6) as run:
+        rc, text, out, r, calls = run("a", ["--direct"])
+        hdr = out.read_bytes()[:512]
+        note = ("note: uncompressed: 18.92 frames a second, the fastest rate up to 25 at which "
+                "320x256 keeps up")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 18.92 and hdr[9] == 2
+               and hdr[8] == 189 and calls["extract"] == [(320, 256, 18.92, 2)]
+               and note in _allfull_lines(text), f"no fps: {r['mode']} {r['fps']} {calls}:\n{text}")
+        start = [l for l in text.splitlines() if l.startswith("encoding ")]
+        expect(len(start) == 1 and "@ 18.92 fps" in start[0], f"start line {start}")
+
+
+@case(18, "allfull - consecutive cuts")
+def t18_allfull_cuts():
+    # one-frame scenes from frame 4: each is left out but the last (the clip's end follows it)
+    want = [3, 1, 0, 0, 0] + [3] * 9 + [1]
+    note = f"note: uncompressed leaves out 9{enc.ROUTE_NOTE_CUTS}"
+    with _route_run(n=14, cuts=list(range(4, 14))) as run:
+        for name, extra in (("a", ["--direct"]), ("b", ["--direct", "--shape", "320x192"])):
+            rc, text, out, r, _calls = run(name, extra)
+            kinds = [k for k, _p, _x in _sections(out.read_bytes())]
+            notes = [l for l in _allfull_lines(text) if l.endswith(enc.ROUTE_NOTE_CUTS)]
+            expect(rc == 0 and kinds == want and r["sparse_left_out"] == 9 and notes == [note]
+                   and r["sparse_palette_waits"] == 0, f"{extra}: kinds {kinds}, notes {notes}:\n{text}")
+
+
+@case(18, "allfull - cadence note")
+def t18_allfull_cadence():
+    want = ("note: this clip plays at 18.92 frames a second; at 25, 16.67 and 12.5 frames a second "
+            "nearly every frame shows for the same time, so steady motion is smoothest at those rates.")
+    expect(enc.cadence_note(18.92) == want, f"line {enc.cadence_note(18.92)!r}")
+    with _route_run(n=6) as run:
+        for extra, advised in ((["--direct"], True), (["--direct", "--shape", "320x192", "--fps", "25"], False),
+                               (["--direct", "--fps", "16.67"], False)):
+            rc, text, _out, _r, _calls = run("a", extra)
+            notes = [l for l in _allfull_lines(text) if l.startswith("note: this clip plays at")]
+            expect(rc == 0 and notes == ([want] if advised else []), f"{extra}: {notes}:\n{text}")
+
+
+@case(18, "allfull - surface option")
+def t18_allfull_surface():
+    with _route_run(n=6) as run:
+        msg = _exit_text(run, "a", ["--direct", "--shape", "256x192", "--direct-surface", "256"])
+        expect(msg == "error: --direct-surface 256: uncompressed clips play on the 320 wide screen; "
+                      "a 256 wide picture sits in its middle", f"256: {msg!r}")
+        for name, opt in (("b", "320"), ("c", "auto")):
+            rc, text, out, r, _calls = run(name, ["--direct", "--shape", "256x192", "--direct-surface", opt])
+            hdr = out.read_bytes()[:512]
+            expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 25.0 and hdr[12] == 0x73
+                   and hdr[6] == 1 and int.from_bytes(hdr[23:25], "little") == 256,
+                   f"--direct-surface {opt}: {r['mode']} flags {hdr[12]:#x} code {hdr[6]}:\n{text}")
+
+
+@case(18, "allfull - report")
+def t18_allfull_report():
+    with _route_run(n=6) as run:
+        rc, _text, _out, r, _calls = run("a", ["--direct", "--direct-sound", "mono"])
+        expect(rc == 0 and r["mode"] == "allfull" and r["route"] == "allfull" and r["fps"] == 20.27
+               and r["sparse_sound"] == "mono" and r["sparse_late"] == 0 and r["sparse_left_out"] == 0
+               and r["sparse_on_time"] == 1.0 and r["sparse_avg_fps"] == 20.27
+               and {"sparse_direct", "sparse_copper", "sparse_next_window", "sparse_screen_waits",
+                    "sparse_palette_waits"} <= set(r)
+               and r["sparse_direct"] + r["sparse_copper"] + r["sparse_next_window"] == 6,
+               f"report {r}")
+    with _allfull_clip(320, 192) as (_ex, tl, _b, _r, rep, _t):
+        expect(rep.sparse_late == tl.late and rep.mode == "allfull", f"report {rep.mode} late {rep.sparse_late}")
+    with tempfile.TemporaryDirectory() as td:
+        ex = _synthetic_ex(6, 320, 256)
+        rep, _ = _quiet(enc._encode_sparse, ex, 320, 256, 25.0, Path(td) / "s.vid", sound="stereo")
+        expect(rep.mode == "sparse" and rep.sparse_late > 0, f"sparse report late {rep.sparse_late}")
+
+
+@case(18, "videnc - raw wrapper")
+def t18_videnc_raw_wrapper():
+    import subprocess
+    src = _raw_demo_src()
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "r.vid"
+        r = subprocess.run([sys.executable, str(ROOT / "tests" / "videnc_raw_direct.py"), str(src),
+                            str(out), "--direct", "--shape", "256x192", "--fps", "25",
+                            "--start", "00:00:00", "--duration", "0.4", "--ffmpeg", str(FFMPEG)],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        text = r.stdout.decode("utf-8", "replace")
+        expect(r.returncode == 0, f"videnc_raw_direct failed:\n{text}")
+        h = out.read_bytes()[:512]
+        expect(h[12] == 0x13 and h[6] == 0, f"flags {h[12]:#x} code {h[6]}")
+
+
+@case(18, "route - best fit")
+def t18_route_best_fit():
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        got = [enc.uncompressed_best_fit(320, 256, 25, "auto"),
+               enc.uncompressed_best_fit(320, 256, 25, "mono"),
+               enc.uncompressed_best_fit(320, 192, 25, "auto"),
+               enc.uncompressed_best_fit(4, 4, 25, "auto")]
+    expect(got == [(18.92, "stereo"), (20.27, "mono"), (25.0, "stereo"), (25.0, "stereo")],
+           f"best fits {got}")
+    expect("note:" not in buf.getvalue(), f"notes printed: {buf.getvalue()!r}")
+
+
+@case(18, "route - resolve")
+def t18_route_resolve():
+    import io
+    import videnc
+    dflt = ("compressed", False, True)
+    for argv, want in (
+            ([], dflt),
+            (["--fps", "16.67", "--shape", "320x192", "--dither", "0.3", "--direct-sound",
+              "mono", "--start", "00:00:01", "--duration", "2"], dflt),
+            (["--direct"], ("uncompressed", True, False)),
+            (["--compressed"], ("compressed", True, False)),
+            (["--sparse-hold", "previous"], ("compressed", True, False)),
+            (["--sparse-hold=hidden"], ("compressed", True, False))):
+        got = videnc.resolve_route(argv)
+        expect(got == want, f"{argv}: {got}, want {want}")
+    # abbreviations are refused: the build reads options by their full names
+    for argv in (["--compr"], ["--sparse-h", "previous"]):
+        try:
+            with contextlib.redirect_stderr(__import__("io").StringIO()):
+                videnc.resolve_route(argv)
+            expect(False, f"{argv} accepted")
+        except SystemExit:
+            pass
+    expect(videnc.DEFAULT_ROUTE == "compressed", f"shipped DEFAULT_ROUTE {videnc.DEFAULT_ROUTE!r}")
+    msg = _exit_text(videnc.resolve_route, ["--compressed", "--direct"])
+    expect(msg.startswith("error: ") and "--compressed" in msg and "--direct" in msg
+           and "\n" not in msg, f"--compressed --direct: {msg!r}")
+    with tempfile.TemporaryDirectory() as td:
+        msg = _exit_text(videnc.main, _videnc_base(Path(td) / "x.vid") + ["--compressed", "--direct"])
+        expect("--compressed" in msg and "--direct" in msg, f"videnc --compressed --direct: {msg!r}")
+    # the route options of the earlier development kit are unknown options
+    for argv in (["--default-route", "uncompressed"], ["--no-route-fallback"], ["--default-r", "compressed"]):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            msg = _exit_text(videnc.resolve_route, argv)
+        expect(msg == "2" and "unrecognized arguments" in err.getvalue(), f"{argv}: {msg!r} {err.getvalue()!r}")
+    expect("--default-route" not in videnc.build_parser().format_help()
+           and "--no-route-fallback" not in videnc.build_parser().format_help(), "help names a removed option")
+
+
+@case(18, "route - default compressed falls back")
+def t18_route_default_falls_back():
+    import re
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, calls = run("a")
+        notes = _route_lines(text, "note: compressed")
+        m = re.fullmatch(r"note: " + _ROUTE_BODY + r"; encoding uncompressed\. --compressed keeps "
+                         r"it compressed\.", notes[0]) if len(notes) == 1 else None
+        expect(m and float(m.group(1)) < _BF, f"the note:\n{text}")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == _BF and r["route"] == "allfull"
+               and r["route_fallback"] is True and r["uncompressed_fps"] == _BF
+               and r["route_reason"] == "rate",
+               f"report {r['mode']} {r['fps']} {r.get('route')} {r.get('route_fallback')} "
+               f"{r.get('uncompressed_fps')} {r.get('route_reason')}")
+        hdr = out.read_bytes()[:512]
+        expect(hdr[12] == 0x73 and hdr[9] == 2 and dec.validate(out) == [],
+               f"all-full stereo file: flags {hdr[12]:#x} channels {hdr[9]}")
+        expect(calls["timeline"] >= 1 and calls["allfull"] == 1
+               and calls["extract"][-1] == (320, 256, _BF, 2), f"calls {calls}")
+        expect(not _route_lines(text, "note: uncompressed:")
+               and not _route_lines(text, "note: stereo sound"), f"no rate or sound note:\n{text}")
+        expect(not _route_lines(text, "warning: compressed"), f"no warning:\n{text}")
+        lines = [l.strip() for l in text.splitlines()]
+        advice = [i for i, l in enumerate(lines) if l == enc.cadence_note(_BF)]
+        expect(len(advice) == 1 and advice[0] > lines.index(notes[0]), f"cadence advice:\n{text}")
+        start = [l for l in text.splitlines() if l.startswith("encoding ")]
+        expect(len(start) == 1 and "compressed route" in start[0] and "kit default" in start[0],
+               f"start line {start}")
+
+
+@case(18, "route - fallback takes the uncompressed options")
+def t18_route_fallback_options():
+    opts = ["--direct-transport-factor", "1.1", "--stall-budget", "measured"]
+    kw = dict(transport_factor=1.1, stall_budget="measured")
+    best = enc.uncompressed_best_fit(320, 256, 25, "auto", **kw)
+    expect(best[0] < _BF, f"options move the best fit: {best}")
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, _c = run("a", opts)
+        expect(rc == 0 and r["mode"] == "allfull" and r["route_fallback"] is True
+               and r["fps"] == best[0] == r["uncompressed_fps"]
+               and "no effect" not in text, f"fallback {r['mode']} {r['fps']}:\n{text}")
+        rc, text2, out2, r2, _c = run("b", ["--direct"] + opts)
+        # the fake source's sound is random per extraction: header and pictures compared
+        pics = [[img for _p, img in dec.decode(p)] for p in (out, out2)]
+        expect(rc == 0 and out2.read_bytes()[:512] == out.read_bytes()[:512]
+               and len(pics[0]) == len(pics[1])
+               and all(np.array_equal(a, b) for a, b in zip(*pics)), "fallback differs from --direct")
+        rc, text3, _o, r3, _c = run("c", ["--compressed", "--direct-transport-factor", "1.1"])
+        expect(rc == 0 and r3["mode"] == "sparse" and "have no effect on a clip kept compressed"
+               in text3, f"--compressed:\n{text3}")
+        msg = _exit_text(run, "d", ["--compressed", "--stall-budget", "measured"])
+        expect(msg == "error: --stall-budget needs --direct", f"--compressed --stall-budget: {msg!r}")
+
+
+@case(18, "route - auto sound takes mono where stereo has no pad")
+def t18_route_auto_sound_pad():
+    # stereo s 767 at 20.37: 1534 sound bytes leave 2 pad bytes; mono leaves room
+    with _route_run(n=6) as run:
+        for extra in (["--compressed"], []):
+            rc, text, out, r, calls = run("a", extra + ["--shape", "320x64", "--fps", "20.37"])
+            expect(rc == 0 and out.read_bytes()[9] == 1 and r["sparse_sound"] == "mono"
+                   and all(c[3] == 1 for c in calls["extract"])
+                   and "note: stereo sound leaves no room for its pad bytes at 20.37 fps; "
+                       "encoding mono sound." in text, f"{extra}:\n{text}")
+        msg = _exit_text(run, "b", ["--compressed", "--shape", "320x64", "--fps", "20.37",
+                                    "--direct-sound", "stereo"])
+        expect(msg.startswith("error: the compressed route cannot carry stereo sound at 20.37"),
+               f"forced stereo: {msg!r}")
+
+
+@case(18, "videnc - author errors in one line")
+def t18_videnc_one_line_errors():
+    import videnc
+    with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+        td = Path(td)
+        out = td / "x.vid"
+        for extra, want in ((["--fps", "0"], "error: --fps must be above 0, got 0"),
+                            (["--fps", "-3"], "error: --fps must be above 0, got -3"),
+                            (["--aspect", "0"], "error: --aspect must be above 0, got 0")):
+            msg = _exit_text(videnc.main, _videnc_base(out) + extra)
+            expect(msg == want, f"{extra}: {msg!r}")
+        argv = ["videnc", str(LIB / "videnc.py")]
+        for dest, more, want in ((td, [], f"error: output {td} is a folder; give a file name"),
+                                 (td / "no" / "x.vid", [],
+                                  f"error: output {td / 'no' / 'x.vid'}: the folder {td / 'no'} does not exist"),
+                                 (out, ["--report", str(td)],
+                                  f"error: --report {td} is a folder; give a file name")):
+            msg = _exit_text(videnc.main, argv + [str(dest), "--ffmpeg", sys.executable] + more)
+            expect(msg == want, f"{dest}: {msg!r}")
+        expect(not list(td.iterdir()), f"files left: {list(td.iterdir())}")
+    # a write that fails mid-encode: one line, no partial clip left behind
+    with _route_run(n=6) as run:
+        real = enc._encode_sparse
+
+        def failing(ex, w, h, fps, out_path, **kw):
+            Path(out_path).write_bytes(b"partial")
+            raise OSError(28, "No space left on device")
+        enc._encode_sparse = failing
+        try:
+            msg = _exit_text(run, "f", ["--compressed", "--shape", "320x64"])
+        finally:
+            enc._encode_sparse = real
+        expect(msg.startswith("error: cannot write ") and msg.endswith("f.vid: No space left on device"),
+               f"disk full: {msg!r}")
+        rc, text, out, _r, _c = run("g", ["--compressed", "--shape", "320x64"])
+        files = sorted(p.name for p in out.parent.iterdir())
+        expect(rc == 0 and "f.vid" not in files and not any(n.endswith(".part") for n in files)
+               and "(compressed)" in text, f"files {files}:\n{text}")
+
+
+@case(18, "route - default compressed keeps sparse")
+def t18_route_default_keeps_sparse():
+    with _route_run(**_ROUTE_STILL) as run:
+        rc, text, out, r, _calls = run("a")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+               and r["route_fallback"] is False and r["uncompressed_fps"] == _BF
+               and r["route_reason"] is None and r["sparse_on_time"] >= enc.ROUTE_ON_TIME_MIN
+               and r["sparse_avg_fps"] >= _BF and out.read_bytes()[12] == 0x73,
+               f"report {r['mode']} {r.get('route')} {r['sparse_avg_fps']} {r['sparse_on_time']}")
+        expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:"),
+               f"no note:\n{text}")
+
+
+def _route_warns(extra):
+    import re
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, calls = run("a", extra)
+        w = _route_lines(text, "warning: compressed")
+        m = re.fullmatch(r"warning: " + _ROUTE_BODY + r"\.", w[0]) if len(w) == 1 else None
+        expect(m and m.group(1) == enc._route_fps_txt(r["sparse_avg_fps"], _BF)[0]
+               and float(m.group(1)) < _BF, f"the warning:\n{text}")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+               and r["route_fallback"] is False and r["uncompressed_fps"] == _BF
+               and r["route_reason"] is None and calls["allfull"] == 0
+               and out.read_bytes()[12] == 0x73 and all(c[2] == 25.0 for c in calls["extract"]),
+               f"{extra}: report {r['mode']} {r.get('route')}, extract {calls['extract']}")
+        expect(not _route_lines(text, "note: compressed"), f"{extra}: no fallback note:\n{text}")
+    # a plan above the best fit with 2 in 100 frames on time
+    with _route_run(**_ROUTE_STILL) as run, _on_time_at(0.02):
+        rc, text, out, r, calls = run("b", extra)
+        expect(_route_lines(text, "warning: compressed") == [f"warning: {_on_time_body('2')}."]
+               and not _route_lines(text, "note: compressed"), f"{extra}: on-time warning:\n{text}")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False
+               and r["route_reason"] is None and calls["allfull"] == 0
+               and out.read_bytes()[12] == 0x73, f"{extra}: on time: report {r['mode']}")
+    return text
+
+
+@case(18, "route - explicit compressed warns")
+def t18_route_explicit_warns():
+    text = _route_warns(["--compressed"])
+    start = [l for l in text.splitlines() if l.startswith("encoding ")]
+    expect(len(start) == 1 and "--compressed" in start[0], f"start line {start}")
+
+
+@case(18, "route - sparse-hold warns")
+def t18_route_sparse_hold_warns():
+    _route_warns(["--sparse-hold", "hidden"])
+
+
+@case(18, "route - on time falls back")
+def t18_route_on_time_falls_back():
+    with _route_run(**_ROUTE_STILL) as run, _on_time_at(0.02):
+        rc, text, out, r, calls = run("a")
+        note = f"note: {_on_time_body('2')}{enc.ROUTE_NOTE_RAW}"
+        expect(_route_lines(text, "note: compressed") == [note]
+               and not _route_lines(text, "warning:"), f"the note:\n{text}")
+        expect(rc == 0 and r["mode"] == "allfull" and r["route"] == "allfull" and r["fps"] == _BF
+               and r["route_fallback"] is True and r["uncompressed_fps"] == _BF
+               and r["route_reason"] == "on_time" and r["sparse_avg_fps"] == _BF
+               and calls["allfull"] == 1 and calls["extract"][-1] == (320, 256, _BF, 2)
+               and out.read_bytes()[12] == 0x73,
+               f"report {r['mode']} {r['fps']} {r.get('route_reason')}, calls {calls}")
+    # the rate condition is tested first and names the reason when both hold
+    with _route_run(**_ROUTE_HEAVY) as run, _on_time_at(0.02):
+        rc, text, _out, r, _calls = run("b")
+        notes = _route_lines(text, "note: compressed")
+        expect(rc == 0 and r["route_reason"] == "rate" and len(notes) == 1
+               and notes[0].startswith("note: compressed plays this clip at"), f"both:\n{text}")
+
+
+@case(18, "route - on time at the threshold")
+def t18_route_on_time_threshold():
+    expect(enc.ROUTE_ON_TIME_MIN == 0.10, f"ROUTE_ON_TIME_MIN {enc.ROUTE_ON_TIME_MIN}")
+    for share, want in ((0.02, "2"), (0.0, "0"), (0.094, "9"), (0.099, "9.9"), (0.0999, "9.9")):
+        got = enc.on_time_txt(share)
+        expect(got == want, f"{share}: {got!r}, want {want!r}")
+    # the warning and the plan line under it give one figure
+    with _route_run(**_ROUTE_STILL) as run, _on_time_at(0.096):
+        rc, text, _out, r, _calls = run("w", ["--compressed"])
+        plan = [l for l in text.splitlines() if "in 100 frames arrive on time" in l]
+        expect(rc == 0 and _route_lines(text, "warning: compressed") == [f"warning: {_on_time_body('9.6')}."]
+               and len(plan) == 1 and "; 9.6 in 100 frames arrive on time;" in plan[0],
+               f"0.096 kept: {plan}:\n{text}")
+    with _route_run(**_ROUTE_STILL) as run:
+        with _on_time_at(0.10):
+            rc, text, out, r, calls = run("a")
+            expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False
+                   and r["route_reason"] is None and calls["allfull"] == 0
+                   and not _route_lines(text, "note: compressed")
+                   and not _route_lines(text, "warning:"), f"0.10 stays:\n{text}")
+        with _on_time_at(0.099):
+            rc, text, out, r, calls = run("b")
+            note = f"note: {_on_time_body('9.9')}{enc.ROUTE_NOTE_RAW}"
+            expect(rc == 0 and r["mode"] == "allfull" and r["route_reason"] == "on_time"
+                   and _route_lines(text, "note: compressed") == [note], f"0.099 falls back:\n{text}")
+
+
+def _route_refused(name, attr, value, reason, clip=_ROUTE_HEAVY, extra=()):
+    """A no-route clip whose all-full encode is refused (enc.<attr> = value for
+    the run) stays compressed with one note naming reason; nothing announces
+    the uncompressed encode."""
+    import re
+    real = getattr(enc, attr)
+    with _route_run(**clip) as run:
+        setattr(enc, attr, value(real) if callable(value) else value)
+        try:
+            rc, text, out, r, _calls = run(name, extra)
+        finally:
+            setattr(enc, attr, real)
+        head, valid = out.read_bytes()[:16], dec.validate(out)
+    notes = _route_lines(text, "note:")
+    ok = len(notes) == 1 and re.fullmatch(
+        r"note: " + _ROUTE_BODY + ", but " + re.escape(reason) + r"; keeping it compressed\.",
+        notes[0]) is not None
+    expect(ok, f"{name}: notes {notes}, want {reason}:\n{text}")
+    expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse"
+           and r["route_fallback"] is False and r["uncompressed_fps"] == _BF
+           and r["route_reason"] is None and head[12] == 0x73 and valid == [],
+           f"{name}: report {r['mode']} {r.get('route')} {r.get('route_fallback')}")
+    expect(not any(l.strip().startswith(("error:", "raw direct:", "uncompressed:"))
+                   or "encoding uncompressed" in l for l in text.splitlines()),
+           f"{name}: the uncompressed encode announced:\n{text}")
+
+
+@case(18, "route - fallback refused by size keeps sparse")
+def t18_route_fallback_size():
+    # all-full heavy clip over 1,000,000 B, sparse 682,496 B; still over 500,000 B
+    too_long = f"this clip is too long for the uncompressed route at 320x256 and {_BF:g} frames a second"
+    _route_refused("size", "PLAYER_MAX_BYTES", 1_000_000, too_long)
+    # an explicit --direct still refuses on size
+    with _route_run(**_ROUTE_STILL) as run:
+        real = enc.PLAYER_MAX_BYTES
+        enc.PLAYER_MAX_BYTES = 500_000
+        try:
+            msg = _exit_text(run, "d", ["--direct", "--fps", "16.67"])
+        finally:
+            enc.PLAYER_MAX_BYTES = real
+    expect(msg.startswith("error: this uncompressed encode is") and "file ceiling" in msg,
+           f"--direct: {msg!r}")
+
+
+@case(18, "route - fallback refused on other grounds keeps sparse")
+def t18_route_fallback_generic():
+    # any other all-full refusal (here the sound guarantee) keeps sparse with its first sentence
+    real = enc._sparse_guarantee
+
+    def refuse(c, form, field_t=0.0, route="compressed"):
+        if route == "uncompressed":
+            raise SystemExit(f"error: the {route} route cannot keep {form} sound fed. More.")
+        return real(c, form, field_t, route)
+    with _route_run(**_ROUTE_HEAVY) as run:
+        enc._sparse_guarantee = refuse
+        try:
+            rc, text, out, r, _calls = run("g")
+        finally:
+            enc._sparse_guarantee = real
+    want = (f", but the uncompressed route cannot write this clip at 320x256 and {_BF:g} frames a "
+            f"second (the uncompressed route cannot keep stereo sound fed){enc.ROUTE_NOTE_KEPT}")
+    notes = _route_lines(text, "note: compressed")
+    expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False
+           and len(notes) == 1 and notes[0].endswith(want), f"generic refusal: {notes}:\n{text}")
+
+
+@case(18, "route - pad rule refused up front")
+def t18_route_pad_rule():
+    # stereo s 767 at 20.37 leaves 2 pad bytes: a plain refusal before extraction
+    with _route_run(**_ROUTE_STILL) as run:
+        msg = _exit_text(run, "p", ["--compressed", "--fps", "20.37", "--direct-sound", "stereo"])
+        expect(msg == "error: the compressed route cannot carry stereo sound at 20.37 fps: a frame's "
+                      "sound leaves no room for its pad bytes. The nearest rates that can are 20.4 "
+                      "and 20.35 fps.", f"stereo: {msg!r}")
+        rc, text, out, r, calls = run("m", ["--compressed", "--fps", "20.37", "--direct-sound", "mono"])
+        expect(rc == 0 and r["mode"] == "sparse" and r["sparse_sound"] == "mono", f"mono: {text}")
+
+
+@case(18, "route - equal rate keeps sparse")
+def t18_route_equal_rate():
+    # RAW_RATES write 50/3 as 16.67: a plan at the same rate is not below it
+    with _route_run(**_ROUTE_STILL) as run:
+        for name, extra in (("e1", ["--fps", "16.67"]), ("e2", ["--fps", "16.67", "--compressed"])):
+            rc, text, out, r, _calls = run(name, extra)
+            expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False
+                   and r["sparse_left_out"] == 0 and out.read_bytes()[12] == 0x73,
+                   f"{name}: report {r['mode']} {r.get('route_fallback')} left {r['sparse_left_out']}")
+            expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:"),
+                   f"{name}: quiet:\n{text}")
+        # a 25 fps plan averaging under the 2-place best fit by less than ROUTE_RATE_TOL
+        counted = enc.sparse_timeline
+
+        def at_best(*a, **kw):
+            tl = counted(*a, **kw)
+            tl.avg_fps = _BF - 0.008
+            return tl
+        enc.sparse_timeline = at_best
+        try:
+            for name, extra in (("e3", []), ("e4", ["--compressed"])):
+                rc, text, out, r, _calls = run(name, extra)
+                expect(rc == 0 and r["mode"] == "sparse" and r["route_fallback"] is False,
+                       f"{name}: report {r['mode']} {r.get('route_fallback')}")
+                expect(not _route_lines(text, "note: compressed") and not _route_lines(text, "warning:"),
+                       f"{name}: quiet:\n{text}")
+        finally:
+            enc.sparse_timeline = counted
+    for avg, best, below in ((25 * 2 / 3, 16.67, False), (16.665, 16.67, False), (16.65, 16.67, True),
+                             (12.495, 12.5, False), (12.48, 12.5, True), (24.995, 25, False),
+                             (24.98, 25, True), (25.0, 25, False)):
+        expect(enc._route_below(avg, best) is below, f"{avg} against {best}: below {not below}")
+
+
+@case(18, "route - rate text")
+def t18_route_rate_text():
+    for avg, best, want in ((16.6675, 16.67, ("16.668", "16.670")), (14.29, 16.67, ("14.29", "16.67")),
+                            (12.4999, 12.5, ("12.4999", "12.5000")), (24.99, 25, ("24.99", "25.00")),
+                            (14.3, 25, ("14.3", "25.0")), (16.66, 16.67, ("16.66", "16.67"))):
+        got = enc._route_fps_txt(avg, best)
+        expect(got == want and float(got[0]) < float(got[1])
+               and len(got[0].split(".")[1]) == len(got[1].split(".")[1]),
+               f"{avg} against {best}: {got}, want {want}")
+
+
+@case(18, "route - cadence note")
+def t18_route_cadence_note():
+    want = ("note: this clip plays at 20.00 frames a second; at 25, 16.67 and 12.5 frames a second "
+            "nearly every frame shows for the same time, so steady motion is smoothest at those rates.")
+    expect(enc.cadence_note(20) == want, f"line {enc.cadence_note(20)!r}")
+    expect(all(enc.cadence_note(r) is None for r in enc.RAW_RATES), "even rates advised")
+    with _route_run(**_ROUTE_STILL) as run:
+        for fps, advised in (("20", True), ("25", False), ("16.67", False), ("12.5", False)):
+            rc, text, out, r, _calls = run(f"c{fps}", ["--direct", "--shape", "320x192", "--fps", fps])
+            notes = [l for l in _route_lines(text, "note: this clip plays at")]
+            expect(rc == 0 and r["mode"] == "allfull" and notes == ([want] if advised else []),
+                   f"--direct --fps {fps}: {notes}:\n{text}")
+        # compressed clips get no cadence note
+        rc, text, out, r, _calls = run("s", ["--compressed", "--shape", "320x192", "--fps", "20"])
+        expect(rc == 0 and r["mode"] == "sparse" and not _route_lines(text, "note: this clip plays at"),
+               f"compressed: {r['mode']}:\n{text}")
+
+
+def _typed_warning(avg_txt, ot_txt, fps_txt, shape="320x256", fit=_BF):
+    tail = (f" (its fastest steady rate there is {fit:g}). Leave --fps out to let the encoder "
+            f"choose, give --fps {fit:g}, or use a smaller shape." if fit else
+            f" or at any steady rate below it. Leave --fps out to let the encoder choose, or use "
+            f"a smaller shape.")
+    return (f"warning: this clip cannot keep the {fps_txt} frames a second asked for: compressed "
+            f"plays it at {avg_txt} frames a second on average with {ot_txt} in 100 frames on "
+            f"time, and the uncompressed route cannot hold {shape} at {fps_txt}{tail}")
+
+
+@case(18, "route - typed rate never changed: kept compressed with a warning")
+def t18_route_typed_kept_warns():
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, calls = run("a", ["--fps", "25"])
+        avg_txt = enc._route_fps_txt(r["sparse_avg_fps"], 25.0)[0]
+        want = _typed_warning(avg_txt, enc.on_time_txt(r["sparse_on_time"]), "25")
+        expect(_route_lines(text, "warning:") == [want] and not _route_lines(text, "note: compressed"),
+               f"want {want!r}:\n{text}")
+        expect(rc == 0 and r["mode"] == "sparse" and r["route"] == "sparse" and r["fps"] == 25.0
+               and r["route_fallback"] is False and r["route_reason"] == "fps"
+               and r["uncompressed_fps"] == _BF and calls["allfull"] == 0
+               and all(c[2] == 25.0 for c in calls["extract"])
+               and enc.unpack_header(out.read_bytes()[:512])["fps_x10"] == 250,
+               f"report {r['mode']} {r['fps']} {r.get('route_reason')}, calls {calls}")
+    # on-time trigger: the same warning, the plan's own figures
+    with _route_run(**_ROUTE_STILL) as run, _on_time_at(0.02):
+        rc, text, out, r, calls = run("b", ["--fps", "25"])
+        avg = r["sparse_avg_fps"]
+        avg_txt = (enc._route_fps_txt(avg, 25.0)[0] if enc._route_below(avg, 25.0) else f"{avg:.1f}")
+        expect(rc == 0 and r["mode"] == "sparse" and calls["allfull"] == 0
+               and _route_lines(text, "warning:") == [_typed_warning(avg_txt, "2", "25")],
+               f"on time:\n{text}")
+    # nothing uncompressed holds at all: no untyped fallback either, so no warning
+    real = enc.uncompressed_best_fit
+    enc.uncompressed_best_fit = lambda *a, **k: None
+    try:
+        with _route_run(**_ROUTE_HEAVY) as run:
+            rc, text, out, r, calls = run("c", ["--fps", "25"])
+    finally:
+        enc.uncompressed_best_fit = real
+    expect(rc == 0 and r["mode"] == "sparse" and r["uncompressed_fps"] is None
+           and not _route_lines(text, "warning:"), f"no fit:\n{text}")
+    expect(enc.typed_rate_warning(17.3, 0.5, 25.0, "320x256", None).endswith(
+        " or at any steady rate below it. Leave --fps out to let the encoder choose, or use a "
+        "smaller shape."), "no-fit text")
+
+
+@case(18, "route - typed rate falls back only at that rate")
+def t18_route_typed_falls_back():
+    with _route_run(**_ROUTE_HEAVY) as run, _on_time_at(0.02):
+        rc, text, out, r, calls = run("a", ["--fps", "16.67"])
+        note = (f"note: compressed shows 2 in 100 frames of this clip on time, under the 10 in 100 the "
+                f"kit's default route accepts; the uncompressed route keeps 320x256 at the 16.67 "
+                f"frames a second asked for{enc.ROUTE_NOTE_RAW}")
+        expect(_route_lines(text, "note: compressed") == [note] and not _route_lines(text, "warning:"),
+               f"the note names the rate kept:\n{text}")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 16.67 and r["route_fallback"] is True
+               and r["route_reason"] == "on_time" and r["uncompressed_fps"] == 16.67
+               and calls["extract"][-1] == (320, 256, 16.67, 2), f"report {r}, calls {calls}")
+        rc, text2, out2, r2, _c = run("b", ["--direct", "--fps", "16.67"])
+        pics = [[img for _p, img in dec.decode(p)] for p in (out, out2)]
+        expect(rc == 0 and out2.read_bytes()[:512] == out.read_bytes()[:512]
+               and len(pics[0]) == len(pics[1])
+               and all(np.array_equal(a, b) for a, b in zip(*pics)), "fallback differs from --direct")
+    # 320x192 holds 25: a plan below it falls back at 25, the rate note naming it
+    with _route_run(**_ROUTE_HEAVY) as run:
+        real = enc.sparse_timeline
+
+        def slow(*a, **kw):
+            tl = real(*a, **kw)
+            if not kw.get("all_full"):
+                tl.avg_fps = 20.0
+            return tl
+        enc.sparse_timeline = slow
+        try:
+            rc, text, out, r, calls = run("c", ["--fps", "25", "--shape", "320x192"])
+        finally:
+            enc.sparse_timeline = real
+        notes = _route_lines(text, "note: compressed")
+        expect(len(notes) == 1 and notes[0].endswith(
+                   f", below the 25.0 asked for; the uncompressed route keeps 320x192 at 25 frames a "
+                   f"second{enc.ROUTE_NOTE_RAW}"), f"rate note:\n{text}")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == 25.0 and r["route_reason"] == "rate"
+               and calls["extract"][-1][:3] == (320, 192, 25.0), f"report {r}, calls {calls}")
+
+
+@case(18, "route - typed rate with a fine plan stays compressed quietly")
+def t18_route_typed_fine():
+    with _route_run(**_ROUTE_HEAVY) as run:
+        # 320x256 holds 16.67 uncompressed; the plan keeps it
+        rc, text, out, r, calls = run("a", ["--fps", "16.67"])
+        expect(rc == 0 and r["mode"] == "sparse" and r["route_reason"] is None
+               and r["uncompressed_fps"] == 16.67 and calls["allfull"] == 0
+               and not _route_lines(text, "warning:") and not _route_lines(text, "note: compressed"),
+               f"16.67:\n{text}")
+        # 25 does not hold uncompressed; a plan at 25 needs no warning
+        counted = enc.sparse_timeline
+
+        def at_rate(*a, **kw):
+            tl = counted(*a, **kw)
+            if not kw.get("all_full"):
+                tl.avg_fps, tl.on_time = 25.0, 1.0
+            return tl
+        enc.sparse_timeline = at_rate
+        try:
+            rc, text, out, r, calls = run("b", ["--fps", "25"])
+        finally:
+            enc.sparse_timeline = counted
+        expect(rc == 0 and r["mode"] == "sparse" and r["route_reason"] is None
+               and r["uncompressed_fps"] == _BF and not _route_lines(text, "warning:"),
+               f"25:\n{text}")
+
+        # below 25 but above the uncompressed fit: nothing better exists, no warning
+        def above_fit(*a, **kw):
+            tl = counted(*a, **kw)
+            if not kw.get("all_full"):
+                tl.avg_fps, tl.on_time = 24.0, 0.8
+            return tl
+        enc.sparse_timeline = above_fit
+        try:
+            rc, text, out, r, calls = run("c", ["--fps", "25"])
+        finally:
+            enc.sparse_timeline = counted
+        expect(rc == 0 and r["mode"] == "sparse" and r["route_reason"] is None
+               and not _route_lines(text, "warning:") and "encoding 320x256 @ 25 fps -> " in text,
+               f"24 against 25:\n{text}")
+
+
+@case(18, "route - no typed rate unchanged and raw options kept compressed are named")
+def t18_route_untyped_and_raw_options():
+    with _route_run(**_ROUTE_HEAVY) as run:
+        rc, text, out, r, _c = run("a")
+        expect(rc == 0 and r["mode"] == "allfull" and r["fps"] == _BF and r["route_reason"] == "rate",
+               f"no --fps: {r['mode']} {r['fps']}")
+    # options for the uncompressed limits on a clip the default route keeps compressed: named
+    with _route_run(**_ROUTE_STILL) as run:
+        rc, text, out, r, _c = run("b", ["--fps", "16.67", "--stall-budget", "measured"])
+        expect(rc == 0 and r["mode"] == "sparse" and _route_lines(text, "note: --stall-budget") == [
+            "note: --stall-budget applied only to the uncompressed comparison; the clip stays "
+            "compressed, where it has no effect."], f"kept compressed:\n{text}")
 
 
 def main():

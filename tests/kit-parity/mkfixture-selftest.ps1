@@ -47,5 +47,11 @@ for ($c = 33; $c -le 126; $c++) {
 Assert-True ($same.Count -eq 0) "FONT.psf, FONT1.bdf and src/font.chr differ on every glyph 33-126 (same: $($same -join ' '))"
 Assert-True ((($psf[(4 + 256)..(4 + 263)]) -join ',') -eq '0,0,0,0,0,0,0,0' -and $bdf[32] -eq '0,0,0,0,0,0,0,0') 'glyph 32 blank in both'
 Assert-True ((Get-Item "$out/VIDEO/001.mp4").Length -gt 1000) '001.mp4 written'
+# 16:15 pixels as the encoder probes them: the full shape takes the clips uncropped and unscaled
+$probe = 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import videnc; print(videnc.probe_sample_aspect(Path(sys.argv[2]), Path(sys.argv[3])))'
+foreach ($clip in '001.mp4', '002.mkv') {
+    $sar = & $pyc[0] @pyRest -c $probe (Join-Path $root 'authoring-kit/lib') $ffmpeg "$out/VIDEO/$clip"
+    Assert-True ("$sar".Trim() -eq '16/15') "$clip has 16:15 pixels (probed $sar)"
+}
 Assert-True (-not (Test-Path "$out/_frames")) 'frame scratch removed'
 Write-Output "mkfixture-selftest: $checks checks passed"

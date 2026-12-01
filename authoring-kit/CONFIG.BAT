@@ -103,26 +103,41 @@ SET INTRONEX=intro.nex
 
 REM NXV v2 video shape for VIDEO\NNN.mp4 encoding (lib\videnc). Blank = full
 REM (320x256 full-screen). Set a preset - full, 16:9, scope, classic,
-REM classic-wide - or an explicit WIDTHxHEIGHT (width 256 or 320, any height,
-REM e.g. 320x150), or a bare display-aspect number (e.g. 2.35) for a derived
-REM free height at 320 wide. Smaller shapes come out at higher quality for
-REM the same data rate - see docs\video.html for which shape a clip wants.
+REM classic-wide - or an explicit WIDTHxHEIGHT (width 4-320 in steps of 4,
+REM height 1-256, e.g. 320x150), or a bare display-aspect number (e.g. 2.35)
+REM for a derived free height at 320 wide. Smaller shapes keep up better on
+REM either route - see docs\video.html for which shape a clip wants.
+REM classic, classic-wide and 256x1-192 are encoded uncompressed.
 SET VIDASPECT=
 
-REM Frames per second for encoded cutscenes. Blank = 25. Audio floor: 10.17
+REM Frames per second for encoded cutscenes. Blank = 25 for a compressed
+REM clip; an uncompressed clip takes the fastest steady rate up to 25 that
+REM its shape keeps. Set, the rate is never changed: a clip with no route
+REM stays compressed at it, or goes uncompressed only where its shape keeps
+REM it; kept compressed, it warns where, with no rate set, it would have
+REM gone uncompressed.
+REM A --direct clip whose shape cannot keep it is refused. Audio floor: 10.17
 REM or more, so 12.5 is available with sound (see docs\video.html).
 SET VIDFPS=
 
 REM Extra videnc options applied to every encode (e.g.
-REM --dither 0.3 to soften the blue-noise dither below its 0.5 default,
-REM or --dither-mode mixture for the opt-in Yliluoma mixture dither).
-REM --tile-slack (off by default) belongs in VIDOPTS_NNN rather than
-REM here: --tile-slack 0.5 helps a clip with sustained motion - pans and
-REM zooms - and does nothing for quiet material. See
-REM docs\reference\video-format.html "Tile slack".
+REM --dither 0.3 to soften the blue-noise dither below its 0.5 default; a
+REM lower dither also keeps more compressed frames on time).
 REM --prefilter (off by default) is the one to try on a grainy or noisy
 REM source: it denoises lightly before scaling, trading a little texture
-REM for picture quality elsewhere.
+REM for fewer changed pixels on the compressed route.
+REM The route: --compressed or --direct (uncompressed). With neither, the
+REM kit default: compressed, uncompressed where that plays more frames a
+REM second or compressed shows under 10 in 100 frames on time (the build
+REM prints a note).
+REM A clip's own VIDOPTS_NNN wins over VIDOPTS for that clip, the route
+REM included: --compressed here and --direct in VIDOPTS_NNN gives that
+REM clip the uncompressed route. Except: --compressed in VIDOPTS_NNN with a
+REM 256-wide shape of 192 lines or fewer from VIDASPECT or VIDOPTS stops
+REM the build; give that clip its own 320-wide --shape.
+REM Options of the old compressed format (--tile-slack, --stream-budget,
+REM --budget-target, --byte-cap, --kf-cadence, --no-merge) are dropped
+REM with a notice.
 REM Recommended settings per kind of clip: docs\video.html "The presets".
 REM Full list: docs\reference\video-format.html, or run the encoder with --help.
 SET VIDOPTS=
@@ -133,6 +148,5 @@ REM the shape, whichever of --shape/--width/--aspect you set. The encode
 REM pass echoes each VIDOPTS_NNN it applies. Set them in <GAME>\<GAME>.CFG;
 REM vidtune saves its per-video overrides there, which wins over this file
 REM (STARTER\STARTER.CFG holds worked examples for the demo clips).
-REM The encoder derives each clip's data budget and prints what it chose;
-REM set --stream-budget only to override that - see
-REM docs\reference\video-delivery.html "Streaming, resident and direct delivery".
+REM How clips play and what memory they take:
+REM docs\reference\video-delivery.html.

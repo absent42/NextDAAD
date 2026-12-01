@@ -13,6 +13,7 @@ import functools
 
 import numpy as np
 
+import nxv2enc
 from PySide6.QtCore import QEvent, QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
@@ -49,6 +50,12 @@ ZOOMS = (1, 2, 3, 4, 5)
 DEFAULT_ZOOM = 2
 _WHEEL_NOTCH = 120      # angleDelta units per mouse wheel notch
 _ZOOM_KEYS = {Qt.Key_1: 1, Qt.Key_2: 2, Qt.Key_3: 3, Qt.Key_4: 4, Qt.Key_5: 5}
+
+
+def display_size(w, h, scale):
+    """(width, height) a w x h frame is drawn at, zoom scale: every frame here (encoded, and
+    source as extract_source shapes it) is Next pixels, shown 16:15 wide as the Next does."""
+    return round(w * scale * nxv2enc.PIXEL_ASPECT), h * scale
 
 
 def _join_threads(threads, *_):
@@ -959,10 +966,9 @@ class PreviewPane(QWidget):
         self._last_buffer = arr
         h, w = arr.shape[0], arr.shape[1]
         image = QImage(arr.data, w, h, w * 3, QImage.Format_RGB888)
-        pixmap = QPixmap.fromImage(image)
-        if self.scale != 1:
-            pixmap = pixmap.scaled(w * self.scale, h * self.scale,
-                                    Qt.KeepAspectRatio, Qt.FastTransformation)
+        # Display only: one transform for every mode, so Flicker and Heatmap stay aligned.
+        pixmap = QPixmap.fromImage(image).scaled(*display_size(w, h, self.scale),
+                                                 Qt.IgnoreAspectRatio, Qt.FastTransformation)
         self._image_label.setPixmap(pixmap)
         # Beyond the view the label outgrows it and the view scrolls.
         self._image_label.setMinimumSize(max(64, pixmap.width()),

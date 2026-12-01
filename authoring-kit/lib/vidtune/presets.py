@@ -1,4 +1,4 @@
-"""Route presets, the prefilter modifier, and the anti-banding ladder.
+"""Route presets and the prefilter modifier.
 
 Pure logic - no Qt - so the semantics below can be tested without a
 widget. The Qt surface lives in presetrow.py.
@@ -8,17 +8,14 @@ CONTENT AUTHORITY is the manual's Video page, section 4 "The presets" -
 from it; if a preset changes there, this file follows. That page is
 GENERATED, so edit it at its repo source, not in the kit.
 
-The six things in that doc are three different kinds of object, and this
-module keeps them apart:
+Two kinds of object, kept apart:
 
-  ROUTES    presets 3/2/1/5 - a complete answer for a class of footage,
-            mutually exclusive, each with optional framing VARIANTS
-            (the same routing decision at other crops)
-  MODIFIER  preset 4 - `--prefilter`, added ON TOP of whichever route is
-            in use. It is already a real Knob, so there is no separate
-            state for it here; MODIFIER_KNOB just names it.
-  LADDER    preset 6 - an ordered workflow to walk when a compressed
-            encode bands, not a setting.
+  ROUTES    a complete answer for a class of footage, mutually
+            exclusive, each with optional framing VARIANTS (the same
+            routing decision at other crops)
+  MODIFIER  `--prefilter`, added ON TOP of whichever route is in use.
+            It is already a real Knob, so there is no separate state for
+            it here; MODIFIER_KNOB just names it.
 
 Nothing here writes anything. A preset stamps panel values and stops;
 Accept already turns those into `VIDOPTS_NNN` via `deviations()`, so
@@ -31,8 +28,8 @@ from dataclasses import dataclass, field
 # stamping its own values. Without the reset, leftovers from a previous
 # route persist (a stale `--fps 12.5` surviving a switch to a preset
 # that never mentions fps) and the preset does not mean what it says.
-ROUTE_KNOBS = ("shape", "width", "aspect", "fps", "tile_slack", "direct",
-               "direct_sound")
+ROUTE_KNOBS = ("shape", "width", "aspect", "fps", "dither", "direct",
+               "compressed", "direct_sound", "sparse_hold")
 
 # Explicitly NOT reset by a route: the modifier is orthogonal to routing,
 # and trim belongs to the clip, not the route. Listed rather than merely
@@ -58,11 +55,11 @@ class Route:
     variants: tuple = ()              # the same route at other crops
 
 
-# Transcribed from authoring-kit/docs/video.html section 4. Preset 1 is
-# "nothing at all - the kit defaults are the right answer", which is why
-# its values are empty: applying it IS the reset. Direct shapes and rates
-# follow the raw gate (tests/raw_presets.py prints its verdicts).
-# Menu order: the opening route first, then action, quiet, cutscene.
+# Transcribed from authoring-kit/docs/video.html section 4. Quiet scene is
+# the kit defaults plus compressed: applying it is the reset with the
+# route made explicit. Direct shapes, rates and sound forms follow the
+# all-full gate (nxv2enc.allfull_pick_sound, uncompressed_best_fit).
+# Menu order: Auto (kit default) first (AUTO_ROUTE), then full rate, action, quiet, cutscene.
 ROUTES = (
     Route("fullrate", "Action at full rate",
           "the same detailed motion, when smooth movement matters more "
@@ -72,8 +69,8 @@ ROUTES = (
                  "a cinematic wide framing at full width, 320x160",
                  {"direct": True, "shape": "320x160"}),
            Route("fullrate-tall", "Action at full rate, tall",
-                 "a taller picture at 25 fps, 280x224 - at the edge of "
-                 "what the card delivers",
+                 "a taller picture, 280x224, at 25 fps with mono sound - "
+                 "stereo cannot keep this shape on time at 25",
                  {"direct": True, "shape": "280x224"}))),
     Route("action", "Full-screen action",
           "detailed sustained motion filling the frame - sea, weather, "
@@ -81,35 +78,42 @@ ROUTES = (
           {"direct": True, "shape": "320x240", "fps": "16.67"},
           (Route("action-169", "Full-screen action, 16:9 source",
                  "the same footage from a 16:9 source at its own shape, "
-                 "320x192, which plays at the full 25 fps - at the edge of "
-                 "what the card delivers",
+                 "320x192, which plays at the full 25 fps in stereo",
                  {"direct": True, "shape": "16:9", "fps": "25"}),
            Route("action-narrow", "Full-screen action, narrower",
                  "256x240: the same height, narrower than the screen with "
                  "black at the sides, for a fifth less card space",
                  {"direct": True, "shape": "256x240", "fps": "16.67"}))),
+    # Compressed routes: full screen only - uncompressed already plays up
+    # to 320x192 stereo and 320x203 mono at 25 fps, every frame on time. They
+    # stamp compressed, an explicit route the encoder never swaps.
     Route("quiet", "Quiet scene",
-          "slow zooms and pans, held shots, talking heads, title cards",
-          {},
+          "held shots, slow zooms and pans, talking heads, title cards - "
+          "full screen at up to 25 fps, compressed",
+          {"compressed": True},
           (Route("quiet-motion", "Quiet scene, continuous motion",
-                 "a zoom or pan that never stops rather than a static shot",
-                 {"tile_slack": "0.5"}),)),
+                 "a zoom or pan that never stops - full screen with no "
+                 "dither, so far more frames arrive on time; gradients may "
+                 "show steps",
+                 {"compressed": True, "dither": "0"}),)),
     Route("cutscene", "Long cutscene",
-          "anything over about 15 seconds - length forces the compressed "
-          "route, so the decision moves to the shape",
-          {"shape": "16:9", "tile_slack": "0.5"},
-          (Route("cutscene-43", "Long cutscene, 4:3 framing",
-                 "a 4:3 framing that still needs the room",
-                 {"shape": "classic", "tile_slack": "0.5"}),)),
+          "a long scene mixing still and busy shots, too big to store "
+          "uncompressed - full screen, no dither and mono sound for the "
+          "most frames on time; busy whole-screen movement still drops "
+          "below 25 frames a second",
+          {"compressed": True, "dither": "0", "direct_sound": "mono"}),
 )
 
 # Raw target shapes the gate refuses in both sound forms at their rate, so
 # no route: ("WxH", fps, {"stereo": util, "mono": util}).
 REFUSED_TARGETS = ()
 
-# Stamped into the panel when a clip with no VIDOPTS_NNN is opened. Panel
-# only: nothing is saved until Accept or Encode Stale + Edited.
-OPENING_ROUTE = "fullrate"
+AUTO_LABEL = "Auto (kit default)"
+
+# Back to the kit defaults: every knob but the trim, the build's own vector.
+AUTO_ROUTE = Route("auto", AUTO_LABEL,
+                   "no settings for this clip: it encodes as the build does, with the "
+                   "kit's default route")
 
 # Decimal MB, as the manual's card-space table states rates.
 _MB = 1_000_000
@@ -129,49 +133,114 @@ def _raw_dims(settings):
     return int(w), int(h)
 
 
-def raw_rate(settings):
-    """Card cost of an uncompressed encode, or None when not --direct:
-    dict(width, height, fps, form, frame_bytes, per_second). frame_bytes is
-    sound in the form the raw gate picks (the direct_sound knob and gate
-    options in extra honoured)
-    plus pixel sectors; a scene's palette sector (512 B) and the scene-cut
-    mono fallback are not counted. form None: the gate refuses."""
+THIRD_SCREEN = "; every video plays tear-free through a third screen (80K more memory while it plays)"
+
+
+def _raw_opts(settings):
+    """(sound wanted, uncompressed gate kw) from the knobs and the extra options."""
+    extra = list(settings.get("extra") or [])
+
+    def opt(name, default):
+        return extra[extra.index(name) + 1] if name in extra[:-1] else default
+
+    want = settings.get("direct_sound") or opt("--direct-sound", "auto")
+    kw = {}
+    tf = opt("--direct-transport-factor", None)
+    if tf is not None:
+        kw["transport_factor"] = float(tf)
+    if opt("--stall-budget", "off") != "off":
+        kw["stall_budget"] = opt("--stall-budget", "off")
+    return want, kw
+
+
+def uncompressed_rate(settings, fps_given=None, dims=None):
+    """Card cost of an uncompressed (all-full) encode, or None when not --direct:
+    dict(width, height, fps, form, frame_bytes, per_second). fps_given: the
+    build's vector carries --fps (the author's rate: allfull_pick_sound);
+    otherwise uncompressed_best_fit up to 25. None: an fps other than the
+    knob's default counts as given. frame_bytes is padded sound plus pixel
+    sectors; a scene's palette sector (512 B) is not counted. form None: refused.
+    dims: the picture when the panel derived it (settingsmodel.picture_shape)."""
     if not settings.get("direct"):
         return None
+    import contextlib
+    import io
     import nxv2enc
+    from .settingsmodel import KNOBS
     try:
-        w, h = _raw_dims(settings)
-        fps = float(settings.get("fps") or 25)
-        extra = list(settings.get("extra") or [])
-
-        def opt(name, default):
-            return extra[extra.index(name) + 1] if name in extra[:-1] else default
-
-        sw, _ = nxv2enc.raw_surface(w, h, opt("--direct-surface", "auto"))
-        want = settings.get("direct_sound") or opt("--direct-sound", "auto")
-        tf = opt("--direct-transport-factor", None)
-        kw = dict(transport_factor=None if tf is None else float(tf),
-                  stall_budget=opt("--stall-budget", "off"))
-        forms = ("stereo", "mono") if want == "auto" else (want,)
-        form = next((f for f in forms if nxv2enc.raw_supply_check(
-            w, h, sw, fps, f, **kw)["utilization"] <= 1.0), None)
+        w, h = dims or _raw_dims(settings)
+        nxv2enc.raw_surface(w, h, "320")
+        fps_knob = settings.get("fps")
+        default = next(k.default for k in KNOBS if k.name == "fps")
+        given = fps_knob not in (None, "") and (
+            str(fps_knob) != default if fps_given is None else fps_given)
+        want, kw = _raw_opts(settings)
+        fps, form = float(fps_knob) if given else 25.0, None
+        with contextlib.redirect_stdout(io.StringIO()):
+            if given:
+                try:
+                    form = nxv2enc.allfull_pick_sound(w, h, fps, want, **kw)[0]
+                except SystemExit:
+                    pass
+            else:
+                best = nxv2enc.uncompressed_best_fit(w, h, 25, want, **kw)
+                if best is not None:
+                    fps, form = best
     except (SystemExit, ValueError, KeyError, TypeError):
         return None
     out = dict(width=w, height=h, fps=fps, form=form,
                frame_bytes=None, per_second=None)
     if form is not None:
         snd = nxv2enc.audio_layout(fps, 2 if form == "stereo" else 1, raw=True)[3]
-        frame = snd + nxv2enc.raw_layout(w, h, sw)["sectors"] * 512
+        frame = snd + nxv2enc.raw_layout(w, h, 320)["sectors"] * 512
         out.update(frame_bytes=frame, per_second=frame * fps)
     return out
 
 
-def size_text(settings, seconds=None):
+def auto_text(settings=None, fps_given=None, dims=None):
+    """The size line of a clip with no route: the kit default. fps_given (the
+    build's vector carries --fps): the encoder keeps that rate, uncompressed
+    only where the shape holds it (nxv2enc._typed_allfull)."""
+    fps = (settings or {}).get("fps")
+    if fps_given and fps not in (None, ""):
+        import nxv2enc
+        try:
+            w, h = dims or _raw_dims(settings)
+            want, kw = _raw_opts(settings)
+            rate = float(fps)
+            holds = nxv2enc._typed_allfull(w, h, rate, want, **kw) is not None
+        except (SystemExit, ValueError, KeyError, TypeError):
+            holds = None
+        if holds is not None:
+            if holds:
+                return (f"{AUTO_LABEL}: compressed at {rate:g} frames a second, or uncompressed "
+                        f"at {rate:g} where compressed plays fewer frames a second or few on "
+                        f"time - Encode Full shows which")
+            return (f"{AUTO_LABEL}: compressed at {rate:g} frames a second; the uncompressed "
+                    f"route cannot hold this shape at {rate:g}, so a clip that cannot keep that "
+                    f"rate gets a warning - Encode Full shows it")
+    return (f"{AUTO_LABEL}: compressed, or uncompressed where that plays more frames a "
+            f"second or compressed shows few frames on time - Encode Full shows which")
+
+
+def auto_result_text(summary, sound=None):
+    """The size line of a clip with no route after an encode: the route taken,
+    and for an uncompressed clip its sound form when known."""
+    if summary.mode == "sparse" and summary.avg_fps is not None:
+        return (f"{AUTO_LABEL}: this encode came out compressed, "
+                f"{summary.avg_fps:.1f} frames a second on average")
+    if summary.mode in ("allfull", "raw") and summary.fps is not None:
+        text = f"{AUTO_LABEL}: this encode came out uncompressed, {summary.fps:g} frames a second"
+        return text + (f", {sound} sound" if sound else "")
+    return None
+
+
+def size_text(settings, seconds=None, fps_given=None, dims=None):
     """One plain line on what `settings` costs on the card; `seconds` is
-    the clip's length when known."""
+    the clip's length when known; fps_given as uncompressed_rate."""
     if not settings.get("direct"):
-        return "compressed: size depends on the footage - Encode Full shows it"
-    rate = raw_rate(settings)
+        return "compressed: size depends on the footage - Encode Full shows it" + THIRD_SCREEN
+    rate = uncompressed_rate(settings, fps_given, dims)
     if rate is None:
         return "uncompressed: size unknown for this shape"
     if rate["form"] is None:
@@ -184,7 +253,7 @@ def size_text(settings, seconds=None):
         text += f", about {total / _MB:.1f} MB for this {float(seconds):.1f} s clip"
         if total > nxv2enc.PLAYER_MAX_BYTES:
             text += " - over the 256 MB file limit"
-    return text
+    return text + THIRD_SCREEN
 
 
 def all_routes():
@@ -197,6 +266,8 @@ def all_routes():
 
 
 def route_by_key(key):
+    if key == AUTO_ROUTE.key:
+        return AUTO_ROUTE
     for route in all_routes():
         if route.key == key:
             return route
@@ -210,12 +281,25 @@ def apply_route(settings, kit_base, route):
 
     The modifier and the trim knobs pass through untouched, and segment
     markers are not settings at all, so this cannot disturb them."""
+    if route.key == AUTO_ROUTE.key:
+        # the trim is the clip, kept as every route keeps it
+        out = dict(kit_base)
+        out["extra"] = list(kit_base.get("extra") or [])
+        for name in ("start", "duration"):
+            out[name] = settings.get(name)
+        return out
     out = dict(settings)
+    out["explicit"] = [n for n in settings.get("explicit") or () if n not in ROUTE_KNOBS]
     for name in ROUTE_KNOBS:
         out[name] = kit_base.get(name)
     if "shape" in route.values:
         for alias in _SHAPE_ALIASES:
             out[alias] = None
+    # a route stamped over a kit-wide one of the other kind replaces it
+    if route.values.get("direct"):
+        out["compressed"], out["sparse_hold"] = False, "hidden"
+    if route.values.get("compressed"):
+        out["direct"] = False
     out.update(route.values)
     return out
 
@@ -238,7 +322,11 @@ def route_deltas(settings, kit_base, route):
     the lines the user reads before choosing."""
     after = apply_route(settings, kit_base, route)
     out = []
-    for name in ROUTE_KNOBS:
+    names = ROUTE_KNOBS
+    if route.key == AUTO_ROUTE.key:
+        from .settingsmodel import KNOBS
+        names = [k.name for k in KNOBS]
+    for name in names:
         before, now = settings.get(name), after.get(name)
         if before == now:
             continue
@@ -266,116 +354,3 @@ def format_deltas(deltas):
     return [format_delta(*d) for d in deltas] or ["no change"]
 
 
-# -- preset 6: the anti-banding ladder ----------------------------------
-
-# Step 2's own ordered sequence. Applying step 2 moves one place along
-# it, so a user who has already dropped to 16:9 is offered scope next.
-SHAPE_LADDER = ("16:9", "scope", "classic-wide")
-
-
-def _as_float(value, fallback=None):
-    try:
-        return float(str(value))
-    except (TypeError, ValueError):
-        return fallback
-
-
-def next_shape(settings):
-    """The next smaller shape to offer, or None at the end of the run."""
-    shape = settings.get("shape")
-    if shape not in SHAPE_LADDER:
-        return SHAPE_LADDER[0]
-    i = SHAPE_LADDER.index(shape)
-    return SHAPE_LADDER[i + 1] if i + 1 < len(SHAPE_LADDER) else None
-
-
-@dataclass
-class LadderStep:
-    n: int
-    label: str
-    detail: str
-    values: dict = None        # None = advisory only, no button
-    routes: tuple = ()         # route keys offered instead of raw values
-    done: bool = False
-    reason: str = ""           # why it is unavailable, when it is
-    # Button caption. Overridden where a step's effect VARIES with the
-    # current settings (step 2 walks a run of shapes), so the button says
-    # what it is about to do rather than a bare "apply".
-    action_label: str = "apply"
-
-
-def is_uncompressed(settings):
-    return bool(settings.get("direct"))
-
-
-def ladder_steps(settings):
-    """The six remedies, resolved against the CURRENT settings.
-
-    `done` is DERIVED here on every call, never stored: a stored ladder
-    position would go stale the moment the user edited a knob by hand,
-    and would then claim a step was taken that no longer holds. Deriving
-    it means the panel is always telling the truth about what has
-    actually been set."""
-    slack = _as_float(settings.get("tile_slack"), 0.0) or 0.0
-    fps = _as_float(settings.get("fps"), 25.0)
-    shape = settings.get("shape")
-    upcoming = next_shape(settings)
-
-    return [
-        LadderStep(
-            1, "tile-slack 0.5",
-            "the one picture knob worth trying on any clip with "
-            "continuous motion; does nothing on static material",
-            values={"tile_slack": "0.5"},
-            done=slack >= 0.5),
-        LadderStep(
-            2, "a smaller shape",
-            "16:9, then scope, then classic-wide - the biggest lever of "
-            "the six, and the first that takes something away",
-            values={"shape": upcoming} if upcoming else None,
-            done=upcoming is None and shape in SHAPE_LADDER,
-            reason="" if upcoming else "already at the end of the run",
-            action_label=f"apply {upcoming}" if upcoming else "apply"),
-        LadderStep(
-            3, "prefilter",
-            "only if the source has grain or noise in it",
-            values={MODIFIER_KNOB: True},
-            done=bool(settings.get(MODIFIER_KNOB))),
-        LadderStep(
-            4, "fps 12.5",
-            "halves the motion rate and gives every remaining frame "
-            "twice the room",
-            values={"fps": "12.5"},
-            done=fps is not None and fps <= 12.5),
-        LadderStep(
-            5, "the uncompressed route",
-            "if the clip is short enough to fit, this ends the argument "
-            "- banding is not possible there",
-            routes=("action", "fullrate"),
-            done=is_uncompressed(settings)),
-        LadderStep(
-            6, "shorten or re-frame the shot",
-            "no setting for this one - a four-second version of a "
-            "difficult shot at a shape that works beats twelve seconds "
-            "of stripes"),
-    ]
-
-
-def ladder_blocked_reason(settings):
-    """Why the whole ladder does not apply, or "" when it does.
-
-    An uncompressed encode cannot band at all (preset 3 in
-    authoring-kit/docs/video.html: "no banding, every frame
-    pixel-exact"), so offering banding remedies against one would be
-    advising a fix for a problem that cannot occur - and step 1 in
-    particular has nothing to act on there."""
-    if is_uncompressed(settings):
-        return ("this clip is on the uncompressed route, where banding is "
-                "not possible - these remedies are for compressed encodes")
-    return ""
-
-
-def apply_step(settings, step):
-    out = dict(settings)
-    out.update(step.values or {})
-    return out

@@ -41,7 +41,7 @@ each into the kit's `tools\` folder at the path shown:
 |---|---|---|---|
 | Arkos Tracker 3 | `SongToAky.exe`, `SongToSoundEffects.exe`, `SongToYm.exe` | `tools\ArkosTracker3\tools\` | only with `.aks` audio |
 | CSpect | emulator, to play the result without hardware | `tools\CSpect\` | to run the build |
-| jNext | optional second emulator that also plays cutscenes and streamed sound | `tools\jnext\` | to run the build in jNext |
+| jNext | optional second emulator; no release yet runs a core 3.03.03 game (see [Running in jNext](#running-in-jnext)) | `tools\jnext\` | to run the build in jNext |
 | ffmpeg | reads your video sources | `tools\ffmpeg\` | only when encoding an `.mp4` cutscene |
 | sjasmplus | Z80 assembler | `tools\sjasmplus\` | only to rebuild an extern with `EXTERNS.BAT` |
 
@@ -550,7 +550,8 @@ copy it first - see [Starting a new game](#starting-a-new-game).
 | `must be a paletted 8-bit PNG` | Export the image again as an indexed-colour PNG. Truecolour is rejected. |
 | `GAME.AKY is N bytes, over the 10208 song limit` | The tune does not fit the song slot. Shorten it, reduce channels, or stream it - see [Audio](audio.md). |
 | `SongToAky not found` / `SongToYm not found` | Install Arkos Tracker 3, or fix `TOOLSDIR`. |
-| `this encode cannot stream` / `cannot play at rate` | No encode of that clip fits the playback budget. Use a smaller shape, a lower frame rate, or a shorter clip - see [Video delivery](reference/video-delivery.md). |
+| `the uncompressed route cannot keep ... on time` | The clip's shape does not keep up at the frame rate you gave. The message names the rates it does reach and the tallest picture that keeps yours; use one of those, or leave `--fps` out - see [Video](video.md#uncompressed-limits-and-your-card). |
+| `dropped ... - options of the old compressed format` | `VIDOPTS` or `VIDOPTS_NNN` still carries an option from an earlier kit's encoder. The build leaves it out; remove it from your `.CFG`. |
 | `audio bytes/frame ... exceeds` | The frame rate is below the floor sound needs. Raise `VIDFPS`. |
 | `over the NXV player's ... ceiling` | The clip is too big or too long to play. The message names the longest clip your shape and frame rate allow. |
 

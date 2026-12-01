@@ -292,7 +292,8 @@ if ((Invoke-Ddb $dsfFile.Name (Join-Path $rel 'GAME.DDB') $rel 'GAME.DSM') -ne 0
 if ((Invoke-Stage 'assets.ps1' @{ Stage = 'Pictures'; Gfx = $t.GFX; Compress = $compress; Src = $src; Data = $rel }) -ne 0) { exit 1 }
 if ((Invoke-Stage 'assets.ps1' @{ Stage = 'Audio'; Game = $game; S2A = $t.S2A; S2Y = $t.S2Y; S2E = $t.S2E; Src = $src; Data = $rel }) -ne 0) { exit 1 }
 if (Test-Path -LiteralPath (Join-Path $src 'VIDEO')) {
-    if ((Invoke-Stage 'video.ps1' @{ Src = $src }) -ne 0) { exit 1 }
+    $vidCfg = @((Join-Path $kitRoot 'CONFIG.BAT'), $g.CfgFile, (Join-Path $kitRoot 'CONFIG.local.BAT')) | Where-Object { $_ }
+    if ((Invoke-Stage 'video.ps1' @{ Src = $src; Config = [string[]]$vidCfg }) -ne 0) { exit 1 }
 }
 if ((Invoke-Stage 'assets.ps1' @{ Stage = 'Video'; Src = $src; Data = $rel }) -ne 0) { exit 1 }
 

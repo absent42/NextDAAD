@@ -25,6 +25,35 @@ def test_parse_config(fixture_kit):
     assert cfg.vidprofile == ""
 
 
+def test_parse_config_auto_marker(fixture_kit):
+    from vidtune.settingsmodel import build_arg_vector
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDAUTO_002=accepted\r\n")
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert cfg.auto_accepted == {"002": "accepted"}     # the per-clip marker stays apart
+    assert build_arg_vector(cfg, "002") == ["--shape", "16:9"]
+
+
+def test_unknown_route_keys_are_ignored(fixture_kit):
+    from vidtune.settingsmodel import build_arg_vector
+    before = parse_config(fixture_kit / "CONFIG.BAT")
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDROUTE=uncompressed\r\nSET VIDROUTE_002=quiet\r\n")
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert cfg == before and not hasattr(cfg, "vid_route")
+    assert build_arg_vector(cfg, "002") == ["--shape", "16:9"]
+
+
+def test_beta_route_marker_reads_as_auto_accepted(fixture_kit):
+    # vidtune 0.12 wrote VIDROUTE_NNN=quiet for a clip saved on kit defaults (no options)
+    from vidtune.settingsmodel import build_arg_vector
+    with open(fixture_kit / "CONFIG.BAT", "a", newline="") as f:
+        f.write("SET VIDROUTE_001=quiet\r\nSET VIDROUTE_003=\r\n")
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert cfg.auto_accepted == {"001": "accepted"}
+    assert build_arg_vector(cfg, "001") == []
+
+
 def test_parse_config_vidtoolsdir(tmp_path):
     (tmp_path / "CONFIG.BAT").write_text("SET VIDTOOLSDIR=C:\\vt\r\n")
     # VIDTOOLSDIR is a path key: backslashes normalised off Windows.

@@ -23,20 +23,19 @@ def test_window_populates_clip_list(fixture_kit, qtbot):
     texts = [win.clip_list.item(i).text() for i in range(win.clip_list.count())]
     assert len(texts) == 2
     assert texts[0].startswith("001")
-    # 001 is open, untouched, on the opening route: browsing is not an edit
+    # 001 is open, untouched, on Auto (kit default): browsing is not an edit
     assert "stale" in texts[0]            # no .vid exists yet
     assert "stale" in texts[1]
 
 
-# -- opening route --------------------------------------------------------
+# -- opening state: Auto (kit default) -------------------------------------
 
-def test_clip_without_settings_opens_on_full_rate(fixture_kit, qtbot):
+def test_clip_without_settings_opens_on_auto(fixture_kit, qtbot):
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)
     s = win.settings_panel.get_settings()      # 001 opened at start
-    assert s["direct"] is True and s["shape"] == "256x192"
-    assert s["fps"] == win.kit_base["fps"]
-    assert win.settings_panel.size_label.text() == "uncompressed, stereo: 1.27 MB a second"
+    assert s == effective_settings(win.cfg, "001") and s["direct"] is False
+    assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")
 
 
 def test_clip_with_saved_settings_opens_on_them(fixture_kit, qtbot):
@@ -44,7 +43,7 @@ def test_clip_with_saved_settings_opens_on_them(fixture_kit, qtbot):
     qtbot.addWidget(win)
     win.select_clip("002")
     assert win.settings_panel.get_settings() == effective_settings(win.cfg, "002")
-    assert win.settings_panel.size_label.text().startswith("compressed:")
+    assert win.settings_panel.size_label.text().startswith("Auto (kit default): ")   # no route saved
 
 
 def test_open_and_close_without_saving_writes_nothing(fixture_kit, qtbot):
@@ -78,8 +77,10 @@ def test_size_line_uses_source_length(fixture_kit, qtbot, monkeypatch):
     monkeypatch.setattr(MainWindow, "_source_seconds", lambda self, clip: 20.0)
     win = MainWindow(fixture_kit)
     qtbot.addWidget(win)
+    win.settings_panel._on_route_chosen("fullrate")
     assert win.settings_panel.size_label.text() == (
-        "uncompressed, stereo: 1.27 MB a second, about 25.3 MB for this 20.0 s clip")
+        "uncompressed, stereo: 1.27 MB a second, about 25.3 MB for this 20.0 s clip"
+        "; every video plays tear-free through a third screen (80K more memory while it plays)")
 
 
 def _fresh_kit_window(fixture_kit, qtbot):
@@ -102,12 +103,12 @@ def _kit_files(kit):
             if p.is_file() and p.suffix.lower() in (".bat", ".cfg")}
 
 
-def test_browsing_opening_route_is_not_an_edit(fixture_kit, qtbot):
+def test_browsing_auto_is_not_an_edit(fixture_kit, qtbot):
     win = _fresh_kit_window(fixture_kit, qtbot)
     before = _kit_files(fixture_kit)
     for n in ("001", "003", "004"):
         win.select_clip(n)
-        assert win.settings_panel.get_settings()["direct"] is True
+        assert win.settings_panel.get_settings() == effective_settings(win.cfg, n)
     win.select_clip("003")
     win.settings_panel._on_apply_values({"dither": "0.2"})
     win.select_clip("002")
@@ -119,7 +120,7 @@ def test_browsing_opening_route_is_not_an_edit(fixture_kit, qtbot):
     assert _kit_files(fixture_kit) == before
 
 
-def test_repicking_the_opening_route_is_a_choice(fixture_kit, qtbot):
+def test_picking_full_rate_is_a_choice(fixture_kit, qtbot):
     win = _fresh_kit_window(fixture_kit, qtbot)
     win.select_clip("001")
     win.settings_panel._on_route_chosen("fullrate")
@@ -134,28 +135,61 @@ def _accept_current(win):
     win.on_accept()
 
 
-def test_accepting_the_untouched_opening_route_saves_it(fixture_kit, qtbot):
+def test_accepting_untouched_auto_saves_only_the_marker(fixture_kit, qtbot):
     win = _fresh_kit_window(fixture_kit, qtbot)
+    no_settings = build_arg_vector(win.cfg, "001")
     win.select_clip("001")
     _accept_current(win)
-    assert "--direct" in win.cfg.per_clip["001"]
-    assert "001" not in win.cfg.routes
+    assert "001" not in win.cfg.per_clip
+    assert win.cfg.auto_accepted == {"001": "accepted"}
+    assert build_arg_vector(win.cfg, "001") == no_settings
 
 
-def test_accepted_quiet_scene_is_remembered_and_builds_as_no_settings(
-        fixture_kit, qtbot):
+def test_accepted_quiet_scene_saves_compressed(fixture_kit, qtbot):
     from vidtune.kitmodel import parse_config
     win = _fresh_kit_window(fixture_kit, qtbot)
     no_settings = build_arg_vector(win.cfg, "001")
     win.select_clip("001")
     win.settings_panel._on_route_chosen("quiet")
+    assert _rail_status(win, "001") == "edited"
+    _accept_current(win)
+
+    local = (fixture_kit / "CONFIG.local.BAT").read_bytes()
+    assert b"SET VIDOPTS_001=--compressed\r\n" in local
+    assert b"VIDAUTO" not in local                  # the route is in the options
+    cfg = parse_config(fixture_kit / "CONFIG.BAT")
+    assert cfg.auto_accepted == {} and cfg.per_clip["001"] == "--compressed"
+    assert build_arg_vector(cfg, "001") == no_settings + ["--compressed"]
+
+    again = MainWindow(fixture_kit)
+    qtbot.addWidget(again)
+    again.stamp = "pal9k"
+    again._populate_clip_list()
+    again.select_clip("001")
+    got = again.settings_panel.get_settings()
+    assert got == effective_settings(cfg, "001")
+    assert got["direct"] is False and got["compressed"] is True
+    assert _rail_status(again, "001") == "tuned"
+    assert again._stale_clips() == []
+    assert not again.revert_button.isEnabled()        # nothing unsaved, no marker
+
+
+def test_accepted_kit_defaults_are_remembered_and_build_as_no_settings(
+        fixture_kit, qtbot):
+    # Quiet scene with compressed unticked leaves no options: the marker records the choice
+    from vidtune.kitmodel import parse_config
+    win = _fresh_kit_window(fixture_kit, qtbot)
+    no_settings = build_arg_vector(win.cfg, "001")
+    win.select_clip("001")
+    win.settings_panel._on_route_chosen("quiet")
+    win.settings_panel._rows["compressed"]["widget"].setChecked(False)
     assert _rail_status(win, "001") == "edited"      # choice not yet saved
     _accept_current(win)
 
     local = (fixture_kit / "CONFIG.local.BAT").read_bytes()
-    assert b"SET VIDROUTE_001=quiet\r\n" in local
+    assert b"SET VIDAUTO_001=accepted\r\n" in local
     cfg = parse_config(fixture_kit / "CONFIG.BAT")
-    assert cfg.routes == {"001": "quiet"} and "001" not in cfg.per_clip
+    assert cfg.auto_accepted == {"001": "accepted"} and "001" not in cfg.per_clip
     assert build_arg_vector(cfg, "001") == no_settings
 
     again = MainWindow(fixture_kit)
@@ -170,12 +204,12 @@ def test_accepted_quiet_scene_is_remembered_and_builds_as_no_settings(
 
     assert again.revert_button.isEnabled()
     again.on_revert()
-    assert b"VIDROUTE" not in (fixture_kit / "CONFIG.local.BAT").read_bytes()
-    assert "001" not in again.cfg.routes
+    assert b"VIDAUTO" not in (fixture_kit / "CONFIG.local.BAT").read_bytes()
+    assert "001" not in again.cfg.auto_accepted
     assert build_arg_vector(again.cfg, "001") == no_settings
 
 
-def test_encode_all_saves_a_chosen_quiet_scene(fixture_kit, qtbot, monkeypatch):
+def test_encode_all_saves_a_chosen_quiet_scene_as_compressed(fixture_kit, qtbot, monkeypatch):
     monkeypatch.setattr(vt_mainwindow, "EncodeJob", _RecordingEncodeJob)
     _RecordingEncodeJob.runs = []
     win = _fresh_kit_window(fixture_kit, qtbot)
@@ -185,7 +219,26 @@ def test_encode_all_saves_a_chosen_quiet_scene(fixture_kit, qtbot, monkeypatch):
     win.on_encode_all_stale()
     qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
     assert [name for name, _ in _RecordingEncodeJob.runs] == [win.clips[0].vid.name]
-    assert win.cfg.routes == {"001": "quiet"}
+    assert "--compressed" in _RecordingEncodeJob.runs[0][1]
+    assert win.cfg.per_clip["001"] == "--compressed" and win.cfg.auto_accepted == {}
+    assert _rail_status(win, "001") == "tuned"
+
+
+def test_encode_all_remembers_chosen_kit_defaults(fixture_kit, qtbot, monkeypatch):
+    # the kit defaults marker is written through Encode All too (_quiet_unsaved)
+    monkeypatch.setattr(vt_mainwindow, "EncodeJob", _RecordingEncodeJob)
+    _RecordingEncodeJob.runs = []
+    win = _fresh_kit_window(fixture_kit, qtbot)
+    no_settings = build_arg_vector(win.cfg, "001")
+    win.encoder_argv = ["fake-encoder"]
+    win.select_clip("001")
+    win.settings_panel._on_route_chosen("quiet")
+    win.settings_panel._rows["compressed"]["widget"].setChecked(False)
+    win.on_encode_all_stale()
+    qtbot.waitUntil(lambda: win._job is None and not win._all_queue, timeout=5000)
+    assert [name for name, _ in _RecordingEncodeJob.runs] == [win.clips[0].vid.name]
+    assert _RecordingEncodeJob.runs[0][1] == no_settings
+    assert win.cfg.auto_accepted == {"001": "accepted"} and "001" not in win.cfg.per_clip
     assert _rail_status(win, "001") == "default"
 
 
@@ -416,7 +469,7 @@ def test_preview_success_labels_provisional_budget_until_full_encode(fixture_kit
     qtbot.addWidget(win)
     win.select_clip("001")
 
-    summary = MetricsSummary(stream_budget=0.5)
+    summary = MetricsSummary(stream_budget=0.5, auto_budget=True)
     win._on_preview_success("001", None, [], summary)
     assert win.metrics_bar.status_text() == "budget provisional (derived on segment)"
 
@@ -677,7 +730,7 @@ def test_encode_all_stale_runs_serially_and_writes_sidecars(fixture_kit, qtbot, 
     for clip in (clip1, clip2):
         assert clip.vid.read_bytes() == b"FAKEVID"
         want = arg_hash(win.stamp or "", build_arg_vector(win.cfg, clip.num3))
-        assert clip.sidecar.read_text().strip() == want
+        assert clip.sidecar.read_text().split()[0] == want
         assert not clip_state(clip, win.cfg, win.stamp)[1]   # fresh now
 
 
@@ -695,16 +748,19 @@ def test_encode_all_stale_cancel_after_current_stops_queue(fixture_kit, qtbot, m
     # clip1's job writes its output synchronously inside start(); its
     # finished signal is deferred one event-loop tick, so cancelling
     # here (before any qtbot.wait spins the loop) is guaranteed to land
-    # before _advance_all_queue would otherwise start clip2.
-    assert clip1.vid.is_file()
-    assert not clip2.vid.is_file()
+    # before _advance_all_queue would otherwise start clip2. Batch encodes
+    # land in scratch and are copied over clip.vid on success.
+    aside = win.scratch_dir / "all"
+    assert (aside / clip1.vid.name).is_file()
+    assert not (aside / clip2.vid.name).is_file()
     win._on_cancel_requested()
 
     qtbot.waitUntil(lambda: win._job is None, timeout=5000)
     qtbot.wait(50)   # give a stray second job a chance to prove it wrong
 
+    assert clip1.vid.read_bytes() == b"FAKEVID"
     want = arg_hash(win.stamp or "", build_arg_vector(win.cfg, clip1.num3))
-    assert clip1.sidecar.read_text().strip() == want
+    assert clip1.sidecar.read_text().split()[0] == want
     assert not clip2.vid.is_file()
 
 
@@ -801,7 +857,7 @@ def test_rail_marks_unsaved_edits_and_clears_after_encode_all(fixture_kit, qtbot
     win.encoder_argv = ["fake-encoder"]
     win.ffmpeg = Path("fake-ffmpeg.exe")
     win.stamp = "pal9k"
-    win.on_revert()                       # off the opening route, to saved
+    win.on_revert()                       # Auto, to saved
     win._populate_clip_list()
     assert _rail_status(win, "001") == "stale"
 
@@ -1051,7 +1107,7 @@ def test_preview_pane_defaults_to_2x_scale(qtbot):
     pane.set_frames(encoded=_frames(3), source=None, fps=25, column_major=False)
     pixmap = pane._image_label.pixmap()
     assert not pixmap.isNull()
-    assert pixmap.width() == 8 * 2 and pixmap.height() == 8 * 2
+    assert pixmap.width() == 17 and pixmap.height() == 8 * 2     # pixels 16:15 wide
 
 
 # -- zoom 1x-5x, drag pan, wheel and key zoom -------------------------------
@@ -1073,15 +1129,40 @@ def test_zoom_buttons_scale_pixmap_one_to_five(qtbot):
     qtbot.addWidget(pane)
     pane.set_frames(encoded=_frames(3), source=None, fps=25, column_major=False)
     assert list(pane._zoom_buttons) == [1, 2, 3, 4, 5]
+    widths = {1: 9, 2: 17, 3: 26, 4: 34, 5: 43}          # 8 * n * 16 / 15, rounded
     for n, btn in pane._zoom_buttons.items():
         btn.click()
         assert pane.scale == n
-        assert pane._image_label.pixmap().size().toTuple() == (8 * n, 8 * n)
+        assert pane._image_label.pixmap().size().toTuple() == (widths[n], 8 * n)
         assert [z for z, b in pane._zoom_buttons.items() if b.isChecked()] == [n]
     pane.set_scale(9)
     assert pane.scale == 5
     pane.set_scale(0)
     assert pane.scale == 1
+
+
+@pytest.mark.parametrize("w, h, scale, size", [
+    (320, 256, 1, (341, 256)),       # 4:3 as the Next shows it
+    (320, 256, 2, (683, 512)),
+    (256, 192, 2, (546, 384)),       # about 1.42:1
+])
+def test_picture_drawn_with_next_pixel_shape(qtbot, w, h, scale, size):
+    from vidtune.previewpane import display_size
+    assert display_size(w, h, scale) == size
+    pane = PreviewPane()
+    qtbot.addWidget(pane)
+    pane.set_frames(encoded=_frames(2, h, w), source=_frames(2, h, w), fps=25,
+                    column_major=False)
+    pane.set_scale(scale)
+    assert pane._image_label.pixmap().size().toTuple() == size
+    # the source frame in Flicker and the heatmap are drawn on the same grid
+    pane.set_mode("Flicker")
+    pane.toggle_flicker()
+    assert pane._image_label.pixmap().size().toTuple() == size
+    pane.set_mode("Heatmap")
+    assert pane._image_label.pixmap().size().toTuple() == size
+    # display only: the frames themselves keep their stored size
+    assert pane.encoded[0].shape[:2] == (h, w) and pane.source[0].shape[:2] == (h, w)
 
 
 def test_zoom_buttons_sit_in_mode_row(qtbot):
@@ -1382,7 +1463,7 @@ def test_load_source_generation_guard_ignores_stale_extract(qtbot):
     assert pane._error_label.isVisibleTo(pane) is False
 
 
-# -- 2026-08-02 encoder-option drift: prefilter/kf_cadence -----------------
+# -- prefilter and the colour hold ----------------------------------------
 
 def test_flagstr_widget_round_trip(fixture_kit, qtbot):
     from PySide6.QtWidgets import QCheckBox, QLineEdit
@@ -1443,7 +1524,7 @@ def test_new_knob_tooltips_present(fixture_kit, qtbot):
     panel.set_settings(s, s.copy())
 
     assert "denoise" in panel._rows["prefilter"]["label"].toolTip()
-    assert "disables" in panel._rows["kf_cadence"]["label"].toolTip()
+    assert "shimmer" in panel._rows["sparse_hold"]["label"].toolTip()
 
 
 def test_knob_row_labels_are_display_names(fixture_kit, qtbot):
@@ -1452,14 +1533,13 @@ def test_knob_row_labels_are_display_names(fixture_kit, qtbot):
 
     for name, row in panel._rows.items():
         assert "_" not in row["label"].text(), name
-    assert panel._rows["stream_budget"]["label"].text() == "stream budget"
-    assert panel._rows["kf_cadence"]["label"].text() == "keyframe cadence"
+    assert panel._rows["dither_mode"]["label"].text() == "dither mode"
+    assert panel._rows["sparse_hold"]["label"].text() == "colour hold"
     assert panel._rows["fps"]["label"].text() == "fps"
 
 
 def test_new_knobs_land_in_expected_form_level(fixture_kit, qtbot):
-    # prefilter is basic (front-line authoring guidance per VIDEO-
-    # PRESETS.md); kf_cadence is advanced.
+    # prefilter and the colour hold are basic; dither mode is advanced.
     cfg = KitConfig()
     panel = SettingsPanel()
     qtbot.addWidget(panel)
@@ -1467,4 +1547,5 @@ def test_new_knobs_land_in_expected_form_level(fixture_kit, qtbot):
     panel.set_settings(s, s.copy())
 
     assert panel._rows["prefilter"]["knob"].level == "basic"
-    assert panel._rows["kf_cadence"]["knob"].level == "advanced"
+    assert panel._rows["sparse_hold"]["knob"].level == "basic"
+    assert panel._rows["dither_mode"]["knob"].level == "advanced"

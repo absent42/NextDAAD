@@ -31,10 +31,10 @@ def test_accept_then_video_ps1_finds_nothing_stale(tmp_path):
     (tmp_path / "lib").mkdir(); (tmp_path / "VIDEO").mkdir()
     (tmp_path / "tools").mkdir()
     for f in ("video.ps1", "kitplatform.ps1", "videnc.py", "nxv2enc.py",
-              "nxv2path.py", "nxv2dec.py"):
+              "nxv2path.py", "nxv2dec.py", "nxv2sparse.py", "nxv2switch.py"):
         shutil.copy(KIT / "lib" / f, tmp_path / "lib" / f)
     shutil.copytree(KIT / "tools" / "ffmpeg", tmp_path / "tools" / "ffmpeg")
-    src = KIT / "VIDEO" / "002.mp4"
+    src = KIT / "STARTER" / "VIDEO" / "002.mp4"
     if not src.is_file():
         pytest.skip("kit demo clip missing")
     shutil.copy(src, tmp_path / "VIDEO" / "001.mp4")
@@ -77,8 +77,10 @@ def test_accept_then_video_ps1_finds_nothing_stale(tmp_path):
     # 4. Negative control: phase 3's silence could mean "cache fresh" or
     #    "video.ps1 saw no sources at all". Force staleness by deleting
     #    the sidecar and re-run; it must re-encode, proving phase 3 saw
-    #    a real, priced source rather than nothing.
+    #    a real, priced source rather than nothing. The .vid goes too: a
+    #    .vid with no build record is refused as possibly hand-made.
     clip.sidecar.unlink()
+    clip.vid.unlink()
     r3 = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy",
                          "Bypass", "-Command", env_ps],
                         cwd=tmp_path, capture_output=True, text=True,

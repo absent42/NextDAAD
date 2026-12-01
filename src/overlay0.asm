@@ -2519,8 +2519,10 @@ xms_boot_reset:
 
 ; Free every picture-cache bank (gfxBankList[0 .. gfxBankNext-1]), then
 ; empty the cache (gfx_cache_empty: draw target and L2 roles kept).
-; Corrupts AF, B, HL.
+; Also clears gfxPendPic. Corrupts AF, B, HL.
 gfx_cache_free_banks:
+    xor a
+    ld (gfxPendPic), a
     ld a, (gfxBankNext)
     or a
     jr z, .reset

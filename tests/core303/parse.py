@@ -590,7 +590,7 @@ def _flags(row, lpf, tpl35, log=None):
 
 
 def _cross(points):
-    """points: (size, cpu T, dma T). First size where DMA <= CPU, interpolated."""
+    """points: (size, cpu T, dma T), T per transfer. First size where DMA <= CPU, interpolated."""
     pts = sorted(points)
     diffs = [(s, dma - cpu) for s, cpu, dma in pts]
     wins = [d <= 0 for _, d in diffs]
@@ -730,6 +730,7 @@ def _report_log(log, lpf, tpl35, out):
             out += xc + ([""] if xc else [])
     # Break-even, OK rows only: each DMA/BLT (op, method, Q) group against the CPU
     # rows of the same op (the quiet baseline, which carries no Q), size by size.
+    # Interpolated on T per transfer (size x T/unit): T/unit is hyperbolic in size.
     base, groups = {}, {}
     for r in log.rows:
         t = TAGS[r.tag]
@@ -744,7 +745,7 @@ def _report_log(log, lpf, tpl35, out):
             groups.setdefault((t.part, t.op, t.method, r.q), {})[t.size] = u
     for (part, op, method, q), d in sorted(groups.items(), key=str):
         c = base.get((part, op), {})
-        pts = [(s, c[s], d[s]) for s in c if s in d]
+        pts = [(s, c[s] * s, d[s] * s) for s in c if s in d]
         if pts:
             out.append("BREAK-EVEN part %s %s %s%s: %s" % (
                 part, op, method, "" if q is None else " Q=%d%d%d" % q, _cross(pts)))

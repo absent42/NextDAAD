@@ -11,12 +11,7 @@ from PySide6.QtCore import QObject, QProcess, Signal
 
 _MB = 1024 * 1024
 
-_AUTO_RE = re.compile(
-    r"auto-budget:\s+--stream-budget\s+(\d+(?:\.\d+)?)\s+->\s+util\s+(\d+(?:\.\d+)?)")
-_DELTA_RE = re.compile(
-    r"delta stats:\s+budget-bound\s+(\d+(?:\.\d+)?)%.*@f(\d+)")
 _RETIME_RE = re.compile(r"retime:\s+(.*)")
-_SLACK_RE = re.compile(r"tile-slack:\s+(.*)")
 
 
 def videnc_names():
@@ -58,32 +53,27 @@ def resolve_encoder(kit_root, toolsdir, vidtoolsdir=""):
 
 
 def parse_progress_line(line):
-    m = _AUTO_RE.search(line)
-    if m:
-        try:
-            return {"kind": "auto-budget", "budget": float(m.group(1)),
-                    "util": float(m.group(2))}
-        except ValueError:
-            return None
-    m = _DELTA_RE.search(line)
-    if m:
-        try:
-            return {"kind": "delta-stats", "bound_pct": float(m.group(1)),
-                    "peak_frame": int(m.group(2))}
-        except ValueError:
-            return None
     m = _RETIME_RE.search(line)
     if m:
         return {"kind": "retime", "text": m.group(1)}
-    m = _SLACK_RE.search(line)
-    if m:
-        return {"kind": "tile-slack", "text": m.group(1)}
     return None
 
 
+_CADENCE_RE = re.compile(r"note: this clip plays at (\d+(?:\.\d+)?) frames a second")
+
+
+def _is_cadence_note(line):
+    """The encoder's even-rate advice, matched against nxv2enc.cadence_note itself."""
+    import nxv2enc
+    m = _CADENCE_RE.match(line)
+    return bool(m) and line == nxv2enc.cadence_note(float(m.group(1)))
+
+
 def encoder_warnings(lines):
-    """The encoder's "warning:" lines, verbatim, from a successful encode."""
-    return [l.strip() for l in lines if l.strip().startswith("warning:")]
+    """Every "note:" and "warning:" line of an encode, verbatim, once each, in
+    order; progress and summary lines carry neither prefix."""
+    out = [l.strip() for l in lines]
+    return list(dict.fromkeys(l for l in out if l.startswith(("warning:", "note:"))))
 
 
 def read_report(path):
@@ -102,17 +92,33 @@ class MetricsSummary:
     auto_budget: object = None
     util: object = None
     wire_bytes: object = None
+    # sparse clips (report mode "sparse")
+    mode: object = None
+    frames: object = None
+    avg_fps: object = None
+    on_time: object = None
+    left_out: object = None
+    fps: object = None       # the clip's rate (an uncompressed clip's own)
 
 
 def summarize_report(report):
     # Key names verified against real --report output (probe.json).
+    sparse = report.get("mode") == "sparse"
+    # all-full: uncompressed meters; its report carries no utilisation or bound share
+    allfull = report.get("mode") == "allfull"
     return MetricsSummary(
+        mode=report.get("mode"),
+        fps=report.get("fps"),
+        frames=report.get("frames"),
+        avg_fps=report.get("sparse_avg_fps") if sparse else None,
+        on_time=report.get("sparse_on_time") if sparse else None,
+        left_out=report.get("sparse_left_out") if sparse else None,
         psnr_mean=report.get("mean_psnr"),
-        bound_fraction=report.get("bound_fraction"),
+        bound_fraction=None if allfull else report.get("bound_fraction"),
         burst_peak_frame=report.get("burst_peak_frame"),
         stream_budget=report.get("stream_budget"),
         auto_budget=report.get("auto_budget"),
-        util=report.get("stream_utilization"),
+        util=None if allfull else report.get("stream_utilization"),
         wire_bytes=report.get("total_bytes"),
     )
 

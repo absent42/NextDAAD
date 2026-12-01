@@ -3,6 +3,7 @@ videnc's own extraction path (parity by reuse), diff heatmap and
 stale-band overlay. Pure functions; the GUI thread wrapper lives in
 mainwindow.py."""
 import re
+import subprocess
 from fractions import Fraction
 from pathlib import Path
 
@@ -95,7 +96,8 @@ def extract_source(ffmpeg, mp4, width, height, fps, retime, start, duration):
     mp4 = Path(mp4)
     stderr = videnc._probe_stderr(ffmpeg, mp4)
     src_w, src_h = videnc.probe_dimensions(ffmpeg, mp4, stderr=stderr)
-    crop = videnc.compute_center_crop(src_w, src_h, width, height)
+    crop = videnc.compute_center_crop(src_w, src_h, width, height,
+                                      videnc.probe_sample_aspect(ffmpeg, mp4, stderr=stderr))
     fps_frac = fps if isinstance(fps, Fraction) else Fraction(fps).limit_denominator(1000)
     src_fps = videnc.probe_source_fps(ffmpeg, mp4, stderr=stderr)
     stages, _retime_line = videnc.retime_plan(src_fps, fps_frac, width, height,
@@ -122,11 +124,39 @@ def source_seconds_from_banner(stderr):
     return seconds if seconds > 0 else None
 
 
-def probe_source_seconds(ffmpeg, mp4):
-    """Source length via videnc's banner probe; None on any failure."""
+# A missing or unreadable source must not hold the window: the probe gives up after this.
+PROBE_TIMEOUT_S = 15
+_PROBE = object()
+
+
+def probe_banner(ffmpeg, mp4):
+    """ffmpeg's banner for a source (videnc's probe); None without ffmpeg or the
+    source, or when the probe fails or runs past PROBE_TIMEOUT_S."""
+    if ffmpeg is None or not Path(ffmpeg).is_file() or not Path(mp4).is_file():
+        return None
     try:
-        return source_seconds_from_banner(videnc._probe_stderr(Path(ffmpeg), Path(mp4)))
-    except (OSError, ValueError):
+        return videnc._probe_stderr(Path(ffmpeg), Path(mp4), timeout=PROBE_TIMEOUT_S)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def probe_source_seconds(ffmpeg, mp4, banner=_PROBE):
+    """Source length from the banner (probed when not given); None on any failure."""
+    if banner is _PROBE:
+        banner = probe_banner(ffmpeg, mp4)
+    return source_seconds_from_banner(banner) if banner else None
+
+
+def probe_source_aspect(ffmpeg, mp4, banner=_PROBE):
+    """(ratio, text) of the source as shown, videnc.probe_display_aspect on the
+    banner (probed when not given); None on any failure."""
+    if banner is _PROBE:
+        banner = probe_banner(ffmpeg, mp4)
+    if not banner:
+        return None
+    try:
+        return videnc.probe_display_aspect(Path(ffmpeg), Path(mp4), stderr=banner)
+    except (OSError, ValueError, SystemExit):
         return None
 
 

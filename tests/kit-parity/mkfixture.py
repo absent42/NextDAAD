@@ -70,12 +70,15 @@ def write_bdf(path, font):
     with open(path, "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
+# 320x256 in 16:15 pixels shows 4:3, the full shape as the Next shows it: no crop, scale identity.
+SAR = "setsar=16/15"
+
 def write_mp4(path, ffmpeg, frames_dir):
     # Lossless RGB H.264, no audio: decode is normative, no swscale, no swresample.
     for i in range(50):
         gradient_png(os.path.join(frames_dir, "f%03d.png" % i), 320, 256, i * 5)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-framerate", "25",
-           "-i", os.path.join(frames_dir, "f%03d.png"), "-c:v", "libx264rgb", "-qp", "0",
+           "-i", os.path.join(frames_dir, "f%03d.png"), "-vf", SAR, "-c:v", "libx264rgb", "-qp", "0",
            "-pix_fmt", "rgb24", "-an", path]
     subprocess.run(cmd, check=True)
 
@@ -89,7 +92,7 @@ def write_mkv(path, ffmpeg, frames_dir):
     wav_u8_stereo(wav, 15625, 440, 31250)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-framerate", "25",
            "-i", os.path.join(frames_dir, "g%03d.png"), "-i", wav,
-           "-c:v", "ffv1", "-pix_fmt", "rgb24", "-c:a", "pcm_u8", path]
+           "-vf", SAR, "-c:v", "ffv1", "-pix_fmt", "rgb24", "-c:a", "pcm_u8", path]
     subprocess.run(cmd, check=True)
 
 def wav_u8_stereo(path, rate, hz, nframes):

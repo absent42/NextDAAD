@@ -23,8 +23,8 @@ NR_INT_EN_1     equ $C4     ; int enables: bit 0 ULA, bit 1 line, bit 7 expansio
 NR_INT_EN_2     equ $C5     ; int enables: bit n = CTC channel n
 NR_INT_EN_3     equ $C6     ; int enables: UART Rx/Tx
 ; Which interrupters may interrupt a RUNNING zxnDMA (hardware IM2 only) -
-; the $C4/$C5/$C6 enable trio's exact mirror at +8. NO RESET VALUE IS
-; DOCUMENTED for any of the three, so im2_init writes all three explicitly.
+; the $C4/$C5/$C6 enable trio's mirror at +8. Soft reset is 0, but an earlier
+; program may have changed them, so im2_init writes all three explicitly.
 NR_DMA_INT_EN_1 equ $CC     ; DMA pre-emption: bit 0 ULA, bit 1 line
 NR_DMA_INT_EN_2 equ $CD     ; DMA pre-emption: bit n = CTC channel n
 NR_DMA_INT_EN_3 equ $CE     ; DMA pre-emption: UART Rx/Tx
@@ -75,9 +75,9 @@ NR_INT_C0_VAL   equ %00000001 ; hardware IM2 mode: vector base (bits 7:5) 0, bit
 ; SETTLED 2026-08-12. Every range below is either hardware-fixed or
 ; derived from a limit stated at its own constant - none is a guess with
 ; room to spare, so a range that looks generous is load-bearing. The
-; allocator pool is whatever is left: banks 14-15, 20-23, 37-47 (37-46
+; allocator pool is whatever is left: banks 14-15, 20-23, 38-47 (38-46
 ; in DEBUG) and, when the RAM is there, 48-111. bank_table_init is the one
-; place that decides what is free, and bank_selftest (overlay0.asm bank_selftest_o) asserts
+; place that decides what is free, and bank_selftest (overlay1.asm bank_selftest_o) asserts
 ; both the count and the allocation ORDER - update those expectations
 ; whenever anything here moves, never loosen them.
 BANK_SYS_LAST   equ 8       ; 0-8 reserved: system, ULA bank 5, code bank 2
@@ -95,7 +95,7 @@ BANK_AUDIO_FIRST equ 24     ; 24-27 reserved for music and SFX
 BANK_AUDIO_LAST equ 27
 BANK_L2BACK_FIRST equ 30    ; 30-34 Layer 2 boot BACK surface (double buffer:
 BANK_L2BACK_LAST equ 34     ; gfx_blit renders here, then flips NR $12)
-; 35-47 allocator pool (base model ends at 47); bank 28 withdrawn for
+; 38-47 allocator pool (base model ends at 47); bank 28 withdrawn for
 ; overlay 0/1, bank 29 for overlay 2, banks 30-34 for the Layer 2 back
 ; surface, bank 47 in DEBUG builds only for the bench (BANK_NXB below).
 ; Bank 35 is ALSO withdrawn, for VID_PAGE2 below - originally
@@ -109,8 +109,11 @@ BANK_VID2       equ 35      ; withdrawn from the pool for the two pages
                             ; below - see the paragraph above
 BANK_SPR        equ 36      ; withdrawn: sprite animation pages, the
                             ; BANK_VID2 pattern - excluded from bank_alloc
-                            ; because bank_table_init's pool B starts at 37
-BANK_POOL_B     equ 37
+                            ; because bank_table_init's pool B starts above it
+BANK_VID3       equ 37      ; withdrawn: VID_PAGE3 (lower 8K), SPA_PAGE (upper 8K)
+BANK_POOL_B     equ 38
+VID_PAGE3       equ BANK_VID3*2      ; cold video page, slot 7 like VID_PAGE2: sparse staging
+SPA_PAGE        equ BANK_VID3*2+1    ; slot 6: the sparse switch controller and its cells
 SPR_PAGE        equ BANK_SPR*2      ; lower 8K, slot 7: code, records, maps, cache
 SPR_TAB_PAGE    equ BANK_SPR*2+1    ; upper 8K, slot 6: 8 frame tables of 1K
 VID_PAGE2       equ BANK_VID2*2      ; lower 8K of the withdrawn bank
@@ -353,6 +356,15 @@ NR_COPPER_ADDR_HI_CTRL equ $62 ; bits 7-6 = control (00 STOP/01 RESET/
                             ; 10 START/11 FRAME - PC resets to 0 every
                             ; vblank in FRAME mode), bits 2-0 = index
                             ; high bits
+NR_COPPER_DATA16 equ $63    ; copper RAM word: MSB then LSB, written at the LSB
+NR_VLINE_MSB    equ $1E     ; raster line (cvc) bit 8
+NR_VLINE_LSB    equ $1F     ; raster line (cvc) bits 7-0
+NR_VLINE_OFS    equ $64     ; cvc offset for copper, line interrupt and NR $1E/$1F
+NR_USER0        equ $7F     ; user storage (soft reset $FF); dot commands use it
+CU_HALT         equ $FFFF   ; copper WAIT on line 511: never reached
+CU_WAIT         equ $8000   ; copper WAIT: | h << 9 | line
+SPA_SCR_MAX     equ 107     ; highest bank of the sparse third screen's five
+SPA_TO_FIELDS   equ 3       ; screen wait that takes the copper to be absent
 TM_CTRL_ON      equ %11001000   ; enable, 80x32, attributes, text mode
 PAL_TM_FIRST    equ $30     ; auto-increment on, tilemap first palette
 NR_PAL_VALUE8   equ $41     ; 8-bit RRRGGGBB palette register. Only READ
@@ -966,9 +978,10 @@ MOUSE_Y_MAX     equ 255    ; accumulated mouse position ceiling (256-
 ;                 .direct_setup), bit2 = RESERVED band-palette
 ;                 experiment, bit3 = RETIRED OCOPY capability (see
 ;                 NXV2_FLAG_OCOPY), bit4 = raw frame layout (needs
-;                 bit1: a raw clip's flags are exactly $13), bits 5-7
-;                 reserved 0. Bit 2, 3 or 5-7 set, or bit4 without
-;                 bit1, = VID FMT? at open
+;                 bit1: a raw clip's flags are exactly $13), bits 5-6
+;                 sparse (flags exactly $73), bit 7 reserved 0. Bit 2,
+;                 3 or 5-7 set otherwise, or bit4 without bit1, = VID
+;                 FMT? at open
 ;    13      1    keyframe policy byte (encoder bookkeeping, ignored)
 ;    14      3    frame count LE24
 ;    17      2    audio bytes/frame LE (REAL, pre-pad; the wire block
@@ -1047,6 +1060,8 @@ NXV2_FLAG_OCOPY  equ 8      ; bit3 - RETIRED offset-copy capability
                             ; decoder that no longer implements the op.
                             ; Do NOT re-use bit3 for anything else.
 NXV2_FLAG_RAW    equ 16     ; bit4 - raw frame layout; needs bit1
+NXV2_FLAG_SPARSE equ 32     ; bit5 - sparse sections; only in flags $73 (bits 0, 1, 4, 5, 6)
+NXV2_FLAG_SP3    equ 64     ; bit6 - sparse with three screens and page ops; $33 is refused
 
 ; Opcode values (v2 frozen set, x4-scaled). Reserved: $24/$30 (the
 ; retired T5a OCOPY8/OCOPY16 - decode withdrawn; a file declaring them
@@ -1109,7 +1124,7 @@ NXV2_COPY_DMA_MIN equ 53
 ; Ring (3a resident / 3b streaming): pool banks holding the whole
 ; file (resident) or the circular prefetch buffer (streaming). The
 ; bank list capacity covers every allocatable pool bank on a 2MB
-; machine (14-15 + 36-47 + 48-111 = 78) with margin.
+; machine (14-15 + 20-23 + 38-47 + 48-111 = 80).
 VID_RING_MAX     equ 80
 
 ; L2 SNAPSHOT/RESTORE (SP15, v0.3.0): the player snapshots the game's
@@ -1374,6 +1389,12 @@ VR_PROG         equ VR_SLIDE_END + 1
 VR_BS1          equ VR_XIN - 20         ; 12 bytes: the token on poll 1
 VR_BPG          equ VR_XIN - 8          ; 8 bytes: the train's page end, ret
 VR_BEND         equ VR_BS1
+; Sparse block in page A, VR_SPA up to VR_SCHED_LIMIT: the decoder (ending in a guard op),
+; the list buffer (page aligned), KQ's slide page (its two nops are op 256 of the list) and
+; its jp (iy). VR_SPA and VR_SPA_LEN sit beside vidSpaLen in video.asm.
+VR_SPA_QSLD     equ (VR_SCHED_LIMIT - 258) & $FF00
+VR_SPA_RBUF     equ VR_SPA_QSLD - 512
+VR_SPA_TAG     equ VR_SPA_QSLD + 258   ; vid_spa_tag (sparse sessions), after the jp (iy)
 
 ; Layer 2 mode select (NR $70), matching l2_mode_set's own literals
 ; (overlay2.asm).

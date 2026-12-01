@@ -1,0 +1,18 @@
+date: 2026-11-27
+board: ks3
+leg: legSPA1 (one leg: sparse video bench, session RS1 verb NXBS, plus an RT1 NXBP control)
+stamp: edec615 (clean tree, branch video-sparse)
+build: -BenchQuiet (DEBUG plus NXB_QUIET)
+nex_sha256: 5fb5342d6e30b9f1db56e82cc2a19b07258bdead83480072e9ebf7d853bf424e
+game_ddb_sha256: 0839b9325a1b414922bac89b6902b0ad8359aeca00e83b940ad96d33c48d85d3
+clips: 090.VID RS1 stereo bench clip, sha256 fc427de60fe3e6a6a170744c5eceff2064959c601e39368dfca4eb22369bd9f2; 091.VID RS1 mono bench clip, sha256 74b88735a62a3f5be1b857cc4b22c688c7ac9589e72ee89665ccb7f7740cd8a7; 060.VID the RT1 control clip of sitting 1c unchanged, sha256 57c63a673aa74c6cf8dd598fc06c2faf67431142f14c8412b3ebd1da725274f8
+bench frames (both RS1 clips, slot order): 1 Urban Upstart 151 typical, 2 Urban Upstart 151 worst, 3 Rollercoaster 027 worst, 4 Sintel typical (picks by entry count, sparse_proto.clip_frames), Y synthetic tiny, G synthetic big; built by tests/sparse_bench_clip.py
+core: 3.03.03 as for the board's other sittings; no log row reads the core version (TCHK read NR $07 back as $37)
+board_id: not recorded
+sd_folder: LEGSPA1
+card_slot: not recorded in the log
+logs: NXBENCH.TXT, 3 captures in order: PICK 90 + NXBS (stereo), PICK 91 + NXBS (mono), PICK 60 + NXBP (control); sha256 255156095fffbc3b9494aedd6ffa1516d852e96458fd11b90b6fb1776bb0b550
+nr: not recorded in this sitting
+timing_from: +3, 50 Hz, 311 x 1824 T a field (as sitting 1c); the NXBP control reads within one raster line of sitting 1c's capture on 060
+exceptions: none reported. These are absences of a note, not observations.
+ingest: python tests/sparse_fit.py NXBENCH.TXT --geo <geometry> --frame (the four specs above) --control <sitting 1c NXBENCH.TXT> --json fit.json; exit 0; output in fit.txt. Corpus pricing: python tests/sparse_price.py --fit fit.json <46 clips>, then --summary; output in corpus.txt. report.md written from both.

@@ -245,6 +245,30 @@ def test_parse_rt1(tmp_path):
     assert [r.tag for r in parse.parse_nxb(p)] == ["IDEN", "TCHK"]
 
 
+RS1_SPA1_PRINTED = (["S%s%s%s" % (f, d, k) for f in "1234YG" for d in "RQ" for k in "UT"]
+                    + ["S2RA", "S2QA", "SYRA", "SYQA"])
+RS1_PRINTED = [t for t in RS1_SPA1_PRINTED if t[2] == "Q"]
+
+
+def test_parse_rs1(tmp_path):
+    # RS1's 16 rows print 14 (ARMS and DSRM are silent); sitting SPA1's 30 printed 28, KR too
+    import tags
+    assert tuple(tags.NXB_RS1) == tuple(RS1_PRINTED) and len(RS1_PRINTED) == 14
+    assert tuple(tags.NXB_RS1_SPA1) == tuple(RS1_SPA1_PRINTED)
+    assert tags.NXB_RS1_SUMS == tuple(t for t in RS1_PRINTED if t[3] == "U")
+    assert len(tags.NXB_RS1_SUMS) == 6 and set(tags.NXB_RS1_MARKED) == set(RS1_SPA1_PRINTED)
+    assert set(tags.NXB_RS1_MARKED) <= set(tags.NXB_WALK_MARKED)
+    assert not set(RS1_SPA1_PRINTED) & set(tags.TAGS)
+    for printed, walk in ((RS1_PRINTED, "SGQT"), (RS1_SPA1_PRINTED, "SGRT")):
+        rows = [(t, 0, 0x1000 + i, 2, i) for i, t in enumerate(printed)]
+        runs = parse.parse_nxb(_capture(tmp_path, "nxbs", rows))
+        assert [r.tag for r in runs] == printed and all(r.kind == "session" for r in runs)
+        assert parse.rw1_walked(runs) == []
+        walked = [r if r[0] != walk else (r[0], 1) + r[2:] for r in rows]
+        runs = parse.parse_nxb(_capture(tmp_path, "nxbs", walked))
+        assert [r.tag for r in parse.rw1_walked(runs)] == [walk]
+
+
 def test_nxb_o_line_guard(tmp_path):
     p = tmp_path / "n.TXT"
     p.write_bytes(b"#NXB 0001\n>nxbc\nXXXX O=05 R=0008\nLOG OK\n")
@@ -573,14 +597,27 @@ def test_crossover_multi_run():
 
 def test_breakeven_pairs_cpu_baseline(tmp_path):
     # CAL0 = 0 T, R = 1: T/unit = D x 1824 / N. CPU 71.25 T/B at both sizes; the
-    # blitter (Q=213) is 142.5 at 256 and 35.625 at 1024, so they cross at 768.
+    # blitter (Q=213) costs 36480 T at either size, so the totals cross at 512.
     rows = [row("CAL0", r=1, f=0, d=0),
             row("DFC1", r=1, f=0, d=10, n=256), row("DFC2", r=1, f=0, d=40, n=1024),
             row("DFB1", r=1, f=0, d=20, n=256, extra=" Q=213"),
             row("DFB2", r=1, f=0, d=20, n=1024, extra=" Q=213")]
     text = parse.report([parse.parse_log(mk(tmp_path, rows))], None, None)
     lines = [l for l in text.splitlines() if l.startswith("BREAK-EVEN")]
-    assert lines == ["BREAK-EVEN part 1b fill BLT Q=213: 768"], lines
+    assert lines == ["BREAK-EVEN part 1b fill BLT Q=213: 512"], lines
+
+
+def test_breakeven_interpolates_totals_across_a_wide_gap(tmp_path):
+    # The legBLT shape at the DF sizes (256 / 1024): CPU 132 + 16.6 T/B = 4382 / 17130 T,
+    # blitter 4684 + 5.22 T/B = 6020 / 10029 T. Totals cross at 400 bytes; interpolating
+    # T per byte instead gave 625. R = 1824 makes D the T per transfer.
+    rows = [row("CAL0", r=1, f=0, d=0),
+            row("DFC1", r=1824, f=0, d=4382, n=256), row("DFC2", r=1824, f=0, d=17130, n=1024),
+            row("DFB1", r=1824, f=0, d=6020, n=256, extra=" Q=213"),
+            row("DFB2", r=1824, f=0, d=10029, n=1024, extra=" Q=213")]
+    text = parse.report([parse.parse_log(mk(tmp_path, rows))], None, None)
+    lines = [l for l in text.splitlines() if l.startswith("BREAK-EVEN")]
+    assert lines == ["BREAK-EVEN part 1b fill BLT Q=213: 400"], lines
 
 
 def test_multi_run_baseline():
@@ -650,7 +687,8 @@ def test_parse_playlog(tmp_path):
     assert {k: caps[0][k] for k in playlog.FIELDS} == {
         "FRM": "00FA/00FA", "ERR": "00", "OP": "00", "POS": "000000", "PASS": "01",
         "RING": "0000/0000/00", "FILL": "0001", "SNAP": "00", "PLAY": "01EE", "NOM": "01F4",
-        "CHK": "0051D039", "LATE": "0000", "MAXL": "0000", "URUN": "0000", "RUNS": "01"}
+        "CHK": "0051D039", "LATE": "0000", "MAXL": "0000", "URUN": "0000", "RUNS": "01",
+        "SPA": "-", "SLIP": "-", "SW": "-", "WAIT": "-", "TO": "-", "LN": "-", "PH": "-"}
     assert all(caps[1][k] == "-" for k in playlog.FIELDS)
     assert (caps[2]["FRM"], caps[2]["PLAY"], caps[2]["NOM"], caps[2]["RUNS"]) == (
         "0001/0001", "0002", "0002", "00")
@@ -687,6 +725,78 @@ GOOD = "#PLAY 060 50 1A2B\r\n" + "".join(s + "\r\n" for s in PLAY_REPORT)
 
 def _cut(cap):
     return cap["Row 23"].startswith("TRUNCATED") and all(cap[k] == "-" for k in _playlog().FIELDS)
+
+
+def test_playlog_sparse_row(tmp_path):
+    """play log - sparse row: "SPA    =pppp/llll/nnnn SLIP=ss" (vid_tl_report_body's sixth row)
+    fills SPA and SLIP; a capture without it gives "-" for both; a short field or a row cut
+    without its end makes the capture TRUNCATED; SPA and SLIP come before the switch row's."""
+    playlog = _playlog()
+    spa = "SPA    =0123/0004/0010 SLIP=02"
+    caps = _caps(tmp_path, "#PLAY 060 50 1A2B S T\r\n" + "".join(s + "\r\n" for s in PLAY_REPORT)
+                 + spa + "\r\n" + GOOD)
+    assert [(c["SPA"], c["SLIP"], c["PLAY"]) for c in caps] == [
+        ("0123/0004/0010", "02", "01EE"), ("-", "-", "01EE")]
+    assert playlog.COLUMNS[-7:-5] == ["SPA", "SLIP"]
+    for bad in ("SPA    =0123/0004 SLIP=02\r\n", "SPA    =0123/0004/0010 SLIP=2\r\n",
+                "SPA    =0123/0004/0010 SLI"):
+        caps = _caps(tmp_path, GOOD + "#PLAY 061 4F 0100\r\n"
+                     + "".join(s + "\r\n" for s in PLAY_REPORT) + bad)
+        assert caps[0]["PLAY"] == "01EE" and _cut(caps[1]), (bad, caps[1])
+    out = tmp_path / "p.md"
+    p = tmp_path / "NXPLAY.TXT"
+    p.write_bytes((GOOD + spa + "\r\n").encode("ascii"))
+    assert playlog.main([str(p), "--out", str(out)]) == 0
+    assert "| 0123/0004/0010 | 02 |" in out.read_text(encoding="utf-8")
+
+
+def test_playlog_switch_row(tmp_path):
+    """play log - switch row: "SW     =dddd/cccc/nnnn WAIT=ss/pp TO=tt LN=hhh PH=hhh" (the
+    report's seventh row, sparse sessions only) fills SW, WAIT, TO, LN and PH; a capture without
+    it gives "-" for each; a short field or a cut row makes the capture TRUNCATED."""
+    playlog = _playlog()
+    spa = "SPA    =0123/0004/0010 SLIP=02"
+    row = "SW     =0010/0005/0001 WAIT=02/FF TO=00 LN=137 PH=0F8"
+    assert len(row) <= 53
+    caps = _caps(tmp_path, "#PLAY 060 50 1A2B S T\r\n" + "".join(s + "\r\n" for s in PLAY_REPORT)
+                 + spa + "\r\n" + row + "\r\n" + GOOD)
+    keys = ("SW", "WAIT", "TO", "LN", "PH")
+    assert [tuple(c[k] for k in keys) for c in caps] == [
+        ("0010/0005/0001", "02/FF", "00", "137", "0F8"), ("-",) * 5]
+    assert caps[0]["SPA"] == "0123/0004/0010" and caps[1]["PLAY"] == "01EE"
+    assert playlog.COLUMNS[-7:] == ["SPA", "SLIP"] + list(keys)
+    for bad in ("SW     =0010/0005 WAIT=02/FF TO=00 LN=137 PH=0F8\r\n",
+                "SW     =0010/0005/0001 WAIT=02/FF TO=00 LN=0137 PH=0F8\r\n",
+                "SW     =0010/0005/0001 WAIT=2/FF TO=00 LN=137 PH=0F8\r\n",
+                "SW     =0010/0005/0001 WAIT=02/FF TO=00 LN=137 PH=0F"):
+        caps = _caps(tmp_path, GOOD + "#PLAY 061 4F 0100\r\n"
+                     + "".join(s + "\r\n" for s in PLAY_REPORT) + spa + "\r\n" + bad)
+        assert caps[0]["PLAY"] == "01EE" and _cut(caps[1]), (bad, caps[1])
+
+
+def test_playlog_switch_labels(tmp_path):
+    """play log - switch labels: the markdown heads SW "d/c/n" and WAIT "scr/pal" and prints
+    their parts in decimal ("-" stays "-"); --csv keeps every cell as logged (hex)."""
+    import csv
+    playlog = _playlog()
+    row = "SW     =0010/0005/0001 WAIT=02/FF TO=00 LN=137 PH=0F8"
+    p = tmp_path / "NXPLAY.TXT"
+    p.write_bytes(("#PLAY 060 50 1A2B S T\r\n" + "".join(s + "\r\n" for s in PLAY_REPORT)
+                   + "SPA    =0123/0004/0010 SLIP=02\r\n" + row + "\r\n" + GOOD).encode("ascii"))
+    md, cv = tmp_path / "p.md", tmp_path / "p.csv"
+    assert playlog.main([str(p), "--out", str(md), "--csv", str(cv)]) == 0
+    lines = md.read_text(encoding="utf-8").splitlines()
+    head = [c.strip() for c in lines[2].strip("|").split("|")]
+    assert head[-5:] == ["SW d/c/n", "WAIT scr/pal", "TO", "LN", "PH"]
+    assert lines[4].endswith("| 0123/0004/0010 | 02 | 16/5/1 | 2/255 | 00 | 137 | 0F8 |")
+    assert lines[5].endswith("| - | - | - | - | - | - | - |")
+    rows = list(csv.reader(cv.read_text(encoding="utf-8").splitlines()))
+    assert rows[0] == playlog.COLUMNS
+    assert [rows[1][playlog.COLUMNS.index(k)] for k in ("SW", "WAIT", "PH")] == [
+        "0010/0005/0001", "02/FF", "0F8"]
+    assert rows[2][playlog.COLUMNS.index("SW")] == "-"
+    assert playlog.labelled("SW", "00FF/0100/0000") == "255/256/0"
+    assert playlog.labelled("SPA", "0010/0001/0000") == "0010/0001/0000"
 
 
 def test_playlog_pool_ff(tmp_path):

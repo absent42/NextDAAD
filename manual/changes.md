@@ -25,16 +25,67 @@ game behaves, how it builds, or what the kit gives you, it is here.
   mono and stereo files, persist across effects and reset at boot and on
   `SFX n 5`. 15625 Hz is the recommended rate for every sample. See
   [Audio](audio.md#volume-and-pan).
-- **Bigger uncompressed video.** `--direct` now writes a new uncompressed
-  layout that the player reads straight from the card at a much lower
-  cost, so the uncompressed presets grow: 256x192, 320x160, 280x224 and
-  320x192 at 25 fps, and 320x240 and 256x240 at 16.67 fps. An
-  uncompressed clip may be any width that is a multiple of 4 up to 320,
-  centred on the 320-wide screen with black at the sides, and carries
-  mono sound when stereo would not keep up at its shape
-  (`--direct-sound` chooses). Uncompressed clips from earlier kits still
-  play; a clip in the new layout needs this release's interpreter, and
-  an older one does not play it. See [Video](video.md#4-the-presets).
+- **Video plays tear-free, on two routes.** Every clip the kit encodes
+  now plays through three screens: each picture is drawn out of sight
+  and shown only when complete. While a clip plays it takes 80K more
+  memory for the third screen; if memory is short the game's picture
+  cache is emptied first (pictures load again when next shown), and a
+  clip that still cannot get the memory is skipped. Compressed clips
+  store only what changed and play the full screen at up to 25 frames a
+  second; a picture not ready in time is shown late or left out, never
+  half drawn, and the sound is never affected. Uncompressed clips
+  (`--direct`) play at a steady rate: the fastest the shape keeps up
+  with (320x256 at 18.92 frames a second with stereo sound, 320x192 and
+  smaller at 25), or your own `--fps` when the shape keeps it. Any
+  width that is a multiple of 4 up to 320 is allowed, centred on the
+  screen. Sound is stereo or mono on either route; mono buys frame
+  rate. See [Video](video.md).
+- **The build chooses the route.** A clip with no route of its own is
+  encoded compressed, or uncompressed where that plays more frames a
+  second or compressed would show fewer than 10 in 100 frames on time,
+  with a note saying which and why. A rate you set with `--fps` or
+  `VIDFPS` is never changed: such a clip goes uncompressed only where its
+  shape keeps that rate, and otherwise stays compressed at it, with a
+  warning where it would have gone uncompressed had no rate been set.
+  `--compressed` or `--direct` chooses
+  the route yourself, in `VIDOPTS` for a whole game or in a clip's
+  `VIDOPTS_NNN`; a clip's own line wins over `VIDOPTS`, except that
+  `--compressed` in a clip's line cannot override a 256-wide shape of
+  192 lines or fewer set for the whole game (the build stops and says
+  where each came from). See
+  [Video](video.md#2-how-the-build-chooses-and-when-to-choose-yourself).
+- **Your clips re-encode by themselves.** The next build re-encodes
+  every clip with an `.mp4` beside it. Options of the old compressed
+  format (`--tile-slack`, `--stream-budget` and the like) are dropped
+  with a notice: take them out of your `.CFG`. A line saved from a beta
+  tuner's "Long cutscene, 4:3" preset (`--shape classic --tile-slack
+  0.5`) now builds uncompressed at 256x192 and 25 frames a second,
+  which costs about 1.27 MB of card a second; for a long scene, pick
+  the tuner's Long cutscene preset again, which stays compressed.
+  Pre-encoded `.vid` files from earlier kits still play as before.
+- **Video settings the build sets aside are named.** Each global value a
+  clip's own `VIDOPTS_NNN` replaces gets a line in the build output
+  (`001: its own --fps 25 replaces VIDFPS=16.67`), and the build warns
+  about `VID` lines it would ignore: an unknown name, a clip number with
+  no source, a line it cannot read, a name set twice. See
+  [Video](video.md#the-builds-own-encode-settings).
+- **`--width` on its own now sets the picture width** (4 to 320 in steps
+  of 4), its height from the source's ratio, or from `VIDASPECT` in the
+  build; before, it was ignored without `--aspect`. `--aspect` also
+  takes a preset or `WIDTHxHEIGHT` name. Check any clip line with a
+  bare `--width`.
+- **Encoder options must be typed in full.** A shortened option, such
+  as `--dith 0.3` for `--dither 0.3`, now stops the encode; write it out.
+- **VIDTUNE 0.13.** A clip with no saved settings opens on Auto (kit
+  default), which encodes exactly as the build will and then shows the
+  route it took. The route menu has new compressed presets (Quiet
+  scene, Long cutscene) beside the uncompressed ones; "Action at full
+  rate, tall" (280x224) now has mono sound so it keeps 25 frames a
+  second. Sound and colour hold settings work on both routes, and the
+  size line shows what an uncompressed clip costs on the card. A notes
+  line shows, before you encode, each global setting the clip's own
+  settings replace, and the build's warnings about your video settings
+  show above the clip list.
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** `SFX n 12` or
   `SFX n 14` immediately followed by a play-once `SFX n 1`

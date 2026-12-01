@@ -1,0 +1,16 @@
+# -VidSparse predictions, sd\VIDSP (encoder era sp1)
+# frames = sections after the opening one; on_time = share of unforced pictures painted by their due time; worst_late in periods
+clip	name	sound	frames	sections	pictures	avg_fps	on_time	left_out	forced_full	worst_late	bytes
+040	UU 151 stereo	stereo	164	165	158	24.09	0.333	6	2	0.900	7190016
+041	UU 151 mono	mono	164	165	163	24.85	0.578	1	2	0.891	7339008
+042	UU 152 stereo	stereo	148	149	147	24.83	0.828	1	2	0.885	4689408
+043	UU 152 mono	mono	148	149	148	25.00	0.911	0	2	0.438	4656128
+044	stress RC 027 full	stereo	213	214	186	21.83	0.253	27	16	0.884	11643392
+045	weakest car chase	stereo	250	251	189	18.90	0.000	61	17	0.896	14969344
+046	quiet church	stereo	247	248	247	25.00	1.000	0	2	0.602	4129280
+047	many cuts plane strobe	stereo	240	241	225	23.44	0.796	15	34	0.884	7292928
+048	letterbox RC 027	stereo	213	214	213	25.00	1.000	0	15	0.000	7112704
+049	loop police car 5 s	stereo	125	126	124	24.80	0.779	1	2	0.879	3760128
+050	UU 151 dither 0	stereo	164	165	164	25.00	0.784	0	2	0.602	6690304
+051	UU 151 hold previous	stereo	164	165	154	23.48	0.283	10	2	0.899	7329792
+052	UU 151 auto sound	mono	164	165	163	24.85	0.578	1	2	0.891	7339008

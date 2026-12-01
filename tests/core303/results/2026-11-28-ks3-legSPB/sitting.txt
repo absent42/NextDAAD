@@ -1,0 +1,12 @@
+date: 2026-11-28
+board: ks3
+legs: legSPB2A (DEBUG, play log) and legSPB2B (Release, no log); sitting 2 of the sparse playback card
+stamp: a302052 (clean tree, branch video-sparse)
+nex_sha256: DEBUG fd819f7ef03ce9f04f5d4063128d4318f8da9645b87f1faa8145ad7ebb1954de; Release af4a2a7195894358f833bfacab2442e95e92ce7264ed4a4bef301ef443569b58
+game_ddb_sha256: 0839b9325a1b414922bac89b6902b0ad8359aeca00e83b940ad96d33c48d85d3
+clips: 040-052 sparse (tests\build-tests.ps1 -VidSparse, encoder era sp1), 053 = 040 written fragmented by tests\fragcard.ps1, controls 129 (raw) and 004 (delta); predictions in PREDICT.TXT
+card_slot: external, FAT32, 32768-byte clusters
+logs: NXPLAY.TXT (sitting 2, leg A, in play order); FRAGCARD.TXT (4 chunks), FRAGCARD2.TXT (2 chunks, the rerun)
+sitting 1 (stamp 5a35c71, DEBUG 52ca3694...): stopped at A.6, log in NXPLAY-sitting1.TXT. Clip 051 ended after section 0 three times with ERR=00: the stop-key test ran while the ENTER that launched the clip was still down. Fixed in a302052; 051 plays in sitting 2.
+owner notes, sitting 2: A.6 still areas of 040 and 051 look the same. A.10 no colour steps on 050. A.15 loop gap not heard, hold not seen. A.16 RUNS=02. B.5 (043, Release) a slight horizontal tear in the middle of the clip. No other exception reported; these are absences of a note, not observations.
+not played: 052 (no step in the sheet).

@@ -22,7 +22,9 @@ Two entry points:
 
 Both read the raw layout (flags bit 4) as well as the delta layout: a raw
 clip decodes at its own width x height (picture_shape), sound sectors
-skipped, a palette sector applied from its tagged frame on.
+skipped, a palette sector applied from its tagged frame on. A sparse clip
+(flags $73, nxv2sparse) decodes as a raw clip of its shape, one frame per
+section after the opening one; flags $33 is refused.
 
 Header/opcode constants are imported from nxv2enc (the single source of
 truth for both sides, per the format reference)."""
@@ -35,12 +37,16 @@ from nxv2enc import (
     OP_FEND, OP_SKIP16, OP_RUN8, OP_RUN16, OP_COPY8, OP_COPY16, OP_PAL,
     OP_SKIP8, OP_KFLIP, OP_KSTART, TERMINAL_OPS,
     unflatten_frame,
-    FLAG_DELTA_STREAM, FLAG_DIRECT_SERVE, FLAG_RAW, RAW_W_STEP, WIDTH_BY_CODE,
+    FLAG_DELTA_STREAM, FLAG_DIRECT_SERVE, FLAG_RAW, FLAG_SPARSE, RAW_W_STEP, WIDTH_BY_CODE,
     RAW_TAG_PIXELS, RAW_TAG_PALETTE, PAL_BLOCK_SIZE, raw_layout, audio_pad_bytes,
     MAX_HEIGHT_BY_WIDTH, RATE_STEREO, PLAYER_MAX_FRAMES, AUD_FRAME_MAX, BLOCK_B,
 )
+import nxv2sparse as sps
 
 RAW_FLAGS = FLAG_DELTA_STREAM | FLAG_DIRECT_SERVE | FLAG_RAW   # exactly $13
+SPARSE_FLAGS = sps.SPARSE_FLAGS                                # exactly $73
+OLD_SPARSE_MSG = (f"sparse clip from an older encoder (flags ${sps.OLD_SPARSE_FLAGS:02X}): "
+                  f"re-encode it")
 
 
 class Nxv2FormatError(Exception):
@@ -199,10 +205,133 @@ def _round_up_block(n):
 
 
 def picture_shape(hdr):
-    """(width, height, column_major) of a decoded frame: a raw clip's own
-    picture width, else the surface width."""
+    """(width, height, column_major) of a decoded frame: a raw or sparse
+    clip's own picture width, else the surface width."""
     width = hdr["raw_width"] if hdr["flags"] & FLAG_RAW else hdr["width"]
     return width, hdr["height"], hdr["column_major"]
+
+
+def _raw_open_checks(buf, hdr, fail, flags, label):
+    """The player's open refusals (VID FMT?) for a raw or sparse clip, in its
+    order. Returns raw_layout of the clip's own picture."""
+    surface_w, width, height = hdr["width"], hdr["raw_width"], hdr["height"]
+    if height > MAX_HEIGHT_BY_WIDTH[surface_w]:
+        fail(f"{label}: height {height} on the {surface_w} surface, must be "
+             f"1-{MAX_HEIGHT_BY_WIDTH[surface_w]}")
+    if hdr["flags"] != flags:
+        fail(f"{label}: flags must be exactly ${flags:02X}, got ${hdr['flags']:02X}")
+    if hdr["channels"] not in (1, 2):
+        fail(f"{label}: channels must be 1 or 2, got {hdr['channels']}")
+    if hdr["arate"] != RATE_STEREO:
+        fail(f"{label}: sample rate {hdr['arate']} Hz, must be {RATE_STEREO}")
+    if not 1 <= hdr["frame_count"] <= PLAYER_MAX_FRAMES:
+        fail(f"{label}: frame count {hdr['frame_count']}, must be 1-{PLAYER_MAX_FRAMES}")
+    if not 1 <= hdr["audio_bytes_per_frame"] <= AUD_FRAME_MAX:
+        fail(f"{label}: sound bytes a frame {hdr['audio_bytes_per_frame']}, must be "
+             f"1-{AUD_FRAME_MAX}")
+    if surface_w == WIDTH_BY_CODE[1] and not (
+            RAW_W_STEP <= width <= surface_w and width % RAW_W_STEP == 0):
+        fail(f"{label}: raw width must be {RAW_W_STEP}-{surface_w} and a multiple "
+             f"of {RAW_W_STEP} on the {surface_w} surface, got {width}")
+    if len(buf) % BLOCK_B:
+        fail(f"{label}: file size {len(buf)} B is not a whole number of "
+             f"{BLOCK_B}-byte blocks")
+    if hdr["ring_start_margin_blocks"] > len(buf) // BLOCK_B:
+        fail(f"{label}: ring start margin {hdr['ring_start_margin_blocks']} blocks "
+             f"is past the file's {len(buf) // BLOCK_B} blocks")
+    geo = raw_layout(width, height, surface_w)
+    if hdr["per_frame_cap_blocks"] != geo["cap_blocks"]:
+        fail(f"{label}: frame cap {hdr['per_frame_cap_blocks']} blocks, the "
+             f"{width}x{height} picture needs exactly {geo['cap_blocks']} "
+             f"(pixel sectors + 1)")
+    return geo
+
+
+def _iter_sparse_frames(buf, hdr, issues=None, screens=sps.SCREENS):
+    """Sparse clip sections (layout in nxv2sparse), one yield per section,
+    the opening one included: (palette, picture area shown in surface order
+    as the raw walker yields it, switched, picture start, picture bytes).
+    `screens` 320 x 256 memory screens as the player keeps them: picture j
+    is applied to the one that showed picture j - screens, then shown; kind
+    3 changes nothing. A sparse read outside the picture area is refused.
+    screens=2 serves only the transitional two-screen tests."""
+    def fail(msg):
+        if issues is not None:
+            issues.append(msg)
+        else:
+            raise Nxv2FormatError(msg)
+
+    if hdr["flags"] == sps.OLD_SPARSE_FLAGS:
+        fail(OLD_SPARSE_MSG)
+        return
+    geo = _raw_open_checks(buf, hdr, fail, SPARSE_FLAGS, "sparse layout")
+    if hdr["width"] != sps.SURFACE_W:
+        fail(f"sparse layout: the {hdr['width']} surface, must be {sps.SURFACE_W}")
+        return
+    width, height = hdr["raw_width"], hdr["height"]
+    if not (RAW_W_STEP <= width <= sps.SURFACE_W and width % RAW_W_STEP == 0):
+        return                                  # reported by the open checks
+    full_sectors = geo["sectors"]
+    apad = audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
+    ring = [np.zeros((sps.SURFACE_W, sps.SURFACE_H), dtype=np.uint8) for _ in range(screens)]
+    palette = np.zeros((256, 3), dtype=np.uint8)
+    nsec = hdr["frame_count"] + 1
+    pos, n = HEADER_SIZE, len(buf)
+    pictures = 0
+    for si in range(nsec):
+        where = f"sparse section {si} of {nsec}"
+        if pos + apad > n:
+            fail(f"{where}: sound sectors run past end of file")
+            return
+        count, kind = buf[pos + apad - 2], buf[pos + apad - 1]
+        pos += apad
+        start = pos
+        if si == 0 and kind != sps.KIND_NONE:
+            fail(f"{where}: kind {kind}, the opening section must be kind 3")
+            return
+        if kind > sps.KIND_NONE:
+            fail(f"{where}: kind {kind} at byte {pos - 1}, must be 0-3")
+            return
+        if kind != sps.KIND_NONE and pictures == 0 and kind != sps.KIND_FULL_PAL:
+            fail(f"{where}: kind {kind}, the first picture must be kind 1")
+            return
+        want = {sps.KIND_FULL: full_sectors, sps.KIND_FULL_PAL: full_sectors + 1,
+                sps.KIND_NONE: 0}.get(kind)
+        if want is not None and count != want:
+            fail(f"{where}: kind {kind} sector count {count}, must be {want}")
+            return
+        if kind == sps.KIND_SPARSE and count < 2:
+            fail(f"{where}: kind 2 sector count {count}, must be at least 2")
+            return
+        if pos + count * 512 > n:
+            fail(f"{where}: picture sectors run past end of file")
+            return
+        hidden = ring[pictures % screens]       # showed picture `pictures` - screens
+        if kind == sps.KIND_SPARSE:
+            try:
+                new, used = sps.walk_picture(hidden, buf[pos:pos + count * 512],
+                                             area=(width, height))
+            except ValueError as exc:
+                fail(f"{where}: sparse picture of {count} sectors: {exc}")
+                return
+            if used != count * 512:
+                fail(f"{where}: sparse picture uses {used // 512} sectors, its count is {count}")
+                return
+            hidden[:] = new
+        elif kind != sps.KIND_NONE:
+            p = pos
+            if kind == sps.KIND_FULL_PAL:
+                palette[:] = _decode_palette_block(buf[p:p + PAL_BLOCK_SIZE])
+                p += PAL_BLOCK_SIZE
+            px = np.frombuffer(buf, dtype=np.uint8, count=geo["pixel_bytes"], offset=p)
+            hidden[:] = sps.to_memory(px, width, height, base=hidden)
+        switched = kind != sps.KIND_NONE
+        if switched:
+            pictures += 1
+        shown = ring[(pictures - 1) % screens]
+        pos += count * 512
+        yield (palette.copy(), sps.from_memory(shown, width, height).reshape(-1), switched,
+               start, count * 512)
 
 
 def _iter_raw_frames(buf, hdr, issues=None):
@@ -217,37 +346,7 @@ def _iter_raw_frames(buf, hdr, issues=None):
         else:
             raise Nxv2FormatError(msg)
 
-    # the player's open refusals (VID FMT?), in its order
-    surface_w, width, height = hdr["width"], hdr["raw_width"], hdr["height"]
-    if height > MAX_HEIGHT_BY_WIDTH[surface_w]:
-        fail(f"raw layout: height {height} on the {surface_w} surface, must be "
-             f"1-{MAX_HEIGHT_BY_WIDTH[surface_w]}")
-    if hdr["flags"] != RAW_FLAGS:
-        fail(f"raw layout: flags must be exactly ${RAW_FLAGS:02X}, got ${hdr['flags']:02X}")
-    if hdr["channels"] not in (1, 2):
-        fail(f"raw layout: channels must be 1 or 2, got {hdr['channels']}")
-    if hdr["arate"] != RATE_STEREO:
-        fail(f"raw layout: sample rate {hdr['arate']} Hz, must be {RATE_STEREO}")
-    if not 1 <= hdr["frame_count"] <= PLAYER_MAX_FRAMES:
-        fail(f"raw layout: frame count {hdr['frame_count']}, must be 1-{PLAYER_MAX_FRAMES}")
-    if not 1 <= hdr["audio_bytes_per_frame"] <= AUD_FRAME_MAX:
-        fail(f"raw layout: sound bytes a frame {hdr['audio_bytes_per_frame']}, must be "
-             f"1-{AUD_FRAME_MAX}")
-    if surface_w == WIDTH_BY_CODE[1] and not (
-            RAW_W_STEP <= width <= surface_w and width % RAW_W_STEP == 0):
-        fail(f"raw layout: raw width must be {RAW_W_STEP}-{surface_w} and a multiple "
-             f"of {RAW_W_STEP} on the {surface_w} surface, got {width}")
-    if len(buf) % BLOCK_B:
-        fail(f"raw layout: file size {len(buf)} B is not a whole number of "
-             f"{BLOCK_B}-byte blocks")
-    if hdr["ring_start_margin_blocks"] > len(buf) // BLOCK_B:
-        fail(f"raw layout: ring start margin {hdr['ring_start_margin_blocks']} blocks "
-             f"is past the file's {len(buf) // BLOCK_B} blocks")
-    geo = raw_layout(width, height, surface_w)
-    if hdr["per_frame_cap_blocks"] != geo["cap_blocks"]:
-        fail(f"raw layout: frame cap {hdr['per_frame_cap_blocks']} blocks, the "
-             f"{width}x{height} picture needs exactly {geo['cap_blocks']} "
-             f"(pixel sectors + 1)")
+    geo = _raw_open_checks(buf, hdr, fail, RAW_FLAGS, "raw layout")
     apad = audio_pad_bytes(hdr["audio_bytes_per_frame"], raw=True)
     px_bytes, px_span = geo["pixel_bytes"], geo["sectors"] * 512
     surface = np.zeros(px_bytes, dtype=np.uint8)
@@ -292,7 +391,15 @@ def _iter_frames(buf, hdr, issues=None):
     the same problems raise Nxv2FormatError immediately.
 
     A raw clip (flags bit 4) walks through _iter_raw_frames: the surface
-    is then the picture in surface order, picture_shape(hdr) long."""
+    is then the picture in surface order, picture_shape(hdr) long. A sparse
+    clip (bits 4 and 5) walks through _iter_sparse_frames, the opening
+    section dropped; term is OP_KFLIP after a switch, OP_FEND for a hold."""
+    if hdr["flags"] & FLAG_RAW and hdr["flags"] & FLAG_SPARSE:
+        for i, (pal, surf, switched, start, used) in enumerate(
+                _iter_sparse_frames(buf, hdr, issues)):
+            if i:
+                yield pal, surf, OP_KFLIP if switched else OP_FEND, start, used
+        return
     if hdr["flags"] & FLAG_RAW:
         yield from _iter_raw_frames(buf, hdr, issues)
         return
@@ -430,6 +537,8 @@ def validate(vid_path):
         hdr = unpack_header(buf)
     except ValueError as exc:
         return [f"header: {exc}"]
+    if hdr["flags"] == sps.OLD_SPARSE_FLAGS:
+        return [OLD_SPARSE_MSG]
     if len(buf) % 512 != 0 and not hdr["raw"]:   # the raw walker reports it
         issues.append(f"file size {len(buf)} is not a 512-byte block multiple")
     count = 0

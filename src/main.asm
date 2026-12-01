@@ -254,19 +254,24 @@ coreGateEnd:
 ; these draw on the resident tail the ASSERT below guards instead.
 ; interrupts.asm's audio-cell block carries a pointer comment to here.
 
+gfxPendPic:   db 0               ; picture + 1 a video's cache flush unstaged, 0 = none: DISPLAY
+                                 ; loads it first (gfx_blit). Cleared only where the stage is
+                                 ; replaced or emptied: PICTURE, a cache flush, part switch, boot
+
 ; Build the bank allocator's table: everything reserved, then the pools
 ; freed. MOVED HERE from banks.asm (2026-08-12): it runs once at boot,
 ; and banks.asm is entirely pre-anchor, so 53 bytes of one-shot boot
 ; code were being paid for out of the scarcest region in the project.
 ; bank_free and data_map_page stay there; bank_alloc follows below.
-; What is free is decided HERE and asserted by debug.asm's
-; bank_selftest; the two must be changed together.
+; What is free is decided HERE and asserted by overlay1.asm's
+; bank_selftest_o; the two must be changed together.
 bank_table_init:
     ld hl, bankTable
     ld b, BANK_TABLE_SIZE
     call kb_flush           ; drop presses queued since im2_init (a key held
                             ; at power-on); foreground writes kbQr only
     xor a                   ; BT_RESERVED
+    ld (gfxPendPic), a      ; every boot, warm re-entry too: the cache starts empty
 .zero:
     ld (hl), a
     inc hl

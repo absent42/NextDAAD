@@ -391,7 +391,8 @@ class RawMachine(Machine):
     def __init__(self, syms, pages=None):
         self.syms = syms
         self.phys = bytearray(PHYS_PAGES * SLOT)
-        for p in (4, 5, self.sym("VID_PAGE"), self.sym("VID_PAGE2")):
+        for p in (4, 5, self.sym("VID_PAGE"), self.sym("VID_PAGE2")) + tuple(
+                syms[n][1] for n in ("VID_PAGE3", "SPA_PAGE") if n in syms):
             self.phys[p * SLOT:(p + 1) * SLOT] = (pages or read_page)(p)
         self.mem = bytearray(0x10000)
         self.mmu = [0, 1, 10, 11, 4, 5, 12, self.sym("VID_PAGE")]
@@ -5775,7 +5776,9 @@ def no_esx():
 PLAY_ROWS = {23: "VID FMT?", 24: " FRM=00FA/00FA ERR=00 OP=00 POS=000000 PASS=01",
              25: "RING   =0000/0000/00 FILL=0001 SNAP=00",
              26: "PLAY   =01EE NOM=01F4 CHK=0051D039",
-             27: "LATE   =0000 MAXL=0000 URUN=0000 RUNS=01"}
+             27: "LATE   =0000 MAXL=0000 URUN=0000 RUNS=01",
+             28: "SPA    =0004/0001/0002 SLIP=00",
+             29: "SW     =0002/0001/0000 WAIT=00/00 TO=00 LN=137 PH=0F8"}
 
 
 def play_machine(rows=None):
@@ -5805,8 +5808,8 @@ def test_play_log():
     """Mode 16 through nxb_entry: NXPLAY.TXT opened twice (append, read back), the capture
     appended after what the file held - "#PLAY ccc pp ffff s v" (flag 140 in decimal,
     vidPoolAtOpen, frameCounter, S/C/D by vidSndPath 0/1/2 or - above, T/I by vidRawVar with
-    vidRaw set or -), rows 23-27 trimmed, CRLF ends, nothing from rows 0-22 or
-    28-31, no #HIST line with nxbHistN 2 - every handle closed, rows 0-30 unchanged, LOG OK on
+    vidRaw set or -), rows 23-29 trimmed, CRLF ends, nothing from rows 0-22 or
+    30-31, no #HIST line with nxbHistN 2 - every handle closed, rows 0-30 unchanged, LOG OK on
     row 31. Then mode 15 on the same screen writes NXBENCH.TXT: every row, both #HIST lines."""
     bench_only()
     fl = S("flags")
@@ -5830,7 +5833,7 @@ def test_play_log():
         mc.mem[fl + 250] = S("NXB_MODE_PLAY")
         mc.run("nxb_entry", traps=esx.traps())
         want = prior + (want_hdr + "\r\n").encode() + b"".join(
-            PLAY_ROWS[r].rstrip(" ").encode() + b"\r\n" for r in range(23, 28))
+            PLAY_ROWS[r].rstrip(" ").encode() + b"\r\n" for r in range(23, 30))
         got = bytes(esx.files.get("NXPLAY.TXT", b""))
         opens = [x for x in esx.calls if x[0] == "fopen"]
         if got != want or set(esx.files) != {"NXPLAY.TXT"}:
@@ -5861,8 +5864,8 @@ def test_play_log():
 
 
 def test_play_clr():
-    """Mode 17 through nxb_entry: rows 23-27 and 31 blank (spaces at TM_ATTR_DEFAULT over
-    tmCols), every other tilemap byte unchanged (rows 22 and 28 hold text), no esxDOS call;
+    """Mode 17 through nxb_entry: rows 23-29 and 31 blank (spaces at TM_ATTR_DEFAULT over
+    tmCols), every other tilemap byte unchanged (rows 22 and 30 hold text), no esxDOS call;
     vidSndPath reads $FF, vidMonoDma is unchanged."""
     bench_only()
     fl = S("flags")
@@ -5874,7 +5877,7 @@ def test_play_clr():
     mc.run("nxb_entry", traps=no_esx())
     blank = bytes([S("GLYPH_SPACE"), S("TM_ATTR_DEFAULT")]) * 80
     for r in range(32):
-        want = blank if r in (23, 24, 25, 26, 27, 31) else before[r]
+        want = blank if r in (23, 24, 25, 26, 27, 28, 29, 31) else before[r]
         if tm_bytes(mc, r) != want:
             raise Fail(f"mode 17: row {r} reads {tm_text(mc, r)!r} "
                        f"{'not blank' if want == blank else 'changed'}")
@@ -6489,7 +6492,8 @@ def trace_outs(mc, port):
 def test_dma_off_state():
     """The restore body after a path 2 session (vidSvDmaSnd 1, the model playing): its first
     writes are 83 C3 54 02 50 22 00 82 A1 BB 7F to $6B, DAC_SILENCE to port $B3, NR $CD =
-    IM2_DMA_INT_EN_2_VAL, before any other port or next register write; vidSvDmaSnd 0 after;
+    IM2_DMA_INT_EN_2_VAL, before any other port or next register write but the slot 7 hop
+    to vid_spa_hw_off and back (no sparse session: it writes nothing); vidSvDmaSnd 0 after;
     the model: disabled, prescaler 0, no restart, continuous, port A memory up, port B memory
     up (not I/O, not fixed), both timings 2 cycles, mask $7F. Then vidDmaCpArm's bytes alone,
     and vidSnapDmaArm's, each parse to a continuous memory to memory copy going up with
@@ -6514,10 +6518,12 @@ def test_dma_off_state():
     cd = S("NR_DMA_INT_EN_2")
     want = [("out", DMA_PORT, b) for b in SND_OFF] + [("out", DAC_M, S("DAC_SILENCE")),
                                                       ("nr", cd, S("IM2_DMA_INT_EN_2_VAL"))]
-    head = [(e[0], e[1] & 0xFF if e[0] == "out" else e[1], e[2]) for e in mc.trace[:len(want)]]
+    hop = [("nr", 0x57, S("VID_PAGE3")), ("nr", 0x57, S("VID_PAGE2"))]   # vid_spa_hw_off, idle
+    tr = mc.trace[2:] if [e[:3] for e in mc.trace[:2]] == hop else mc.trace
+    head = [(e[0], e[1] & 0xFF if e[0] == "out" else e[1], e[2]) for e in tr[:len(want)]]
     if head != want or S("IM2_DMA_INT_EN_2_VAL") != 3 or hops != [S("vid_run.restore_tail")]:
         raise Fail(f"the restore body opens with {head}, expected {want}; hops {hops}")
-    rest = mc.trace[len(want):]
+    rest = tr[len(want):]
     if any(e[0] == "out" and e[1] & 0xFF == DMA_PORT or e[0] == "nr" and e[1] == cd
            for e in rest) or mc.peek("vidSvDmaSnd") != 0 or mc.dac != [(DAC_M, 0x80)]:
         raise Fail(f"after the teardown: a further $6B or NR $CD write, vidSvDmaSnd "

@@ -4271,11 +4271,12 @@ boot_banner_o:
 ; frees - they are the allocator's tripwire, and a stale value here
 ; disables it. Bank 35 is withdrawn for VID_PAGE2/SFX_PAGE in both
 ; build variants (see nextdaad.inc's bank map) and excluded here.
-SELFTEST_FREE_2MB equ 80    ; 14,15 + 20-23 + 37-46 + 48-111 (28,29 withdrawn
+SELFTEST_FREE_2MB equ 79    ; 14,15 + 20-23 + 38-46 + 48-111 (28,29 withdrawn
                             ; for the overlays, 30-34 for the Layer 2 back
                             ; surface, 35 for VID_PAGE2/SFX_PAGE, 36 for the
-                            ; sprite pages, 47 for the DEBUG bench bank)
-SELFTEST_FREE_1MB equ 16    ; 14,15 + 20-23 + 37-46 (same withdrawals)
+                            ; sprite pages, 37 for VID_PAGE3, 47 for the DEBUG
+                            ; bench bank)
+SELFTEST_FREE_1MB equ 15    ; 14,15 + 20-23 + 38-46 (same withdrawals)
 
 ; Exercises the allocator. Prints BANKS OK on row 10, or
 ; BANKS FAIL nn where nn is the failing check number.
@@ -4301,7 +4302,7 @@ bank_selftest_o:
     cp BANK_POOL_A_END
     ld a, 3
     jr nz, .fail
-    call bank_alloc         ; check 4: then bank 37 - pool C (20-23) is
+    call bank_alloc         ; check 4: then bank 38 - pool C (20-23) is
                             ; handed out last, kept for the DDB text region
     cp BANK_POOL_B
     ld a, 4

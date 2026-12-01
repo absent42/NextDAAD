@@ -1,75 +1,79 @@
 # Video delivery
 
-## Streaming, resident and direct delivery
+## How a clip is read and shown
 
-Resident or streamed is automatic - nothing to choose at authoring
-time. A file that fits the player's RAM bank pool (about 1.2 MB on a
-fresh boot) is loaded whole and played from RAM; a bigger file streams
-from SD through a prefetch ring of the same banks. Either way playback
-runs at true rate.
+Every clip this kit encodes, compressed or uncompressed, is read
+straight from the card as it plays, a section at a time, while its
+sound plays from a ring in RAM. The sound sets the clock: each section
+is due when the sound before it has played, and the sound never waits
+for a picture.
 
-Uncompressed (`--direct`) is the exception: it is a per-clip opt-in
-you set yourself, read straight from the card, described at the end of
-this section.
+The player paints each picture on one of three Layer 2 screens that is
+not showing, then switches the display to it at a raster point it
+chooses, so no picture is ever seen half drawn. A compressed picture is
+painted over the screen that showed the picture three before it and
+changes only what differs from that one. A picture that is not ready
+by its due point is shown late, when it is ready; one the encoder knew
+would be very late is left out of the file altogether, and the screen
+before it stays up while its sound plays. On a KS3 (core 3.03.03) no
+tearing was seen on either route.
 
-Because streaming has a fixed supply rate, every over-pool-size encode
-has to fit it. **You do not set that budget - the encoder derives it.**
-`--stream-budget` scales the encoder's per-frame quality caps to the
-wire, and it is a supply ceiling rather than a quality dial: lowering it
-does not compress harder, it hands the encoder fewer bytes, so more of
-the picture goes unpainted and PSNR, banding and stale area all get
-worse together. There is one right value per clip and it depends on the
-footage, so each encode searches for it and prints what it found:
+**Compressed** is the default. It plays at a nominal 25 frames a
+second, with as many pictures on time as the footage allows; the
+encoder reports the average rate, the share on time and the frames
+left out.
 
-```
-  auto-budget: --stream-budget 0.72 -> util 0.90 (target 0.90) - 3 probes, 41.2 s
-```
+**Uncompressed** (`--direct`) stores every picture whole and plays at
+a steady rate: the fastest the shape keeps up with, or the `--fps` you
+give, which the encoder refuses when the shape cannot keep it. For the
+fastest steady rate, at 25 fps the tallest pictures are 320x192,
+280x217 and 256x238 with stereo sound (320x203, 280x232 and 256x256
+with mono), and at 16.67 fps every shape up to 320x256 plays. The full
+320x256 screen plays at 18.92 frames a second with stereo sound, 20.27
+with mono. A frame whose scene lasts one frame is left out, so no
+picture waits for a palette change. The limits were measured on one
+card; see [Video](../video.md#uncompressed-limits-and-your-card) for a
+slower card.
 
-The value it prints is the one to type if you ever want to reproduce
-that file by hand. Passing `--stream-budget` yourself (via `VIDOPTS` or
-`VIDOPTS_NNN`) overrides the search outright - which is worth doing only
-to deliberately de-rate a clip, never as a guess.
+With no route given, the encoder writes the compressed clip unless
+uncompressed plays more frames a second, or compressed shows fewer than
+10 in 100 frames on time; see [Video](../video.md) and
+[Video format](video-format.md#route-choice).
 
-The target is **0.90, not 1.00, deliberately**. The supply check is a
-whole-clip mean, and a mean sitting at the ceiling still contains frames
-well over it - a test clip measured at mean 0.98 has a p95 frame of 1.07
-and runs of up to 19 consecutive frames over budget. On real hardware
-that shows as banding and judder, so the search leaves margin for it. An
-at-capacity encode is *not* "fine, the ring absorbs it"; if you set a
-budget by hand and see the warning above 0.90 utilization, that warning
-is telling you the picture will likely band. `--budget-target` moves the
-line if you are re-deriving it against your own card.
+**Older clips.** Clips from earlier kits play as they always did. A
+delta-layout clip that fits the player's RAM bank pool (about 1.2 MB on
+a fresh boot) is loaded whole and played from RAM; a bigger one streams
+from SD through a prefetch ring of the same banks. Old direct and raw
+clips are read straight from the card.
 
-Sometimes the search reports the clip as *content-limited*: utilization
-barely responds to the budget because the footage is asking for less
-than the caps allow. Cutting further would starve the picture without
-relieving the wire, so it stops and keeps the bytes.
+## Memory
 
-Where no budget makes a clip streamable at all, the encode is still
-*refused* ("error: this encode cannot stream - mean supply utilization
-N.NN > 1.00 ..."). The message shows where the time goes (decode ms + SD
-fetch ms per frame period) and names the remedies that remain: a smaller
-shape, a lower fps, or a shorter clip.
+Video needs a 2MB Next. While a clip plays the player holds banks from
+the pool for its reading and sound, a snapshot of the picture that was
+on screen (see below), and, for a clip in the sparse layout (every clip
+this kit encodes), five 16K banks - 80K - for the third screen.
 
-**Uncompressed (opt-in).** `--direct` (per-video via `VIDOPTS_NNN`)
-writes an uncompressed clip in the raw layout, which the player reads
-straight from SD to the screen a whole frame at a time - no delta
-decode, pixel-exact every frame. It is never chosen for you; you ask
-for it. The catch is a strict at-rate limit with no ring to absorb
-bursts: at 25 fps the tallest pictures are 320x195, 280x224 and 256x244
-with stereo sound (320x208, 280x237 and 256x256 with mono), and at 16.67
-fps every shape up to 320x256 plays.
-The encoder refuses anything the card cannot sustain - there is
-deliberately no slow-playback opt-out (every shipped mode plays at true
-rate) - and names the tallest picture that plays at your width and the
-next lower frame rate at which your shape plays. A clip whose scenes
-cut faster than the player can make up the time each scene's palette
-takes gets mono sound when that plays the cuts (with a warning), keeps
-stereo with a warning when you asked for stereo, and is otherwise
-refused. The limits were measured on one card; see
-[Video](../video.md#uncompressed-limits-and-your-card) for a slower
-card. For long clips and quiet footage the delta encoder is the better
-tool; `--direct` is for detailed motion that must stay pixel-exact.
+If the pool cannot supply them, the player empties the game's picture
+cache and tries once more. Nothing is lost: each cached picture loads
+again from the card the next time it is shown, including a picture
+loaded and waiting to be displayed (staged for a fade around the
+clip). A clip that still cannot get its memory is not played, and the
+game carries on.
+
+## When a clip will not play
+
+The Release interpreter the kit ships skips a clip that cannot start,
+with no message, and the game carries on; a looping effect that was
+playing is restored as if the clip had played. A DEBUG build of the
+interpreter prints one of these on row 23:
+
+| Message | Meaning |
+| ------- | ------- |
+| `VID FILE?` | No `NNN.VID` (or `PART<n>\NNN.VID`) for that video number. |
+| `VID FMT?` | Not a file this interpreter plays: damaged, a newer layout, or a header it refuses. |
+| `VID NOBANK2` | Not enough free banks, even after emptying the picture cache. |
+| `VID SIZE?` | Too few free banks for a ring of the clip's size, even after emptying the picture cache. |
+| `VID FRAG?` | The file is in more pieces on the card than the player can follow, or past the 256 MB ceiling. |
 
 ## Playback notes
 
@@ -104,20 +108,19 @@ is re-shown - no post-video redraw is needed (the starter's MOVIE verb
 is just the play). Details worth knowing: the hidden back surface is
 NOT preserved (its contents are undefined after a video - only matters
 if a game draws there directly), the snapshot reserves a few memory
-banks per session (a video refuses with `VID NOBANK2` if the memory
-pool cannot cover them - on a 2MB machine that takes a heavily loaded
-pool, meaning picture-cache pressure, to bite; a 1MB machine is outside
-video support entirely and hits the same refusal far more readily), and
-a text-only game with the picture layer hidden pays nothing. A full
+banks per session (see [Memory](#memory): the picture cache is emptied
+first if the pool is short; a 1MB machine is outside video support
+entirely), and a text-only game with the picture layer hidden pays nothing. A full
 redescribe (`CLS` then `RESTART`, the starter's REEL verb) remains a
 scene-change choice when the story moves on - a choice, no longer a
 necessity.
 
-**Contiguity.** Videos stream from the SD card at a rate that assumes
+**Contiguity.** Videos are read from the SD card at a rate that assumes
 the file is reasonably contiguous. A heavily fragmented file refuses
-to play: the ceiling is 32 fragments for a clip small enough to play
-from RAM (exactly 32 is fine, 33 refuses) and 8 fragments for a clip
-big enough to stream - or encoded uncompressed - off the card live.
+to play: the ceiling is 8 fragments for a clip read off the card live,
+which includes every clip this kit encodes, and 32 for an older
+delta-layout clip small enough to play from RAM (exactly 32 is fine,
+33 refuses).
 Defragment the card (or re-copy the file to a freshly formatted card)
 if a video will not start or stutters.
 

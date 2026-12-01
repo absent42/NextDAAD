@@ -14,8 +14,8 @@ tables define them: each row carries its own explicit kernel-select value
 (thr) for its kind, so the bench measures a fixed select value directly
 instead of depending on whatever NXV2_COPY_DMA_MIN or NXV2_RUN_DMA_MIN
 currently ships. SESSION_TABLES holds the session modes that ride a
-staged clip (DS1/REAL/SYN/SYS/RW1/RD1/RT1, verbs NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP) the
-same way.
+staged clip (DS1/REAL/SYN/SYS/RW1/RD1/RT1/RS1, verbs NXBD/NXBR/NXBQ/NXBY/NXBW/NXBM/NXBP/
+NXBS) the same way.
 """
 # Bench Next machine timing: +3, 311 lines x 1824 T (28 MHz) per field.
 # Every row and shipping coefficient uses this scale.
@@ -1066,13 +1066,16 @@ SESSION_KINDS = ("id", "ring", "remn", "scan", "sweep", "frame", "aud", "pace",
                  "rframe", "rsweep", "rarm", "rblk", "rhist", "spin", "armold",
                  "dcopy", "mld", "dspin", "mgo", "msweep", "mcnt", "dhist", "rsum", "mptr",
                  "mtck", "moff", "tchk", "tspin", "tblk", "tsum",
+                 "spsum", "sptim", "sparm", "spdis",
                  "synth", "synth_nocall")
-SESSION_SILENT = ("arm", "disarm", "dskip", "rarm", "armold", "mld", "mgo", "moff")
-SESSION_ARMS = ("arm", "rarm", "armold")              # kinds that start CTC 0
+SESSION_SILENT = ("arm", "disarm", "dskip", "rarm", "armold", "mld", "mgo", "moff",
+                  "sparm", "spdis")
+SESSION_ARMS = ("arm", "rarm", "armold", "sparm")     # kinds that start the sound
+SESSION_DISARMS = ("disarm", "spdis")                 # kinds that stop it
 SESSION_REPS = ("frame", "aud", "pace", "prod", "dsblk",
                 "rframe", "rsweep", "rblk", "rhist", "spin",
                 "dcopy", "dspin", "msweep", "dhist", "rsum", "mptr", "mtck",
-                "tchk", "tspin", "tblk", "tsum")               # reps >= 1
+                "tchk", "tspin", "tblk", "tsum", "spsum", "sptim")   # reps >= 1
 SESSION_DECODE = ("scan", "sweep", "frame", "loop", "dsweep")  # thr = COPY select
 SESSION_SYNTH = ("synth", "synth_nocall")
 # Raw direct sessions only (mode 5): frames and sweeps (feed + raw decode), the arm
@@ -1090,26 +1093,31 @@ SESSION_RD = ("dcopy", "mld", "dspin", "mgo", "msweep", "mcnt", "dhist", "rsum",
 # tspin a counted spin (param 1: in turbo); tblk a sector (param 1: in turbo); tsum sectors
 # summed (param bit 0: the open in turbo; 2, 3: the slide in turbo; 1: a slow loop in turbo).
 SESSION_RT = ("tchk", "tspin", "tblk", "tsum")
-SESSION_RAW += SESSION_RD + SESSION_RT
+# RS1 (mode 8, raw clips): the sparse frame decoder KQ (param 1; 0 was KR, RS1_SPA1). spsum reads prev as one
+# raw frame, decodes the frame once and prints the hidden surface's 16-bit byte sum; sptim
+# decodes the frame reps times; sparm / spdis the session's sound path on and off (CTC 0's
+# handler on paths 0 and 1, the zxnDMA on path 2).
+SESSION_SPARSE = ("spsum", "sptim", "sparm", "spdis")
+SESSION_RAW += SESSION_RD + SESSION_RT + SESSION_SPARSE
 SESSION_RAW_CARD = ("rblk", "rhist", "dhist", "rsum", "tblk", "tsum")
 SESSION_RAW_FRAMES = ("rframe", "rsweep", "msweep")   # reps frames off the wire
 SESSION_UNTIMED = ("mcnt",)                           # a print of the row before: no twin
 # Their O on silicon: RW1_WALK_O marks a run walk (CMD12, CMD18, first token) inside the
 # row's window (nxb_rw_mark); such a row's T is not a figure and is re-run, never fitted.
 SESSION_RW_MARKED = ("rframe", "rsweep", "rblk", "rhist", "msweep", "dhist", "rsum", "tblk",
-                     "tsum")
+                     "tsum", "spsum", "sptim")
 RW1_WALK_O = 1
 SESSION_DIRECT = ("dsweep", "dsblk", "dskip") + SESSION_RAW   # direct-serve only
 SESSION_ROW_LEN = 10
 SESSION_SYNTH_LEN = 25
 SESSION_MODES = {"DS1": 1, "REAL": 2, "SYN": 3, "SYS": 4, "RW1": 5, "RD1": 6,
-                 "RT1": 7}                                            # flags+248
+                 "RT1": 7, "RS1": 8}                                  # flags+248
 # The deliveries each mode runs on (nxbSessDir's mask); anything else prints
 # NXB SESSION. DS1 also refuses a raw clip, RW1 and RT1 anything but a raw clip and RD1
 # anything but a raw one-channel clip.
 SESSION_DELIVERY = {"DS1": ("direct",), "REAL": ("resident", "streaming"),
                     "SYN": ("resident",), "SYS": ("streaming",), "RW1": ("direct",),
-                    "RD1": ("direct",), "RT1": ("direct",)}
+                    "RD1": ("direct",), "RT1": ("direct",), "RS1": ("direct",)}
 NXB_DS_REPS = 128                                    # blocks per DT row
 NXB_RW_REPS = 128                                    # sectors per RSEC/RCOL row
 NXB_RW_HREPS = 2048                                  # sectors per histogram row
@@ -1140,6 +1148,20 @@ RD_FIRST_T = 211
 # RT1's NSEC/TSEC rep over the schedule's sector at the session's speed (test_rt_harness):
 # RW_CARD_HARNESS_T, three nextreg n,n, a call for RSEC's jp, the tail's jp and ret.
 RT_CARD_HARNESS_T = 175
+# RS1's timed rep beyond the decoder's own T (nxb_lrow's call and count, nxb_body's jp,
+# nxb_spa_rep's set-up and jp), and what every decoder sector open, list or pixel, costs
+# over the fast open: RS1 opens through VR_ENT_CROSS (jr vr_sector_c and its run count).
+SPA_REP_HARNESS_T = 196
+SPA_CROSS_T = 104
+# RS1 tags S<slot><decoder><row> (row U sum, T timed, A armed): slots 1-4 real pairs (sparse_bench_clip --frame, any
+# clip), Y tiny and G big (sparse_proto.synthetic); param 0 KR (rel, RS1_SPA1 only), 1 KQ (relq). Reps per
+# slot (KR, KQ): a real slot's sized so a heavy frame (2500 entries, 62,000 stream bytes)
+# runs 60 fields (a lighter one runs fewer); the synthetic ones from their own frames.
+SPARSE_SLOTS = ("1", "2", "3", "4", "Y", "G")
+SPARSE_SYNTH = {"Y": "tiny", "G": "big"}
+SPARSE_REPS = {"1": (25, 27), "2": (25, 27), "3": (25, 27), "4": (25, 27), "Y": (29, 34),
+               "G": (31, 30)}
+SPARSE_FORM_OF = {0: "rel", 1: "relq"}
 # T from call vid_aud_pump to its return in a raw session (vid_raw_pump, the schedule page's
 # pump), Release instructions, by (sectors, real sound bytes): a CRC due, the token on poll 2,
 # no ring wrap, no walk. vidraw_contract test_pump_t pins it to the image.
@@ -1190,6 +1212,41 @@ VR_CHK_T = 18
 VR_CHK_PAGE_T = 67
 VR_PATCH_T = 40
 NOSITE = (0, ())
+
+# RS1 as sitting SPA1 ran it: KR (param 0) and KQ (param 1) rows. KR is retired; tests/sparse_fit.py
+# reads that sitting's log through this layout.
+RS1_SPA1 = (
+    ("S1RU", "spsum", 0, 1, 0, False),
+    ("S1RT", "sptim", 0, SPARSE_REPS["1"][0], 0, False),
+    ("S1QU", "spsum", 1, 1, 0, False),
+    ("S1QT", "sptim", 1, SPARSE_REPS["1"][1], 0, False),
+    ("S2RU", "spsum", 0, 1, 0, False),
+    ("S2RT", "sptim", 0, SPARSE_REPS["2"][0], 0, False),
+    ("S2QU", "spsum", 1, 1, 0, False),
+    ("S2QT", "sptim", 1, SPARSE_REPS["2"][1], 0, False),
+    ("S3RU", "spsum", 0, 1, 0, False),
+    ("S3RT", "sptim", 0, SPARSE_REPS["3"][0], 0, False),
+    ("S3QU", "spsum", 1, 1, 0, False),
+    ("S3QT", "sptim", 1, SPARSE_REPS["3"][1], 0, False),
+    ("S4RU", "spsum", 0, 1, 0, False),
+    ("S4RT", "sptim", 0, SPARSE_REPS["4"][0], 0, False),
+    ("S4QU", "spsum", 1, 1, 0, False),
+    ("S4QT", "sptim", 1, SPARSE_REPS["4"][1], 0, False),
+    ("SYRU", "spsum", 0, 1, 0, False),
+    ("SYRT", "sptim", 0, SPARSE_REPS["Y"][0], 0, False),
+    ("SYQU", "spsum", 1, 1, 0, False),
+    ("SYQT", "sptim", 1, SPARSE_REPS["Y"][1], 0, False),
+    ("SGRU", "spsum", 0, 1, 0, False),
+    ("SGRT", "sptim", 0, SPARSE_REPS["G"][0], 0, False),
+    ("SGQU", "spsum", 1, 1, 0, False),
+    ("SGQT", "sptim", 1, SPARSE_REPS["G"][1], 0, False),
+    ("ARMS", "sparm", 0, 0, 0, False),
+    ("S2RA", "sptim", 0, SPARSE_REPS["2"][0], 0, False),
+    ("S2QA", "sptim", 1, SPARSE_REPS["2"][1], 0, False),
+    ("SYRA", "sptim", 0, SPARSE_REPS["Y"][0], 0, False),
+    ("SYQA", "sptim", 1, SPARSE_REPS["Y"][1], 0, False),
+    ("DSRM", "spdis", 0, 0, 0, False),
+)
 
 SESSION_TABLES = {
     "DS1": (    # NXBD - nxbSesDs1: frame 0 untimed, sweeps of frames 1-32, transport
@@ -1342,6 +1399,8 @@ SESSION_TABLES = {
         ("TSUM", "tsum", 3, 4096, 0, False),
         ("TSEC", "tblk", 1, NXB_RT_REPS, 0, False),
     ),
+    # NXBS - nxbSesRs1: RS1_SPA1 without its KR rows (slot order kept); no IDEN
+    "RS1": tuple(r for r in RS1_SPA1 if not (r[1] in ("spsum", "sptim") and r[2] == 0)),
 }
 # RD1 rows that run between MGO and MOFF (the DMA playing) and their idle twins (the same
 # rep with the DMA loaded and not enabled, or after the teardown).
@@ -1359,6 +1418,7 @@ SESSION_ARMED_PAIRS = {
     "RW1": (("RSWP", "ARSW"), ("RSEC", "ARSE"), ("RCOL", "ARCO"), ("RHST", "AHST"),
             ("RH39", "AH39"), ("SPN0", "ASPN"), ("SPN0", "OSPN")),
     "RT1": (("TSPN", "TCTC"),),
+    "RS1": (("S2QT", "S2QA"), ("SYQT", "SYQA")),
 }
 
 
@@ -1630,7 +1690,7 @@ def session_armed(name, delivery):
     for tag, kind, *_ in session_rows(name, delivery):
         if kind in SESSION_ARMS:
             armed = True
-        elif kind == "disarm":
+        elif kind in SESSION_DISARMS:
             armed = False
         out[tag] = armed
     return out

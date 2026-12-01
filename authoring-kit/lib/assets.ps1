@@ -353,6 +353,17 @@ function Invoke-Pictures {
         }
 
         # Numbered art: the first digit run in the name is the picture number.
+        # Two PNGs for one number are refused, never picked between.
+        $numbered = @(Get-KitFiles $images 'png' | Where-Object { $_.Name -ne 'DAAD.png' -and $pointers -notcontains $_.Name -and $_.BaseName -match '\d' })
+        $dupPng = $false
+        foreach ($g in @($numbered | Group-Object { '{0:D3}' -f [int][regex]::Match($_.BaseName, '\d+').Value } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+            $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
+            [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
+            $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
+            Write-Host "ERROR: picture $($g.Name) has more than one source in IMAGES ($list) - keep one of them"
+            $dupPng = $true
+        }
+        if ($dupPng) { exit 1 }
         $count = 0
         foreach ($f in Get-KitFiles $images 'png') {
             if ($f.Name -eq 'DAAD.png' -or $pointers -contains $f.Name) { continue }
@@ -360,7 +371,7 @@ function Invoke-Pictures {
             if (-not $m.Success) { Fail "$($f.Name) - no picture number (expected a 320 or 256 wide PNG named with a picture number)" }
             if ($posPngs.ContainsKey($f.Name)) {
                 $num = '{0:D3}' -f [int]$m.Value
-                $pngNums[$num] = $true
+                $pngNums[$num] = $f.Name
                 $name = "$num.NX3$($script:zsuf)"
                 if (Convert-Positioned $f $posPngs[$f.Name] $name $script:gameMode) { $count++; Write-Host "  image $($f.Name) + $($f.BaseName).txt -> $name" }
                 continue
@@ -370,7 +381,7 @@ function Invoke-Pictures {
                 Fail "$($f.Name) - width $w (expected a 320 or 256 wide PNG named with a picture number)"
             }
             $num = '{0:D3}' -f [int]$m.Value
-            $pngNums[$num] = $true
+            $pngNums[$num] = $f.Name
             $name = "$num.$mode$($script:zsuf)"
             if (Convert-Bitmap $f $name) {
                 $count++
@@ -476,26 +487,52 @@ function Invoke-Pictures {
     }
 
     # Ready-made numbered pictures in IMAGES\: probed in the interpreter's
-    # gfxExtTab order (src\overlay2.asm), one file per number, and an
-    # IMAGES\NNN.png of the same number wins.
+    # gfxExtTab order (src\overlay2.asm). Two names of one form for a number are
+    # refused; of several forms the first is staged and an IMAGES\NNN.png of the
+    # same number wins, each with a note naming the files set aside.
     if ($hasImages) {
-        $done = @{}
+        $ready = @()
         foreach ($ext in 'NX2.ZX0', 'N2Z', 'NX2', 'NXI.ZX0', 'NXZ', 'NXI', 'NX3.ZX0', 'N3Z', 'NX3') {
             foreach ($f in Get-KitFiles $images ([regex]::Escape($ext))) {
                 $rmNum = $f.Name.Split('.')[0]
                 if ($rmNum -notmatch '^[0-9]{1,3}$') {
                     Fail "IMAGES\$($f.Name) - not a picture number (a ready-made picture is NNN.NX2, NNN.NXI or NNN.NX3, or a compressed NNN.NX2.ZX0/NNN.N2Z/NNN.NXI.ZX0/NNN.NXZ/NNN.NX3.ZX0/NNN.N3Z; a ready-made title screen belongs in the kit folder root as DAAD.*)"
                 }
-                $num = '{0:D3}' -f [int]$rmNum
-                if ($done.ContainsKey($num)) { continue }
-                $done[$num] = $true
-                if ($pngNums.ContainsKey($num)) { continue }
-                $name = "$num.$ext"
-                if ($ext -like 'NX3*' -or $ext -eq 'N3Z') { [void](Test-Nx3ReadyMade $f.FullName $script:gameMode ($ext -ne 'NX3')) }
-                if (Copy-Staged $f.FullName $name) {
-                    if ($ext -eq 'NX2' -or $ext -eq 'NXI' -or $ext -eq 'NX3') { Invoke-Palcheck (Join-Path $rel $name) }
-                    Write-Host "  picture $($f.Name) -> $(Join-Path $relLbl $name) (ready-made, staged as-is)"
-                }
+                $ready += [PSCustomObject]@{ File = $f; Ext = $ext; Num = ('{0:D3}' -f [int]$rmNum) }
+            }
+        }
+        $dup = $false
+        foreach ($g in @($ready | Group-Object { "$($_.Num) $($_.Ext)" } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+            $names = [string[]]@($g.Group | ForEach-Object { $_.File.Name })
+            [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
+            $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
+            Write-Host "ERROR: picture $($g.Group[0].Num) has more than one source in IMAGES ($list) - keep one of them"
+            $dup = $true
+        }
+        if ($dup) { exit 1 }
+        $done = @{}
+        foreach ($r in $ready) {
+            $num = $r.Num
+            $f = $r.File
+            $ext = $r.Ext
+            if ($done.ContainsKey($num)) { continue }
+            $done[$num] = $true
+            $others = @($ready | Where-Object { $_.Num -eq $num -and $_.File.FullName -ne $f.FullName } | ForEach-Object { $_.File.Name })
+            if ($pngNums.ContainsKey($num)) {
+                $aside = @($f.Name) + $others
+                $verb = if ($aside.Count -gt 1) { 'are' } else { 'is' }
+                Write-Host "  note: picture ${num}: $($pngNums[$num]) is used and $($aside -join ' and ') $verb set aside - a PNG wins over a ready-made picture"
+                continue
+            }
+            if ($others.Count) {
+                $verb = if ($others.Count -gt 1) { 'are' } else { 'is' }
+                Write-Host "  note: picture ${num}: $($f.Name) is used and $($others -join ' and ') $verb set aside - the interpreter loads that form first"
+            }
+            $name = "$num.$ext"
+            if ($ext -like 'NX3*' -or $ext -eq 'N3Z') { [void](Test-Nx3ReadyMade $f.FullName $script:gameMode ($ext -ne 'NX3')) }
+            if (Copy-Staged $f.FullName $name) {
+                if ($ext -eq 'NX2' -or $ext -eq 'NXI' -or $ext -eq 'NX3') { Invoke-Palcheck (Join-Path $rel $name) }
+                Write-Host "  picture $($f.Name) -> $(Join-Path $relLbl $name) (ready-made, staged as-is)"
             }
         }
     }
@@ -629,8 +666,18 @@ function Invoke-Video {
         Write-Host '  no VIDEO\ - skipping video cutscenes'
         return
     }
-    foreach ($f in Get-KitFiles $video 'vid') {
-        if ($f.BaseName -notmatch '^[0-9]+$') { continue }
+    $vids = @(Get-KitFiles $video 'vid' | Where-Object { $_.BaseName -match '^[0-9]+$' })
+    # Two files staged to one NNN.VID are refused, never picked between (as video.ps1's sources).
+    $dup = $false
+    foreach ($g in @($vids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+        $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
+        [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
+        $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
+        Write-Host "ERROR: clip $($g.Name) has more than one source in VIDEO ($list) - keep one of them"
+        $dup = $true
+    }
+    if ($dup) { exit 1 }
+    foreach ($f in $vids) {
         $num = '{0:D3}' -f [int]$f.BaseName
         if (Copy-Staged $f.FullName "$num.VID") { Write-Host "  video $num -> $num.VID" }
     }

@@ -40,8 +40,8 @@ WORK = ROOT / "tests" / "out" / "tileslack"
 # ffprobe for the shape, an extracted frame looked at for the content - not
 # taken from any document:
 #
-#   VIDEO/001.mp4  Big Buck Bunny, 320x256 @25, 10.000 s, already at the
-#                  full shape (no crop, straight scale)
+#   VIDEO/001.mp4  Big Buck Bunny, 320x256 @25, 10.000 s (5:4 square
+#                  pixels: cropped to 320x240, the 4:3 that full shows)
 #   VIDEO/002.mp4  jellyfish, 256x192 @25, 10.000 s (upscaled to 320x256
 #                  by the encode, which is why its absolute PSNR is lower
 #                  than the bunny's - that is the source, not the knob)

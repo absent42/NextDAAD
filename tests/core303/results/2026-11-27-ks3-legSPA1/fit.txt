@@ -1,0 +1,95 @@
+Sum rows (expected = sparse_bench_clip sums of the rebuilt frames):
+  stereo S1QU R=77D6 want 77D6 equal
+  stereo S1RU R=77D6 want 77D6 equal
+  stereo S2QU R=2A38 want 2A38 equal
+  stereo S2RU R=2A38 want 2A38 equal
+  stereo S3QU R=2955 want 2955 equal
+  stereo S3RU R=2955 want 2955 equal
+  stereo S4QU R=201A want 201A equal
+  stereo S4RU R=201A want 201A equal
+  stereo SGQU R=C608 want C608 equal
+  stereo SGRU R=C608 want C608 equal
+  stereo SYQU R=D00A want D00A equal
+  stereo SYRU R=D00A want D00A equal
+  mono   S1QU R=77D6 want 77D6 equal
+  mono   S1RU R=77D6 want 77D6 equal
+  mono   S2QU R=2A38 want 2A38 equal
+  mono   S2RU R=2A38 want 2A38 equal
+  mono   S3QU R=2955 want 2955 equal
+  mono   S3RU R=2955 want 2955 equal
+  mono   S4QU R=201A want 201A equal
+  mono   S4RU R=201A want 201A equal
+  mono   SGQU R=C608 want C608 equal
+  mono   SGRU R=C608 want C608 equal
+  mono   SYQU R=D00A want D00A equal
+  mono   SYRU R=D00A want D00A equal
+
+Geometry (rebuilt plans, gap 8):
+  slot dec entries carry skip256 secops read_bytes list pixel
+  1    KR     2089   222       0     90      50526    9    99
+  1    KQ     2131   222       0     89      50526   10    99
+  2    KR     2533   274       0     55      34136   12    67
+  2    KQ     2541   274       0     55      34136   12    67
+  3    KR     2433   267       0     52      31804   11    63
+  3    KQ     2434   267       0     52      31804   11    63
+  4    KR     1314   313       6     45      26049    6    51
+  4    KQ     1345   313       6     45      26049    6    51
+  Y    KR     4000   250       0      1      16000   31    32
+  Y    KQ     4000   250       0      1      16000   31    32
+  G    KR      440   319       0    122      64000    3   125
+  G    KQ      730   319       0    121      64000    4   125
+
+T a frame, harness (196 T a rep) removed, counted opens included:
+  slot dec         mono       stereo   diff
+  1    KR     1226626.4    1226626.4   +0.000%
+  1    KQ     1152301.8    1152301.8   +0.000%
+  2    KR     1040359.5    1040359.5   +0.000%
+  2    KQ      936326.7     936326.7   +0.000%
+  3    KR      979948.6     979948.6   +0.000%
+  3    KQ      879107.1     879107.1   +0.000%
+  4    KR      689421.9     689494.9   +0.011%
+  4    KQ      638676.9     638676.9   +0.000%
+  Y    KR     1100179.2    1100179.2   +0.000%
+  Y    KQ      935086.8     935086.8   +0.000%
+  G    KR     1173283.2    1173283.2   +0.000%
+  G    KQ     1189538.4    1189538.4   +0.000%
+
+KR (rel lists), mean of the captures:
+  model A: te 134.25 (se 1.00)  tb 16.5779 (se 0.0853)  tf 28320 (se 5323)
+    residuals %: 1 +0.095  2 +0.139  3 -0.317  4 +0.134  Y +0.011  G -0.047
+  model B: te 134.90 (se 1.08)  tb 16.6077 (se 0.0923)  tf 19793 (se 5807)
+    residuals %: 1 +0.159  2 +0.123  3 -0.304  4 +0.153  Y -0.022  G -0.091
+  listing: 133 T common, 154 carry; entry-weighted over the slots 135.70 T; 16 T a stream byte
+  tb - 16 = 0.578 T a byte = 296 T a sector in the bench (104 of it the counted open), 192 with the fast open
+
+KQ (relq lists), mean of the captures:
+  model A: te 92.83 (se 1.17)  tb 16.5390 (se 0.0916)  tf 30052 (se 5906)
+    residuals %: 1 +0.123  2 +0.152  3 -0.401  4 +0.171  Y +0.025  G -0.054
+  model B: te 93.48 (se 1.27)  tb 16.5644 (se 0.0990)  tf 21665 (se 6467)
+    residuals %: 1 +0.197  2 +0.137  3 -0.384  4 +0.186  Y -0.015  G -0.103
+  listing: 92 T common, 113 carry; entry-weighted over the slots 94.62 T; 16 T a stream byte
+  tb - 16 = 0.539 T a byte = 276 T a sector in the bench (104 of it the counted open), 172 with the fast open
+
+Armed over unarmed (T(A) / T(T) a rep):
+  mono   KR: slot 2 1.00750  slot Y 1.00755
+  mono   KQ: slot 2 1.00772  slot Y 1.00723
+  mono   KQ mean 1.00747 (sitting 1c a 1.00784, -0.036%)
+  stereo KR: slot 2 1.06177  slot Y 1.06179
+  stereo KQ: slot 2 1.06182  slot Y 1.06172
+  stereo KQ mean 1.06177 (sitting 1c a 1.06181, -0.004%)
+
+Control (NXBP against tests/core303/results/2026-11-25-ks3-legRAW1C/NXBENCH.TXT):
+  060 IDEN now (2, 250, 256, 192) ref (2, 250, 256, 192): equal agrees
+  060 TCHK now (55, 1830, 1548, 3) ref (55, 1829, 1548, 3): count +0.055% agrees
+  060 SPN0 now (0, 512, 47, 92) ref (0, 512, 47, 92): T +0.000% (that session's spread over 4 captures 0.007%) agrees
+  060 TSPN now (0, 512, 40, 22) ref (0, 512, 40, 22): T +0.000% (that session's spread over 4 captures 0.000%) agrees
+  060 TCTC now (0, 512, 42, 170) ref (0, 512, 42, 170): T +0.000% (that session's spread over 4 captures 1.309%) agrees
+  060 TCN1 now (0, 26936, 0, 0) ref (0, 26936, 0, 0): count +0.000% agrees
+  060 NSEC now (0, 512, 8, -102) ref (0, 512, 8, -102): T +0.000% (that session's spread over 4 captures 0.000%) agrees
+  060 NSM0 now (0, 24200, 453, 0) ref (0, 24200, 453, 0): sum equal agrees
+  060 TSTR now (0, 51970, 915, 0) ref (0, 51970, 915, 0): sum equal agrees
+  060 TSLO now (0, 21867, 456, 0) ref (0, 21867, 456, 0): sum equal agrees
+  060 TSUM now (0, 36193, 1807, 0) ref (0, 36193, 1807, 0): sum equal agrees
+  060 TSEC now (0, 512, 7, 208) ref (0, 512, 7, 209): T -0.042% (that session's spread over 4 captures 0.042%) agrees
+
+VERDICT: sums all equal, walked rows 0, model A max residual 0.401% (limit 1.0), control agrees -> exit 0

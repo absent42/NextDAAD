@@ -108,7 +108,7 @@ TIMED = {
         # audio feed and pacing
         "vid_aud_stage", "vid_pace_poll", "vid_aud_pump",
         # frame loop callees, audio ISR
-        "vid_pal_present", "vid_key_any", "video_ctc_isr_stereo",
+        "vid_pal_present", "vid_key_hold", "vid_key_any", "video_ctc_isr_stereo",
         # ring gate and streaming producer
         "vid_ring_gate", "vid_run_walk_h", "vid_prod_step", "vid_next_run_h",
         "vid_win_open_h", "vid_win_close_h", "vid_card_desel_h",

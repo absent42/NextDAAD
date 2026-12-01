@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from .kitmodel import arg_hash, parse_config
+from .kitmodel import arg_hash, parse_config, source_stamp
 
 
 class ConfigConflict(Exception):
@@ -83,15 +83,16 @@ def _split_lines(raw, default_eol):
     return lines
 
 
-def _route_re(num3):
-    return re.compile(rb'^\s*set\s+"?VIDROUTE_' + num3.encode() + rb"=.*$",
+def _auto_re(num3):
+    # VIDROUTE_NNN: the same marker as vidtune 0.12 wrote it, replaced on save
+    return re.compile(rb'^\s*set\s+"?VID(?:AUTO|ROUTE)_' + num3.encode() + rb"=.*$",
                       re.IGNORECASE)
 
 
 def write_vidopts_line(config_path, num3, opts, expected_stamp=None,
-                       target_path=None, route=None):
-    """Writes VIDOPTS_NNN=opts, and SET VIDROUTE_NNN=route beside it when
-    route is given (any marker line is removed otherwise). The build only
+                       target_path=None, auto=None):
+    """Writes VIDOPTS_NNN=opts, and SET VIDAUTO_NNN=auto beside it when
+    auto is given (any marker line, VIDROUTE_NNN too, is removed otherwise). The build only
     reads VIDOPTS_NNN, so the marker never changes an encode."""
     config_path = Path(config_path)
     local = local_path_for(config_path)
@@ -137,14 +138,14 @@ def write_vidopts_line(config_path, num3, opts, expected_stamp=None,
     else:
         changed = False
 
-    marker = _route_re(num3)
+    marker = _auto_re(num3)
     kept = [ln for ln in lines if not marker.match(ln[0])]
     if len(kept) != len(lines):
         lines, changed = kept, True
-    if route:
+    if auto:
         anchor = [i for i, ln in enumerate(lines) if any_vidopts.match(ln[0])]
         lines.insert(max(anchor) + 1 if anchor else len(lines),
-                     [b"SET VIDROUTE_%s=%s" % (num3.encode(), route.encode()),
+                     [b"SET VIDAUTO_%s=%s" % (num3.encode(), auto.encode()),
                       default_eol])
         changed = True
 
@@ -163,8 +164,8 @@ def write_vidopts_line(config_path, num3, opts, expected_stamp=None,
 
     after = parse_config(config_path, game_cfg=game_cfg)
     got = after.per_clip.get(num3, "")
-    if got == opts and after.routes.get(num3) != route:
-        got = f"{opts} (VIDROUTE_{num3} {after.routes.get(num3)!r})"
+    if got == opts and after.auto_accepted.get(num3) != auto:
+        got = f"{opts} (VIDAUTO_{num3} {after.auto_accepted.get(num3)!r})"
     if got != opts:
         hint = ""
         if wrote_bak:
@@ -176,5 +177,7 @@ def write_vidopts_line(config_path, num3, opts, expected_stamp=None,
             f"as '{got}', expected '{opts}'{hint}")
 
 
-def write_sidecar(sidecar, stamp, args):
-    Path(sidecar).write_bytes(arg_hash(stamp, args).encode())
+def write_sidecar(sidecar, stamp, args, source=None):
+    """The .vid.args video.ps1 writes: the hash, then the source's size."""
+    text = arg_hash(stamp, args) + (f" {source_stamp(source)}" if source is not None else "")
+    Path(sidecar).write_bytes(text.encode())

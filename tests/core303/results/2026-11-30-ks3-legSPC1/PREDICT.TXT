@@ -1,0 +1,25 @@
+# -VidSparse predictions, sd\VIDSP (encoder era sp3); direct, copper and next_window are compared on the DEBUG leg only
+# frames = sections after the opening one; on_time = share of unforced pictures painted by their due time; worst_late in periods
+# direct / copper / next_window = disjoint switch counts (the DEBUG SW row prints the same three); screen_waits / palette_waits = pictures that waited
+# uncompressed_fps = the best fit the uncompressed route gives the clip (nxv2enc.uncompressed_best_fit)
+clip	name	sound	frames	sections	pictures	avg_fps	on_time	left_out	forced_full	worst_late	direct	copper	next_window	screen_waits	palette_waits	uncompressed_fps	bytes
+040	UU 151 stereo	stereo	164	165	145	22.10	0.310	19	3	0.999	49	96	0	1	0	18.89	7492608
+041	UU 151 mono	mono	164	165	155	23.63	0.368	9	3	0.995	48	106	1	2	0	20.24	7818752
+042	UU 152 stereo	stereo	148	149	144	24.32	0.766	4	3	0.999	86	58	0	0	0	18.89	5075968
+043	UU 152 mono	mono	148	149	147	24.83	0.826	1	3	0.995	89	57	1	1	0	20.24	5112320
+044	stress RC 027 full	stereo	213	214	171	20.07	0.169	42	23	0.999	32	139	0	0	0	18.89	11578880
+045	weakest car chase	stereo	250	251	173	17.30	0.000	77	25	0.999	39	134	0	0	1	18.89	14381056
+046	quiet church	stereo	247	248	246	24.90	1.000	1	3	0.999	242	4	0	0	0	18.89	5273600
+047	many cuts plane strobe	stereo	240	241	215	22.40	0.799	25	46	0.999	136	79	0	8	3	18.89	7869952
+048	letterbox RC 027	stereo	213	214	213	25.00	1.000	0	21	0.002	212	1	0	0	0	25	7668224
+049	loop police car 5 s	stereo	125	126	121	24.20	0.720	4	3	0.999	82	39	0	0	0	18.89	4061184
+050	UU 151 dither 0	stereo	164	165	159	24.24	0.481	5	3	0.999	52	107	0	1	0	18.89	7310336
+051	UU 151 hold previous	stereo	164	165	139	21.19	0.257	25	3	0.999	46	93	0	1	0	18.89	7676416
+052	UU 151 auto sound	mono	164	165	155	23.63	0.368	9	3	0.995	48	106	1	2	0	18.89	7818752
+054	slow zoom bunny sound	stereo	250	251	229	22.90	0.013	21	3	0.999	50	179	0	0	0	18.89	12102144
+055	scenes sintel sound	stereo	249	250	237	23.80	0.696	12	30	0.999	108	129	0	0	1	18.89	11560960
+# notes: 049 (LOOP) - the prediction is for pass 1 only (the loop seam is not modelled)
+# notes: below their best fit, so the shipped default would play them uncompressed: 045
+# route pair: 040 sparse 22.10 fps average / 057 uncompressed 18.89 fps stereo
+# route pair: 045 sparse 17.30 fps average / 058 uncompressed 18.89 fps stereo
+# route pair: 054 sparse 22.90 fps average / 059 uncompressed 18.89 fps stereo

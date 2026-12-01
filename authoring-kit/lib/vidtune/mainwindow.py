@@ -49,16 +49,17 @@ from PySide6.QtWidgets import (
 )
 
 from . import ICON_PATH, __version__, presets, settingsmodel, theme
-from .presetrow import LadderPanel, RouteMenuButton
+from .presetrow import RouteMenuButton
 from .configwrite import (ConfigConflict, LocalOverride, StarterProtected,
                           check_starter, config_stamp, write_sidecar,
                           write_vidopts_line)
 from .encoderun import (EncodeJob, encoder_warnings, resolve_encoder, summarize_report,
                         videnc_names)
-from .kitmodel import (clip_state, game_paths, list_clips, parse_config,
-                       read_generation_stamp)
-from .preview import extract_source, probe_source_seconds, sound_form
-from .previewpane import PreviewPane, SOURCE_PREVIEW_HINT
+from .kitmodel import (KitConfig, clip_state, config_warnings, duplicate_sources, game_paths,
+                       list_clips, parse_config, read_generation_stamp, source_conflicts)
+from .preview import (extract_source, probe_banner, probe_source_aspect, probe_source_seconds,
+                      sound_form)
+from .previewpane import DEFAULT_ZOOM, PreviewPane, SOURCE_PREVIEW_HINT, display_size
 from .settingsmodel import KNOBS, SHAPE_PRESETS, VidprofileUnsupported, effective_settings
 
 __all__ = ["MainWindow", "MetricsBar", "PreviewPane", "SettingsPanel"]
@@ -152,7 +153,9 @@ class _Meter(QWidget):
 
 
 class MetricsBar(QWidget):
-    """Bottom strip: PSNR/bound-fraction/utilization/wire-bytes readout,
+    """Bottom strip: PSNR/bound-fraction/utilization/wire-bytes readout
+    (frame rate/on time/left out in place of the first three after a
+    compressed encode),
     a "go to worst burst" jump into the preview, an indeterminate
     progress bar + cancel button while a job runs, and (on job failure)
     a monospace read-only box with the encoder's raw output verbatim -
@@ -185,6 +188,10 @@ class MetricsBar(QWidget):
         self._psnr_meter = _Meter("psnr")
         self._bound_meter = _Meter("budget-bound")
         self._util_meter = _Meter("utilisation")
+        # compressed (sparse) route readings, in place of the three above
+        self._fps_meter = _Meter("frame rate")
+        self._ontime_meter = _Meter("frames on time")
+        self._leftout_meter = _Meter("frames left out")
         self._wire_meter = _Meter("encoded size")
         self._sound_meter = _Meter("sound")
         self._psnr_label = self._psnr_meter.value
@@ -220,6 +227,9 @@ class MetricsBar(QWidget):
         row.addWidget(self._psnr_meter)
         row.addWidget(self._bound_meter)
         row.addWidget(self._util_meter)
+        row.addWidget(self._fps_meter)
+        row.addWidget(self._ontime_meter)
+        row.addWidget(self._leftout_meter)
         row.addWidget(self._wire_meter)
         row.addWidget(self._sound_meter)
         # After the meters, not wedged between two of them: a button in
@@ -246,6 +256,15 @@ class MetricsBar(QWidget):
         outer.setSpacing(theme.GAP_ROW)
         outer.addLayout(row)
         outer.addWidget(self._failure_box)
+        self.set_sparse(False)
+
+    def set_sparse(self, sparse):
+        """Shows the compressed route's meters, or the uncompressed ones."""
+        for w in (self._psnr_meter, self._bound_meter, self._util_meter,
+                  self._goto_burst_btn):
+            w.setVisible(not sparse)
+        for w in (self._fps_meter, self._ontime_meter, self._leftout_meter):
+            w.setVisible(sparse)
 
     def set_preview(self, preview):
         self._preview = preview
@@ -259,8 +278,9 @@ class MetricsBar(QWidget):
         switch so a stale job's numbers (or a job that finishes for a
         clip the user has since switched away from) never gets shown
         without saying which clip it actually describes."""
-        for meter in (self._psnr_meter, self._bound_meter,
-                      self._util_meter, self._wire_meter, self._sound_meter):
+        for meter in (self._psnr_meter, self._bound_meter, self._util_meter,
+                      self._fps_meter, self._ontime_meter, self._leftout_meter,
+                      self._wire_meter, self._sound_meter):
             meter.set_value("-", theme.INK_GHOST)
         self._util_meter.set_caption("utilisation")
         self._burst_peak_frame = None
@@ -274,6 +294,14 @@ class MetricsBar(QWidget):
         self._failure_box.clear()
         if num3 is not None:
             self._clip_label.setText(f"clip {num3}")
+        self._wire_meter.set_value(
+            "-" if summary.wire_bytes is None
+            else f"{summary.wire_bytes:,} B",
+            None if summary.wire_bytes is not None else theme.INK_GHOST)
+        self.set_sparse(summary.mode == "sparse")
+        if summary.mode == "sparse":
+            self._update_sparse(summary)
+            return
         self._psnr_meter.set_value(
             "-" if summary.psnr_mean is None
             else f"{summary.psnr_mean:.2f} dB",
@@ -308,10 +336,28 @@ class MetricsBar(QWidget):
                         else " - pinned")
         self._util_meter.set_caption(caption)
 
-        self._wire_meter.set_value(
-            "-" if summary.wire_bytes is None
-            else f"{summary.wire_bytes:,} B",
-            None if summary.wire_bytes is not None else theme.INK_GHOST)
+    def _update_sparse(self, summary):
+        # amber (the warning colour) under half on time, or any frame left out
+        self._burst_peak_frame = None
+        self._goto_burst_btn.setEnabled(False)
+        ghost = theme.INK_GHOST
+        if summary.avg_fps is None:
+            self._fps_meter.set_value("-", ghost)
+        else:
+            self._fps_meter.set_value(f"{summary.avg_fps:.1f} fps average")
+        if summary.on_time is None:
+            self._ontime_meter.set_value("-", ghost)
+        else:
+            from nxv2enc import on_time_txt
+            self._ontime_meter.set_value(
+                f"{on_time_txt(summary.on_time)} in 100 on time",
+                theme.PHOSPHOR if summary.on_time < 0.5 else None)
+        if summary.left_out is None or summary.frames is None:
+            self._leftout_meter.set_value("-", ghost)
+        else:
+            self._leftout_meter.set_value(
+                f"{summary.left_out} of {summary.frames} left out",
+                theme.PHOSPHOR if summary.left_out else None)
 
     def set_sound(self, text):
         """The encoded file's sound form, or None when unknown."""
@@ -459,6 +505,8 @@ class SettingsPanel(QWidget):
         super().__init__(parent)
         self._kit_base = {}
         self._extra = []
+        self._explicit = set()     # knobs the clip's line carries at the kit's value
+        self._source_aspect = None  # (ratio, text) of the open clip's source, or None
         self._rows = {}
         self._updating = False
 
@@ -500,8 +548,11 @@ class SettingsPanel(QWidget):
         # up with "shape"/"fps" in the same label column rather than
         # floating free above the panel.
         self._source_seconds = None
+        self._auto_result = None   # route an Auto encode took, until the next edit
+        self.vector_for = None     # settings -> clip vector (MainWindow); None: settings alone
         self._route_button = RouteMenuButton(self._route_context,
-                                             seconds_for=self.clip_seconds)
+                                             seconds_for=self.clip_seconds,
+                                             fps_given_for=self.fps_given)
         self._route_button.route_chosen.connect(self._on_route_chosen)
         route_form = QFormLayout()
         route_form.setHorizontalSpacing(theme.GAP_PANE)
@@ -517,23 +568,17 @@ class SettingsPanel(QWidget):
         self.size_label.setFont(theme.ui_font(8.5))
         self.size_label.setStyleSheet(f"color: {theme.INK_DIM};")
         route_form.addRow(QLabel("size"), self.size_label)
-
-        # Preset 6. Collapsed by default and phrased as the question the
-        # author actually arrives with, rather than as a feature name.
-        self._ladder_panel = LadderPanel(self.get_settings)
-        self._ladder_panel.apply_values.connect(self._on_apply_values)
-        self._ladder_panel.route_chosen.connect(self._on_route_chosen)
-        self._ladder_group = QGroupBox("Still banding?")
-        self._ladder_group.setCheckable(True)
-        self._ladder_group.setChecked(False)
-        self._ladder_content = QWidget()
-        ladder_inner = QVBoxLayout(self._ladder_content)
-        ladder_inner.setContentsMargins(0, 0, 0, 0)
-        ladder_inner.addWidget(self._ladder_panel)
-        self._ladder_content.setVisible(False)
-        ladder_layout = QVBoxLayout(self._ladder_group)
-        ladder_layout.addWidget(self._ladder_content)
-        self._ladder_group.toggled.connect(self._on_ladder_toggled)
+        # What the build will say for this clip: settings set aside, lines it refuses.
+        self.notes_for = None      # settings -> lines (MainWindow)
+        self.kit_wide = {}         # knob -> kit-wide setting a clip cannot turn off (MainWindow)
+        self.notes_label = QLabel("")
+        self.notes_label.setWordWrap(True)
+        self.notes_label.setFont(theme.ui_font(8.5))
+        self.notes_label.setStyleSheet(f"color: {theme.PHOSPHOR};")
+        self._notes_caption = QLabel("notes")
+        route_form.addRow(self._notes_caption, self.notes_label)
+        self._notes_caption.setVisible(False)
+        self.notes_label.setVisible(False)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, theme.GAP_ROW, 0)
@@ -542,7 +587,6 @@ class SettingsPanel(QWidget):
         outer.addSpacing(theme.GAP_ROW)
         outer.addLayout(self._basic_form)
         outer.addWidget(self._advanced_group)
-        outer.addWidget(self._ladder_group)
         outer.addWidget(self._extra_label)
         outer.addStretch(1)
 
@@ -564,14 +608,23 @@ class SettingsPanel(QWidget):
             row_box.setContentsMargins(0, 0, 0, 0)
             row_box.setSpacing(theme.UNIT)
             row_box.addWidget(widget, 1)
+            if knob.name in ("shape", "width"):
+                # shape: the picture a --width gives; width: the encoder's refusal
+                note = QLabel("")
+                note.setFont(theme.ui_font(8.5))
+                note.setStyleSheet(f"color: {theme.INK_DIM if knob.name == 'shape' else theme.FAULT};")
+                note.setVisible(False)
+                row_box.addWidget(note)
+                setattr(self, f"{knob.name}_note", note)
             row_box.addWidget(reset_btn)
             row_container = QWidget()
             row_container.setLayout(row_box)
 
             form = self._basic_form if knob.level == "basic" else self._advanced_form
-            if knob.name == "direct_sound":
-                # sits under fps; KNOBS order keeps its token after --direct
-                at, _role = form.getWidgetPosition(self._rows["fps"]["label"])
+            if knob.name in ("direct_sound", "sparse_hold"):
+                # under fps; KNOBS order keeps their tokens after --direct
+                above = "fps" if knob.name == "direct_sound" else "direct_sound"
+                at, _role = form.getWidgetPosition(self._rows[above]["label"])
                 form.insertRow(at + 1, label, row_container)
             else:
                 form.addRow(label, row_container)
@@ -585,6 +638,8 @@ class SettingsPanel(QWidget):
                 "setter": setter,
                 "reset_btn": reset_btn,
             }
+            if knob.name == "direct":
+                widget.toggled.connect(self._on_direct_toggled)
 
     def _make_widget(self, knob):
         if knob.kind == "choice":
@@ -608,20 +663,23 @@ class SettingsPanel(QWidget):
         if knob.kind == "select":
             # fixed choices; a hand-typed value outside them is kept as an
             # extra item so the saved line survives and videnc judges it
+            # item text is shown, item data is the saved value
             combo = QComboBox()
-            for value in _choice_values(knob):
-                combo.addItem(value)
+            pairs = settingsmodel.SELECT_TEXT.get(knob.name) \
+                or [(v, v) for v in _choice_values(knob)]
+            for value, text in pairs:
+                combo.addItem(text, value)
             combo.currentTextChanged.connect(self._on_edit)
 
             def getter(combo=combo):
-                return combo.currentText()
+                return combo.currentData()
 
             def setter(value, combo=combo, default=knob.default):
-                text = default if value is None else str(value)
+                value = default if value is None else str(value)
                 combo.blockSignals(True)
-                if combo.findText(text) < 0:
-                    combo.addItem(text)
-                combo.setCurrentText(text)
+                if combo.findData(value) < 0:
+                    combo.addItem(value, value)
+                combo.setCurrentIndex(combo.findData(value))
                 combo.blockSignals(False)
 
             return combo, getter, setter
@@ -716,27 +774,30 @@ class SettingsPanel(QWidget):
         return edit, getter, setter
 
     def set_settings(self, settings, kit_base):
+        self._auto_result = None
         self._updating = True
         self._kit_base = dict(kit_base)
         self._extra = list(settings.get("extra", []))
+        self._explicit = set(settings.get("explicit") or ())
         for name, row in self._rows.items():
             row["setter"](settings.get(name))
         self._extra_label.setText(" ".join(self._extra))
         self._extra_label.setVisible(bool(self._extra))
         self._updating = False
         self._refresh_deviations()
-        self._refresh_ladder()
 
     def get_settings(self):
         out = {name: row["getter"]() for name, row in self._rows.items()}
         out["extra"] = list(self._extra)
+        if self._explicit:
+            out["explicit"] = sorted(self._explicit)
         return out
 
     def _on_edit(self, *args):
         if self._updating:
             return
+        self._auto_result = None
         self._refresh_deviations()
-        self._refresh_ladder()
         self.changed.emit()
 
     def _refresh_deviations(self):
@@ -745,7 +806,7 @@ class SettingsPanel(QWidget):
         accent as well as the weight - bold alone, in a rail of fifteen
         rows, is easy to miss."""
         for name, row in self._rows.items():
-            deviating = row["getter"]() != self._kit_base.get(name)
+            deviating = row["getter"]() != self._kit_base.get(name) or name in self._explicit
             font = row["label"].font()
             font.setBold(deviating)
             row["label"].setFont(font)
@@ -753,11 +814,40 @@ class SettingsPanel(QWidget):
                 f"color: {theme.ACCENT};" if deviating
                 else f"color: {theme.INK_DIM};")
             row["reset_btn"].setVisible(deviating)
-        # sound means nothing on the compressed route
+        # a kit-wide value the clip's line cannot turn off: marked, never saved
+        for name in self.not_applied():
+            row = self._rows[name]
+            row["label"].setStyleSheet(f"color: {theme.PHOSPHOR}; text-decoration: line-through;")
+            row["label"].setToolTip(f"{self.kit_wide[name]} still applies to this clip")
+            row["reset_btn"].setVisible(True)
+        # the colour hold means nothing on the uncompressed route
         direct = bool(self._rows["direct"]["getter"]())
-        self._rows["direct_sound"]["label"].setVisible(direct)
-        self._rows["direct_sound"]["container"].setVisible(direct)
+        self._rows["sparse_hold"]["label"].setVisible(not direct)
+        self._rows["sparse_hold"]["container"].setVisible(not direct)
         self._refresh_size()
+
+    def not_applied(self):
+        """Knobs turned off or cleared whose kit-wide value still applies."""
+        direct = self._rows["direct"]["getter"]()
+        return [n for n in self.kit_wide if not self._rows[n]["getter"]()
+                and not (n == "compressed" and direct)]
+
+    def _on_direct_toggled(self, checked):
+        # a kit-wide --direct unticked: the clip's line can say --compressed
+        if not checked and not self._updating and self._kit_base.get("direct") \
+                and not self._rows["compressed"]["getter"]():
+            self._rows["compressed"]["setter"](True)
+            self._on_edit()
+
+    def set_source_aspect(self, aspect):
+        """(ratio, text) of the open clip's source as shown, or None when unknown."""
+        self._source_aspect = aspect
+        self._refresh_size()
+
+    def picture(self, settings):
+        """settingsmodel.picture_shape of the vector these settings encode with."""
+        tokens = self._vector(settings)
+        return None if tokens is None else settingsmodel.picture_shape(tokens, self._source_aspect)
 
     def set_source_seconds(self, seconds):
         """Length of the open clip's source, or None when unknown."""
@@ -782,14 +872,71 @@ class SettingsPanel(QWidget):
 
     def _refresh_size(self):
         settings = self.get_settings()
-        self.size_label.setText(
-            presets.size_text(settings, self.clip_seconds(settings)))
+        route = self._route_of(settings)
+        pic = self.picture(settings)
+        dims = pic["dims"] if pic else None
+        self.shape_note.setText(f"picture {dims[0]}x{dims[1]}" if dims and dims[1] else "")
+        self.shape_note.setVisible(bool(dims and dims[1]))
+        width = settings.get("width")
+        error = settingsmodel.width_error(width) if width is not None else None
+        self.width_note.setText(error or "")
+        self.width_note.setVisible(bool(error))
+        if route is not None and route[0] == "uncompressed" and not settings.get("direct"):
+            settings = dict(settings, direct=True)     # a 256-wide picture: --direct appended
+        given = self.fps_given(settings)
+        self._refresh_rate_hint(settings, route, given, dims)
+        if route is not None and not route[1]:
+            text = self._auto_result or presets.auto_text(settings, given, dims)
+        else:
+            text = presets.size_text(settings, self.clip_seconds(settings), given, dims)
+        self.size_label.setText(text)
+        notes = self.notes_for(self.get_settings()) if self.notes_for else []
+        self.notes_label.setText("\n".join(notes))
+        self.notes_label.setVisible(bool(notes))
+        self._notes_caption.setVisible(bool(notes))
+
+    def _refresh_rate_hint(self, settings, route, given, dims):
+        """The rate box, empty with no rate typed, says what the encoder will choose."""
+        hint = ""
+        if settings.get("fps") is None and not given and route is not None:
+            best = presets.uncompressed_rate(dict(settings, direct=True, fps=None), False, dims)
+            fit = best["fps"] if best and best["form"] else None
+            if route[0] == "uncompressed":
+                hint = f"fastest steady: {fit:g}" if fit else ""
+            elif route[1]:
+                hint = "25"
+            else:
+                hint = "25 compressed" + (f", or fastest steady {fit:g} uncompressed" if fit else "")
+        self._rows["fps"]["widget"].setPlaceholderText(hint)
+
+    def _vector(self, settings):
+        """The vector these settings encode with, or None when the config refuses it."""
+        try:
+            return self.vector_for(settings) if self.vector_for \
+                else settingsmodel.deviations(settings, KitConfig())
+        except (ValueError, VidprofileUnsupported):
+            return None
+
+    def _route_of(self, settings):
+        """videnc.resolve_route of the vector these settings encode with."""
+        tokens = self._vector(settings)
+        return None if tokens is None else settingsmodel.vector_route(tokens)
+
+    def fps_given(self, settings):
+        """True when the build's vector for these settings carries --fps; None: unknown."""
+        tokens = self._vector(settings)
+        return None if tokens is None else settingsmodel.vector_fps_given(tokens)
+
+    def set_auto_result(self, text):
+        """The route an encode of an Auto clip took; dropped on the next edit."""
+        self._auto_result = text
+        self._refresh_size()
 
     def _reset(self, name):
+        self._explicit.discard(name)
         row = self._rows[name]
         row["setter"](self._kit_base.get(name))
         self._refresh_deviations()
-        self._refresh_ladder()
         self.changed.emit()
 
     # -- presets ---------------------------------------------------------
@@ -821,24 +968,13 @@ class SettingsPanel(QWidget):
         Accept still turns whatever ends up in the panel into
         VIDOPTS_NNN through deviations(), exactly as a hand edit would."""
         self._updating = True
+        self._explicit = set(settings.get("explicit") or ())
         for name, row in self._rows.items():
             row["setter"](settings.get(name))
         self._updating = False
+        self._auto_result = None
         self._refresh_deviations()
-        self._refresh_ladder()
         self.changed.emit()
-
-    def _on_ladder_toggled(self, checked):
-        self._ladder_content.setVisible(checked)
-        if checked:
-            self._ladder_panel.refresh()
-
-    def _refresh_ladder(self):
-        # Only while it is actually open: the steps are derived on every
-        # refresh, and rebuilding six rows behind a collapsed group on
-        # each keystroke is work nobody sees.
-        if self._ladder_group.isChecked():
-            self._ladder_panel.refresh()
 
 
 class MainWindow(QMainWindow):
@@ -846,7 +982,7 @@ class MainWindow(QMainWindow):
     # needing a manual resize to clear the settings panel's scroll area
     # of scrollbars. See _compute_initial_width.
     _CLIP_LIST_WIDTH = 220
-    _PREVIEW_WIDTH = 320 * 2 + 40   # 320-wide clip at PreviewPane's 2x default + margins
+    _PREVIEW_WIDTH = display_size(320, 256, DEFAULT_ZOOM)[0] + 40   # 2x default + margins
     _SPLITTER_SLACK = 24            # splitter handles + central layout margins
     _SCROLLBAR_ALLOWANCE = 24       # headroom for a vertical scrollbar once the form is tall
     _MIN_HEIGHT = 700
@@ -888,8 +1024,8 @@ class MainWindow(QMainWindow):
         self.pinned_budgets: dict = {}
         self.full_ok: dict = {}
         self.segments: dict = {}
-        self.source_seconds: dict = {}
-        # Settings-less clips opened on the opening route this session, and
+        self.source_banners: dict = {}
+        # Settings-less clips opened on Auto (kit default) this session, and
         # the subset whose controls are untouched (not an edit, not queued).
         self._opened_fresh: set = set()
         self._opening_untouched: set = set()
@@ -909,6 +1045,7 @@ class MainWindow(QMainWindow):
         self._all_queue = []
         self._all_settings = None
         self._all_cancelled = False
+        self._all_notes = []    # "NNN: line" encoder warnings and route notes of a batch
 
         self.setWindowTitle(f"vidtune {__version__}")
         self.setWindowIcon(QIcon(str(ICON_PATH)))
@@ -921,6 +1058,11 @@ class MainWindow(QMainWindow):
             f"padding: {theme.GAP_ROW}px;")
         self._banner.setVisible(False)
         self._banner.setWordWrap(True)
+        # The build's warnings about the VID lines of the config loaded.
+        self._config_notes = QLabel("")
+        self._config_notes.setStyleSheet(f"color: {theme.PHOSPHOR};")
+        self._config_notes.setWordWrap(True)
+        self._config_notes.setVisible(False)
 
         self.clip_list = QListWidget()
         self.clip_list.setItemDelegate(_ClipDelegate(self.clip_list))
@@ -932,6 +1074,9 @@ class MainWindow(QMainWindow):
         self.clip_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         self.settings_panel = SettingsPanel()
+        self.settings_panel.vector_for = self._argv_for_settings
+        self.settings_panel.notes_for = self.panel_notes
+        self.settings_panel.kit_wide = self._kit_wide()
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_scroll.setWidget(self.settings_panel)
@@ -944,6 +1089,7 @@ class MainWindow(QMainWindow):
         left_layout.setSpacing(theme.GAP_ROW)
         left_layout.addWidget(_rail_caption("clips"))
         left_layout.addWidget(self._banner)
+        left_layout.addWidget(self._config_notes)
         left_layout.addWidget(self.clip_list)
 
         settings_pane = QWidget()
@@ -1136,6 +1282,10 @@ class MainWindow(QMainWindow):
     def _populate_clip_list(self):
         self._banner.setVisible(False)
         self._banner.setText("")
+        notes = config_warnings(self.kit_root / "CONFIG.BAT", {c.num3 for c in self.clips},
+                                game_cfg=self.game_cfg) + duplicate_sources(self.clips)
+        self._config_notes.setText("\n".join(notes))
+        self._config_notes.setVisible(bool(notes))
         self.clip_list.clear()
         try:
             for clip in self.clips:
@@ -1162,18 +1312,20 @@ class MainWindow(QMainWindow):
             return False
         if settings is None:
             settings = self._current_settings(num3)
-        return self._argv_for_settings(settings) != \
-            settingsmodel.build_arg_vector(self.cfg, num3) \
+        return not settingsmodel.same_meaning(self._argv_for_settings(settings),
+                                              settingsmodel.build_arg_vector(self.cfg, num3)) \
             or self._quiet_unsaved(num3, settings)
 
     def _quiet_unsaved(self, num3, settings):
-        """True when an author left the opening route for the kit defaults
-        (Quiet scene) and no VIDROUTE_NNN records that choice yet."""
+        """True when an author touched a fresh clip and left it on the kit
+        defaults (no options) and no VIDAUTO_NNN records that choice yet."""
         return (num3 in self._opened_fresh
                 and num3 not in self._opening_untouched
                 and num3 not in self.cfg.per_clip
-                and num3 not in self.cfg.routes
-                and not settingsmodel.deviations(settings, self.cfg))
+                and num3 not in self.cfg.auto_accepted
+                and not settingsmodel.deviations(settings, self.cfg)
+                # a kit-wide value turned off saves nothing: not a choice to record
+                and not (num3 == self._current_clip and self.settings_panel.not_applied()))
 
     def _on_panel_touched(self):
         self._opening_untouched.discard(self._current_clip)
@@ -1234,19 +1386,17 @@ class MainWindow(QMainWindow):
             settings = self._guarded(effective_settings, self.cfg, num3)
             if settings is None:
                 settings = dict(self.kit_base)
-            elif num3 not in self.cfg.per_clip and num3 not in self.cfg.routes:
-                # No saved settings: open on the opening route, panel only.
-                # The build still encodes kit defaults until a save.
-                settings = presets.apply_route(
-                    settings, self.kit_base,
-                    presets.route_by_key(presets.OPENING_ROUTE))
+            elif num3 not in self.cfg.per_clip and num3 not in self.cfg.auto_accepted:
+                # No saved settings: Auto (kit default), the build's own vector.
                 self._opened_fresh.add(num3)
                 self._opening_untouched.add(num3)
         clip = self._clip_by_num3(num3)
+        self._current_clip = num3
         self.settings_panel.set_source_seconds(
             self._source_seconds(clip) if clip is not None else None)
+        self.settings_panel.set_source_aspect(
+            self._source_aspect(clip) if clip is not None else None)
         self.settings_panel.set_settings(settings, self.kit_base)
-        self._current_clip = num3
         self._refresh_current_status()
         self._update_accept_enabled()
         # A "budget provisional" status label, the metrics figures, and
@@ -1257,6 +1407,8 @@ class MainWindow(QMainWindow):
         # a job that hasn't run for this clip yet.
         self.metrics_bar.set_status("")
         self.metrics_bar.clear(num3)
+        route = self.settings_panel._route_of(settings)
+        self.metrics_bar.set_sparse(route[0] == "compressed" if route else not settings.get("direct"))
         self.preview.clear()
 
         if clip is None:
@@ -1267,7 +1419,7 @@ class MainWindow(QMainWindow):
             return
         _tuned, stale = state
         if clip.vid.is_file() and not stale:
-            dims = self._guarded(self._resolve_dims, settings)
+            dims = self._guarded(self._resolve_dims, settings, clip)
             width = dims[0] if dims is not None else 320
             # fresh means built from the saved argv
             self.metrics_bar.set_sound(sound_form(
@@ -1282,16 +1434,25 @@ class MainWindow(QMainWindow):
             # currently possible (no source .mp4, no ffmpeg).
             self._load_source_preview(num3, clip, settings)
 
+    def _source_banner(self, clip):
+        """ffmpeg's banner for a clip's source: one bounded probe per source file
+        (path, size, time); None without a source or ffmpeg."""
+        try:
+            st = clip.mp4.stat()
+        except OSError:
+            return None
+        key = (str(clip.mp4), st.st_size, st.st_mtime_ns)
+        if key not in self.source_banners:
+            self.source_banners[key] = probe_banner(self.ffmpeg, clip.mp4)
+        return self.source_banners[key]
+
     def _source_seconds(self, clip):
-        """Source length from ffmpeg's banner, cached per clip; None when
-        there is no source or no ffmpeg."""
-        if clip.num3 not in self.source_seconds:
-            seconds = None
-            if clip.mp4.is_file() and self.ffmpeg is not None \
-                    and Path(self.ffmpeg).is_file():
-                seconds = probe_source_seconds(self.ffmpeg, clip.mp4)
-            self.source_seconds[clip.num3] = seconds
-        return self.source_seconds[clip.num3]
+        """Source length from the shared banner; None when there is no source or no ffmpeg."""
+        return probe_source_seconds(self.ffmpeg, clip.mp4, self._source_banner(clip))
+
+    def _source_aspect(self, clip):
+        """The source's displayed ratio from the shared banner."""
+        return probe_source_aspect(self.ffmpeg, clip.mp4, self._source_banner(clip))
 
     def _load_source_preview(self, num3, clip, settings):
         """Loads a not-yet-encoded clip's SOURCE frames into the pane
@@ -1376,6 +1537,80 @@ class MainWindow(QMainWindow):
             return self.session_edits[num3]
         return effective_settings(self.cfg, num3)
 
+    def _kit_wide(self):
+        """Knob -> the global setting a clip's line has no option to turn off."""
+        opts = settingsmodel.split_opts(self.cfg.vid_opts)
+        out = {}
+        # VIDOPTS comes after VIDFPS in the vector: its --fps is the one used
+        unit = settingsmodel._last_unit(opts, "--fps")
+        if unit:
+            out["fps"] = f"{unit} in VIDOPTS"
+        elif self.cfg.vid_fps:
+            out["fps"] = f"VIDFPS={self.cfg.vid_fps}"
+        for name, flag in (("duration", "--duration"), ("prefilter", "--prefilter"),
+                           ("compressed", "--compressed")):
+            unit = settingsmodel._last_unit(opts, flag)
+            if unit:
+                out[name] = f"{unit} in VIDOPTS"
+        return out
+
+    def panel_notes(self, settings):
+        """The open clip's notes: the build's set-aside lines for what the panel
+        would save, and a saved line naming two routes (refused by the build)."""
+        try:
+            dev = settingsmodel.deviations(settings, self.cfg)
+            notes = ["its own " + n for n in settingsmodel.compose(self.cfg, dev)[1]]
+            notes += self._repeat_notes(dev, self._current_clip)
+        except (ValueError, VidprofileUnsupported):
+            return []
+        notes += [f"{self.settings_panel.kit_wide[n]} is kit-wide and still applies to this "
+                  f"clip: a clip's line cannot turn it off"
+                  for n in self.settings_panel.not_applied()]
+        num3 = self._current_clip
+        try:
+            notes += self._shape_notes(settings, dev, num3)
+        except (ValueError, VidprofileUnsupported):
+            pass
+        saved = settingsmodel.split_opts(self.cfg.per_clip.get(num3, "")) if num3 else []
+        two = settingsmodel.two_routes(saved)
+        if two:
+            gone = [u for u in two if u.split()[0] not in dev]
+            shows = "the uncompressed route (--direct)" if settings.get("direct") \
+                else "the compressed route"
+            line = (f"VIDOPTS_{num3} names two routes, {' and '.join(two)}: the build refuses it. "
+                    f"The panel shows {shows}")
+            notes.insert(0, line + (f"; saving removes {' and '.join(gone)}." if gone else "."))
+        return notes
+
+    def _repeat_notes(self, dev, num3):
+        """The build's lines for an option repeated in the saved line, while the panel
+        means the same (a save writes each option once)."""
+        if num3 not in self.cfg.per_clip:
+            return []
+        if not settingsmodel.same_meaning(settingsmodel.clip_args(
+                settingsmodel.compose(self.cfg, dev)[0]),
+                settingsmodel.build_arg_vector(self.cfg, num3)):
+            return []
+        return settingsmodel.repeats(settingsmodel.split_opts(self.cfg.per_clip[num3]),
+                                     f"VIDOPTS_{num3}")
+
+    def _shape_notes(self, settings, dev, num3):
+        """The build's 256-wide notice and the encoder's lines for a clip's --width,
+        for the saved line when the panel means the same."""
+        per = dev
+        if num3 in self.cfg.per_clip:
+            saved = settingsmodel.build_arg_vector(self.cfg, num3)
+            if settingsmodel.same_meaning(settingsmodel.clip_args(
+                    settingsmodel.compose(self.cfg, dev)[0]), saved):
+                per = settingsmodel.split_opts(self.cfg.per_clip[num3])
+        tokens = settingsmodel.drop_delta_only(settingsmodel.compose(self.cfg, per)[0])[0]
+        s256 = settingsmodel.needs_direct(tokens)
+        notes = [f"shape {s256} is not offered compressed - encoding it uncompressed (--direct)"]             if s256 else []
+        if settingsmodel._has(dev, "--width"):
+            pic = self.settings_panel.picture(settings)
+            notes += pic["notes"] if pic else []
+        return notes
+
     def _argv_for_settings(self, settings):
         """Mirrors settingsmodel.build_arg_vector's shape/fps/vidopts/
         per-clip structure, but sources the per-clip tail from a live
@@ -1383,11 +1618,7 @@ class MainWindow(QMainWindow):
         raw per-clip string - build_arg_vector(cfg, num3) is exactly
         this function applied to effective_settings(cfg, num3)."""
         dev = settingsmodel.deviations(settings, self.cfg)
-        per_has_shape = any(t in ("--shape", "--width", "--aspect") for t in dev)
-        shape = [] if (per_has_shape or not self.cfg.vid_aspect) \
-            else settingsmodel._shape_args(self.cfg.vid_aspect)
-        fps = ["--fps", self.cfg.vid_fps] if self.cfg.vid_fps else []
-        return shape + fps + settingsmodel.split_opts(self.cfg.vid_opts) + dev
+        return settingsmodel.clip_args(settingsmodel.compose(self.cfg, dev)[0])
 
     # -- argv construction ------------------------------------------------
 
@@ -1458,7 +1689,7 @@ class MainWindow(QMainWindow):
         enabled = argv is not None and self.full_ok.get(num3) == argv
         self.accept_button.setEnabled(bool(enabled))
         edited = argv is not None and self._job is None \
-            and (num3 in self.cfg.routes
+            and (num3 in self.cfg.auto_accepted
                  or self._guarded(self._has_unsaved_edits, num3))
         self.revert_button.setEnabled(bool(edited))
 
@@ -1509,6 +1740,10 @@ class MainWindow(QMainWindow):
         stale = self._guarded(self._stale_clips)
         if stale is None:
             return
+        # A clip number with more than one source is left out, with the build's line.
+        refused = source_conflicts(self.clips)
+        notes = list(dict.fromkeys(refused[c.num3] for c, _ in stale if c.num3 in refused))
+        stale = [(c, s) for c, s in stale if c.num3 not in refused]
         # Refuse before any encode lands in STARTER\VIDEO, not at save.
         try:
             for clip, _ in stale:
@@ -1518,6 +1753,7 @@ class MainWindow(QMainWindow):
             return
         self._all_queue = stale
         self._all_cancelled = False
+        self._all_notes = notes
         self._advance_all_queue()
 
     def _stale_clips(self):
@@ -1540,14 +1776,22 @@ class MainWindow(QMainWindow):
         if self._all_cancelled or not self._all_queue:
             self._all_queue = []
             self._set_actions_enabled(True)
+            if self._all_notes:
+                self.metrics_bar.show_warning("\n".join(self._all_notes))
             return
         clip, settings = self._all_queue.pop(0)
         argv = self._guarded(self._argv_for_settings, settings)
         if argv is None:
+            # _guarded left the banner up and the buttons as a bad config wants
             self._all_queue = []
+            if self._all_notes:
+                self.metrics_bar.show_warning("\n".join(self._all_notes))
             return
         self._all_settings = settings
-        self._start_job("all", clip.num3, clip, clip.vid, argv)
+        # encoded aside; copied over clip.vid only beside its sidecar (_on_all_success)
+        output = self.scratch_dir / "all" / clip.vid.name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        self._start_job("all", clip.num3, clip, output, argv)
 
     def _on_cancel_requested(self):
         if self._job is None:
@@ -1566,6 +1810,12 @@ class MainWindow(QMainWindow):
         current_full_argv = self._guarded(self.full_argv, num3)
         if current_full_argv is None or self.full_ok.get(num3) != current_full_argv:
             return   # guarded by the button state; defensive no-op
+        refused = source_conflicts(self.clips).get(num3)
+        if refused:
+            # as the build: a second source (a hand-made .vid too) is never overwritten
+            self.statusBar().showMessage(refused)
+            QMessageBox.critical(self, "vidtune", refused)
+            return
         if self.stamp is None:
             choice = QMessageBox.warning(
                 self, "vidtune",
@@ -1577,11 +1827,20 @@ class MainWindow(QMainWindow):
         clip = self._clip_by_num3(num3)
         if clip is None:
             return
-        saved_argv = self._save_vidopts(num3, self._current_settings(num3), "Accept")
+        # A saved line of the same meaning is kept as written (a line naming two routes excepted).
+        settings = self._current_settings(num3)
+        saved = self._guarded(settingsmodel.build_arg_vector, self.cfg, num3) \
+            if num3 in self.cfg.per_clip else None
+        if saved is not None and settingsmodel.same_meaning(current_full_argv, saved) \
+                and not settingsmodel.two_routes(settingsmodel.split_opts(self.cfg.per_clip[num3])) \
+                and not self._quiet_unsaved(num3, settings):
+            saved_argv = saved
+        else:
+            saved_argv = self._save_vidopts(num3, settings, "Accept")
         if saved_argv is None:
             return
         shutil.copyfile(self.scratch_dir / f"full_{num3}.vid", clip.vid)
-        write_sidecar(clip.sidecar, self.stamp or "", saved_argv)
+        write_sidecar(clip.sidecar, self.stamp or "", saved_argv, clip.mp4)
 
         self.full_ok.pop(num3, None)
         self._populate_clip_list()
@@ -1589,12 +1848,12 @@ class MainWindow(QMainWindow):
 
     def on_revert(self):
         """Drops the open clip's unsaved edits, reloading its saved
-        settings into the panel. A remembered Quiet scene marker goes too,
+        settings into the panel. A remembered Auto marker goes too,
         so the clip is back to no settings."""
         num3 = self._current_clip
         if num3 is None or self._job is not None:
             return
-        if num3 in self.cfg.routes and self._write_clip_line(
+        if num3 in self.cfg.auto_accepted and self._write_clip_line(
                 num3, self.cfg.per_clip.get(num3, ""), None, "Revert") is None:
             return
         settings = self._guarded(effective_settings, self.cfg, num3)
@@ -1613,19 +1872,19 @@ class MainWindow(QMainWindow):
         dev = self._guarded(settingsmodel.deviations, settings, self.cfg)
         if dev is None:
             return None
-        # Kit defaults are the Quiet scene route: remember it as chosen.
+        # No options left (kit defaults): the VIDAUTO_NNN marker records the choice.
         return self._write_clip_line(num3, " ".join(dev),
-                                     None if dev else "quiet", action)
+                                     None if dev else "accepted", action)
 
-    def _write_clip_line(self, num3, opts, route, action):
-        """Writes VIDOPTS_NNN (and the VIDROUTE_NNN marker when route is
+    def _write_clip_line(self, num3, opts, auto, action):
+        """Writes VIDOPTS_NNN (and the VIDAUTO_NNN marker when auto is
         given) and returns the argv re-read from the saved config, or None
         on failure."""
         config_path = self.kit_root / "CONFIG.BAT"
         try:
             write_vidopts_line(config_path, num3, opts,
                                expected_stamp=self.cfg_stamp,
-                               target_path=self.vidopts_target, route=route)
+                               target_path=self.vidopts_target, auto=auto)
         except (StarterProtected, LocalOverride) as exc:
             QMessageBox.critical(self, "vidtune", str(exc))
             return None
@@ -1648,17 +1907,26 @@ class MainWindow(QMainWindow):
         # settings, so the hash matches what BUILD.BAT computes.
         self.cfg = parse_config(config_path, game_cfg=self.game_cfg)
         self.cfg_stamp = config_stamp(config_path, self.game_cfg)
-        self.kit_base = settingsmodel._kit_base(self.cfg)
+        self._load_kit_base()
         self._opened_fresh.discard(num3)
         self._opening_untouched.discard(num3)
         return self._guarded(settingsmodel.build_arg_vector, self.cfg, num3)
+
+    def _load_kit_base(self):
+        # a bad VIDASPECT/VIDPROFILE: defaults here; _populate_clip_list shows the banner
+        try:
+            self.kit_base = settingsmodel._kit_base(self.cfg)
+        except (VidprofileUnsupported, ValueError):
+            self.kit_base = {k.name: k.default for k in KNOBS}
+            self.kit_base["extra"] = []
 
     def _reload_config(self):
         config_path = self.kit_root / "CONFIG.BAT"
         self.cfg = parse_config(config_path, game_cfg=self.game_cfg)
         self.cfg_stamp = config_stamp(config_path, self.game_cfg)
         self.stamp = read_generation_stamp(self.kit_root)
-        self.kit_base = settingsmodel._kit_base(self.cfg)
+        self._load_kit_base()
+        self.settings_panel.kit_wide = self._kit_wide()
         self._populate_clip_list()
         self._update_accept_enabled()
 
@@ -1671,14 +1939,20 @@ class MainWindow(QMainWindow):
         self.metrics_bar.stop_job()
 
         if code != 0:
+            shown = lines
             if kind == "all":
                 self._all_queue = []
+                shown = self._all_notes + lines
             self._set_actions_enabled(True)
-            self.metrics_bar.show_failure("\n".join(lines))
+            self.metrics_bar.show_failure("\n".join(shown))
             self.statusBar().showMessage(f"encode failed (exit {code}): {num3}")
             return
 
         summary = summarize_report(report)
+        warnings = encoder_warnings(lines)
+        if kind == "all":
+            # shown when the batch ends: each job start hides the box
+            self._all_notes += [f"{num3}: {w}" for w in warnings]
         if kind == "preview":
             self._on_preview_success(num3, output, argv, summary)
             self._set_actions_enabled(True)
@@ -1686,9 +1960,8 @@ class MainWindow(QMainWindow):
             self._on_full_success(num3, output, argv, summary)
             self._set_actions_enabled(True)
         elif kind == "all":
-            self._on_all_success(num3, argv, summary)
+            self._on_all_success(num3, output, argv, summary)
             self._advance_all_queue()
-        warnings = encoder_warnings(lines)
         if warnings and kind in ("preview", "full"):
             # a warned encode still succeeds: show the encoder's words, unparaphrased
             self.metrics_bar.show_warning("\n".join(warnings))
@@ -1696,7 +1969,7 @@ class MainWindow(QMainWindow):
     def _on_preview_success(self, num3, output, argv, summary):
         pinned = num3 in self.pinned_budgets
         self.metrics_bar.update_from(summary, pinned, num3)
-        if pinned:
+        if pinned or not summary.auto_budget:
             self.metrics_bar.set_status("")
         else:
             # No pin exists yet - this segment's auto-budget is only
@@ -1705,10 +1978,35 @@ class MainWindow(QMainWindow):
             # window status bar, per the brief.
             self.metrics_bar.set_status("budget provisional (derived on segment)")
             self.statusBar().showMessage("budget provisional (derived on segment)")
+        if self._show_auto_result(num3, summary, output) and self.segments.get(num3) is not None:
+            # the encoder picks the route on what it is given: here the segment
+            self.metrics_bar.set_status(
+                "segment preview: the whole clip's route is decided on the whole clip")
         self._load_preview(num3, output, argv)
 
+    def _show_auto_result(self, num3, summary, output):
+        """Auto clip on screen: the size line names the route the encode took."""
+        if num3 != self._current_clip:
+            return False
+        try:
+            auto = settingsmodel.is_auto(self._argv_for_settings(self.settings_panel.get_settings()))
+        except (ValueError, VidprofileUnsupported):
+            return False
+        if not auto:
+            return False
+        sound = None
+        try:
+            with open(output, "rb") as f:
+                sound = {1: "mono", 2: "stereo"}.get(
+                    nxv2enc.unpack_header(f.read(nxv2enc.HEADER_SIZE))["channels"])
+        except (OSError, TypeError, ValueError):
+            pass
+        self.settings_panel.set_auto_result(presets.auto_result_text(summary, sound))
+        return True
+
     def _on_full_success(self, num3, output, argv, summary):
-        if summary.stream_budget is not None:
+        # only a searched budget (old compressed format) is pinned
+        if summary.stream_budget is not None and summary.auto_budget:
             self.pinned_budgets[num3] = summary.stream_budget
         self.full_ok[num3] = list(argv)
         self.metrics_bar.update_from(summary, num3 in self.pinned_budgets, num3)
@@ -1716,19 +2014,26 @@ class MainWindow(QMainWindow):
         # never provisional - so any stale "provisional" label from an
         # earlier segment preview must not linger.
         self.metrics_bar.set_status("")
+        self._show_auto_result(num3, summary, output)
         self._load_preview(num3, output, argv)
         self._update_accept_enabled()
 
-    def _on_all_success(self, num3, argv, summary):
+    def _on_all_success(self, num3, output, argv, summary):
         clip = self._clip_by_num3(num3)
-        # Unaccepted edits are saved too, else BUILD.BAT re-encodes the clip.
-        if argv != self._guarded(settingsmodel.build_arg_vector, self.cfg, num3) \
+        # Unaccepted edits are saved too, else BUILD.BAT re-encodes the clip;
+        # a line that means the same is kept as written, hashed as the build hashes it.
+        saved = self._guarded(settingsmodel.build_arg_vector, self.cfg, num3)
+        if saved is None or not settingsmodel.same_meaning(argv, saved) \
                 or self._quiet_unsaved(num3, self._all_settings):
             argv = self._save_vidopts(num3, self._all_settings, "Encode Stale + Edited")
             if argv is None:
                 self._all_queue = []
                 return
-        write_sidecar(clip.sidecar, self.stamp or "", argv)
+        else:
+            argv = saved
+        # clip.vid and its sidecar land together: a failed save leaves the old pair
+        shutil.copyfile(output, clip.vid)
+        write_sidecar(clip.sidecar, self.stamp or "", argv, clip.mp4)
         self.metrics_bar.update_from(summary, num3 in self.pinned_budgets, num3)
         self.metrics_bar.set_sound(sound_form(clip.vid, argv))
         self.metrics_bar.set_status("")
@@ -1744,16 +2049,13 @@ class MainWindow(QMainWindow):
             self.preview.show_error(
                 f"source comparison unavailable: {self._last_source_error}")
 
-    def _resolve_dims(self, settings):
-        aspect = settings.get("aspect")
-        if aspect is not None:
-            width = int(settings.get("width")) if settings.get("width") else 320
-            return width, nxv2enc.derive_free_height(width, float(aspect))
-        shape = settings.get("shape")
-        if shape and "x" in shape.lower() and shape not in nxv2enc.PRESETS:
-            w_str, h_str = shape.lower().split("x", 1)
-            return int(w_str), int(h_str)
-        return nxv2enc.resolve_shape(shape)
+    def _resolve_dims(self, settings, clip):
+        """(width, height) the encode gives these settings, from the encoder's own shape
+        resolution of their vector (a bare --width from the source's ratio); None when
+        unknown or refused."""
+        dims = settingsmodel.picture_dims(self._argv_for_settings(settings),
+                                          self._source_aspect(clip) if clip else None)
+        return dims if dims and dims[1] is not None else None
 
     def _resolve_extraction_params(self, num3):
         """Resolves (ffmpeg, mp4, width, height, fps, retime) from the
@@ -1771,7 +2073,10 @@ class MainWindow(QMainWindow):
         if self.ffmpeg is None or not Path(self.ffmpeg).is_file():
             return None
         settings = self._current_settings(num3)
-        width, height = self._resolve_dims(settings)
+        dims = self._resolve_dims(settings, clip)
+        if dims is None:
+            return None
+        width, height = dims
         fps = float(settings.get("fps") or 25)
         retime = settings.get("retime") or "blend"
         return str(self.ffmpeg), clip.mp4, width, height, fps, retime

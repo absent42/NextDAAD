@@ -36,6 +36,67 @@ All notable changes to NextDAAD are recorded here.
   SFX n 5. A pan change on a channel playing a centred mono file applies
   at its next start. 15625 Hz is recommended for every sample; stereo
   costs more CPU than mono. Subs 17-20 are NextDAAD extensions.
+- **Tear-free video, sparse layout**: `videnc` writes one layout on
+  both routes, the sparse layout (header flags $73; version byte stays
+  2): a raw clip's header, then sections of sound followed by a kind
+  byte - 0 full picture, 1 palette and full picture, 2 sparse picture
+  (list sectors of skip/read ops against the screen being painted
+  over), 3 no picture. The player paints over three Layer 2 screens and
+  switches to each picture when it is complete; the third screen takes
+  five banks (80K) from the pool while a clip plays. On a bank shortage
+  at open the picture cache is emptied and the open retried; a picture
+  staged for display is loaded again when next shown. A clip that still
+  cannot open is skipped (silent in Release). Delta, old direct and
+  raw ($13) clips still play; the encoder no longer writes them.
+- **Compressed and uncompressed routes**: compressed (default) stores
+  full pictures at scene changes and changed bytes after, at a nominal
+  25 fps; the encoder walks the player's timeline (fitted on a KS3,
+  core 3.03.03) and leaves out pictures that would be very late,
+  reporting average rate, on-time share and frames left out. Sound auto:
+  stereo when 90 in 100 frames are on time with it, else mono.
+  Uncompressed (`--direct`) stores full pictures only, any width 4-320
+  in steps of 4 by 1-256 lines, centred on the 320 screen (256x192
+  sits where the 256 screen showed it): without `--fps` at the fastest
+  steady rate up to 25 (320x256 18.92 stereo / 20.27 mono, 320x192 and
+  smaller 25), with `--fps` at that rate or refused. A one-frame scene's
+  picture is left out. A rate other than 25, 16.67 or 12.5 prints a note
+  on uneven picture times. Card space and limits: Video page.
+- **Route choice**: a clip without `--direct`, `--compressed` or
+  `--sparse-hold` is encoded compressed, falling back to uncompressed
+  where that plays more frames a second or compressed has under 10 in
+  100 frames on time, with a note; a rate given with `--fps` or
+  `VIDFPS` is never changed (uncompressed only where the shape keeps
+  it, else compressed, warned where an untyped rate would have gone
+  uncompressed). `--compressed` keeps a clip
+  compressed (a warning where uncompressed would do better); `--direct`
+  makes it uncompressed. A clip's own `VIDOPTS_NNN` route wins over
+  `VIDOPTS`, except `--compressed` against a 256-wide global shape of
+  192 lines or fewer, which stops the build naming where each came
+  from. The build drops the delta-only options (`--tile-slack`,
+  `--stream-budget`, `--budget-target`, `--byte-cap`, `--kf-cadence`,
+  `--no-merge`) with a notice and encodes 256x1-192 shapes uncompressed.
+  Encoder generation `sp5`: every cached encode re-encodes.
+- **Settings named, not dropped**: the build names each global video
+  value a clip's `VIDOPTS_NNN` replaces, and warns about unknown,
+  unreadable, duplicated and source-less `VID` lines. A bare `--width`
+  (4-320) now sets the width, its height from the source's ratio or the
+  build's `VIDASPECT`; `--aspect` takes a preset or `WIDTHxHEIGHT`.
+  Encoder options are no longer abbreviated. A rate above 25 warns as
+  untested. A replaced source of another size re-encodes.
+- **vidtune 0.13**: clips with no saved settings open on Auto (kit
+  default), encoding as the build does; the size line names the route
+  an Auto encode took. Route menu: Auto, Action at full rate (wide,
+  tall - 280x224 now mono at 25), Full-screen action (16:9 source,
+  narrower), Quiet scene (continuous motion) and Long cutscene, the
+  last two compressed. Sound and colour hold (`--sparse-hold`) on both
+  routes; route notes and warnings show in amber. The preview decodes
+  sparse clips. A notes line shows the build's set-aside lines for the
+  open clip before encoding, and a saved line naming two routes; the
+  build's config warnings show above the clip list.
+- **Mono video sound**: a raw or sparse clip may carry one channel at
+  15625 Hz (header channel count 1). The zxnDMA plays it to the DAC
+  port $B3, both sides, leaving the CPU to the card read. Pitch is 0.4
+  percent flat against stereo.
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** The loop flag of a start
   still waiting for the next frame was overwritten by the next SFX

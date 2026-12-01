@@ -12,27 +12,29 @@ default ffmpeg path resolves relative to this file (authoring-kit/
 tools/ffmpeg/); repo callers pass --ffmpeg explicitly.
 
 Shape: --shape picks one of five presets (full/16:9/scope/classic/
-classic-wide, see nxv2enc.PRESETS) or an explicit WIDTHxHEIGHT (width
-must be 256 or 320 - the only two Layer 2 shapes); --aspect derives a
-FREE height for a given width from a target displayed aspect ratio
-(e.g. --width 320 --aspect 2.35 for true cinema scope), correcting for
-Layer 2 mode-1's non-square pixels (nxv2enc.derive_free_height's own
-docstring has the exact math). --fps is independent of shape - default
-25. With --direct (the raw layout) an explicit WIDTHxHEIGHT may also be
-any width 4-320 in steps of 4 and any height 1-256, placed on the 320
-surface unless it is 256x1-192 (nxv2enc.raw_surface).
+classic-wide, see nxv2enc.PRESETS) or an explicit WIDTHxHEIGHT, width
+4-320 in steps of 4 and height 1-256, centred on the 320 surface; a
+256-wide picture of 192 lines or fewer plays only uncompressed
+(--direct). --aspect derives a FREE height for a given width from a
+target displayed aspect ratio (e.g. --width 320 --aspect 2.35 for true
+cinema scope), correcting for the Layer 2 pixel shape, 16:15 at both
+widths (nxv2enc.derive_free_height). --fps is independent of shape - default
+25 compressed; uncompressed (--direct, or the fallback) with no --fps,
+the fastest rate up to 25 the shape keeps on time
+(nxv2enc.uncompressed_best_fit). A given --fps is never changed: the
+fallback writes uncompressed only at it, and warns where, with no rate
+given, the clip would have gone uncompressed.
 
-Audio: full rate always, stereo 15625 Hz, chosen so the CTC time
-constant divides cleanly on every video mode (nxv2enc.RATE_STEREO). A
-mono SOURCE is handled automatically: ffmpeg duplicates its single
-channel into both. Samples/frame = round(rate/fps) - the achieved rate
-drifts a few Hz from nominal on some fps values. A --direct clip is
-mono (ffmpeg's own downmix) only when mono is chosen (--direct-sound).
+Audio: 15625 Hz, chosen so the CTC time constant divides cleanly on
+every video mode (nxv2enc.RATE_STEREO); stereo or mono on either route
+(--direct-sound). A mono SOURCE is duplicated into both channels of a
+stereo clip. Samples/frame = round(rate/fps) - the achieved rate
+drifts a few Hz from nominal on some fps values.
 
 Cropping: the source's own pixel dimensions are always probed (ffmpeg
--i stderr) and compared against the target shape's aspect ratio
-(width/height, square-pixel assumption). If they differ, the source is
-CENTER-CROPPED to the shape's exact aspect before scaling - never
+-i stderr) and, as displayed (its sample aspect, [SAR a:b], applied),
+compared against the target shape as displayed (16:15 pixels). If they
+differ, the source is CENTER-CROPPED to that ratio before scaling - never
 stretched/squashed. See compute_center_crop's own docstring for the
 exact arithmetic.
 
@@ -45,32 +47,16 @@ alone. --retime drop uses nearest-frame selection instead; --retime
 mci opts into motion-compensated interpolation for slow global motion
 (pans/zooms).
 
-Quality: NXV v2 is a content-triggered-keyframe, dual-budget (bytes +
-modeled decode-T) delta codec - encode time is the main quality lever
-(nxv2enc.TMODEL_COEFFS is fitted to the player's own decode bench).
---report writes the BuildReport (mean/worst PSNR, keyframe count,
-bytes, binding-budget histogram) as JSON next to the output file.
+Routes: compressed (full pictures at scene changes, changed bytes
+after, walked on the player's three-screen timeline) or uncompressed
+(--direct: full pictures at a steady rate). With no route given the
+clip is compressed, or uncompressed where that plays better
+(resolve_route, nxv2enc._encode_sparse_route). --report writes the
+BuildReport (rates, on-time share, PSNR, bytes) as JSON. The old
+compressed format's options are parsed only to be refused (RETIRED).
 
-Stream budget: --stream-budget is a SUPPLY ceiling, not a quality dial
-- every metric worsens monotonically as it falls - so no author should
-be guessing one. It is DERIVED by default: nxv2enc.auto_stream_budget
-searches for the highest budget whose measured utilization still sits
-at or under --budget-target, and the encoder prints what it chose. An
-explicit --stream-budget skips the search and applies verbatim.
-
-Tile slack: --tile-slack is the ONE opt-in picture knob, off by
-default. The budget-bound delta schedule spends on whole paint-order
-LINES, walking a ladder of 1/2/4 of them per bound frame and keeping
-the finest rung that is free in bytes AND in modelled supply;
---tile-slack relaxes the supply half of that, letting the ladder take
-the one-row/one-column rung when it costs a little more supply than
-the four-line band. What that buys is content-dependent, which is why
-it is per-title and not a default. It is quoted in fractions of the
-utilisation headroom between --budget-target and the 1.00 refusal line
-(1.0 = all of it, and the cap), the cost is printed as a 'tile-slack:'
-line, and the supply gate still refuses anything it pushes past the
-ceiling. The whole-line rung floor is not reachable from it at any
-value.
+The clip is written to OUTPUT.part beside OUTPUT and renamed on success,
+so a refused or interrupted encode leaves no partial file.
 
 Requires: Python 3, Pillow, numpy. An ffmpeg binary is required at run
 time (default: the project's own tools/ffmpeg/bin/ffmpeg,
@@ -78,6 +64,7 @@ override with --ffmpeg).
 """
 
 import argparse
+import errno
 import os
 import re
 import subprocess
@@ -110,6 +97,9 @@ RETIME_FPS_TOLERANCE = 0.02
 # the motion, which blending straight at the target resolution loses.
 RETIME_INTERMEDIATE_SCALE = 4
 
+# Route of a clip given no route option (resolve_route).
+DEFAULT_ROUTE = "compressed"    # with the fallback to uncompressed (nxv2enc._encode_sparse_route)
+
 
 def fps_arg(fps: Fraction) -> str:
     """ffmpeg -r argument string for an exact rational frame rate."""
@@ -128,14 +118,14 @@ def run_ffmpeg(ffmpeg, args, what):
     return proc.stdout
 
 
-def _probe_stderr(ffmpeg, input_path):
+def _probe_stderr(ffmpeg, input_path, timeout=None):
     """Runs ffmpeg -i <input_path> with no output and returns its stderr
     banner text (source info: dimensions, stream list) - the single
     shared probe invocation behind probe_dimensions and probe_has_audio,
     so a caller needing both only pays for one ffmpeg process."""
     probe = subprocess.run(
         [str(ffmpeg), "-i", str(input_path)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     return probe.stderr.decode("utf-8", "replace")
 
 
@@ -186,6 +176,101 @@ def probe_source_fps(ffmpeg, input_path, stderr=None):
     if not m:
         return None
     return float(m.group(1))
+
+
+def aspect_ratio(text):
+    """The displayed ratio of an --aspect value: a number, a shape preset or
+    WIDTHxHEIGHT (that shape as the Next shows it). SystemExit otherwise."""
+    import nxv2enc
+    t = str(text)
+    try:
+        r = float(t)
+    except ValueError:
+        r = None
+        m = re.fullmatch(r"(\d+)x(\d+)", t.lower())
+        dims = nxv2enc.PRESETS.get(t) or (m and (int(m.group(1)), int(m.group(2))))
+        if dims and dims[1]:
+            r = nxv2enc.display_aspect(*dims)
+        if r is None:
+            raise SystemExit(f"error: --aspect {t}: give a number (e.g. 2.35), a shape preset "
+                             f"or WIDTHxHEIGHT") from None
+    if not r > 0:
+        raise SystemExit(f"error: --aspect must be above 0, got {t}")
+    return r
+
+
+def probe_display_aspect(ffmpeg, input_path, stderr=None):
+    """(ratio, text) of the source as displayed: its DAR when the banner gives
+    one (a non-square sample aspect), else width/height."""
+    if stderr is None:
+        stderr = _probe_stderr(ffmpeg, input_path)
+    w, h = probe_dimensions(ffmpeg, input_path, stderr=stderr)
+    m = _banner_sar(stderr, w, h)
+    if m and int(m[3]):
+        return int(m[2]) / int(m[3]), f"{m[2]}:{m[3]}"
+    g = __import__("math").gcd(w, h)
+    return w / h, f"{w // g}:{h // g}"
+
+
+def limit_note(width, height, aspect=None):
+    """The note for a height derived from a ratio and limited to `height` lines;
+    aspect: the --aspect text, None for the source's own ratio."""
+    asked, ratio = (f"--aspect {aspect} asks for", "the asked ratio") if aspect is not None \
+        else ("the source asks for", "the source's ratio")
+    if width == 256:
+        return (f"note: {asked} a picture taller than 192 lines, the most a 256-wide shape "
+                f"takes from a ratio; the height is limited to {height} lines, so the picture is "
+                f"not at {ratio} - a taller 256-wide picture needs an explicit 256xHEIGHT shape")
+    if aspect is not None:
+        return (f"note: {asked} a picture taller than the screen; the height is limited to "
+                f"{height} lines, so the picture is not at {ratio}")
+    return (f"note: the source is too tall for {width} wide; the height is limited to "
+            f"{height} lines, so the picture is not at {ratio}")
+
+
+def requested_shape(args, ratio, source_aspect):
+    """(shape, notes) of parsed args as main resolves them: shape a preset name, None
+    (full) or (width, height), height None when it follows the source and
+    source_aspect() gives None. source_aspect: called for a bare --width only,
+    returns (ratio, text) as probe_display_aspect. SystemExit on a malformed --shape."""
+    import nxv2enc
+    notes = []
+    shape = None
+    if args.width is not None and args.aspect is None and args.shape is not None:
+        notes.append(f"note: --shape {args.shape} sets both width and height; --width "
+                     f"{args.width} is set aside")
+    elif args.width is not None and args.aspect is None:
+        # no ratio given: the source's own displayed ratio at this width
+        width, src = args.width, source_aspect()
+        shape = (width, None)
+        if src is not None:
+            height, clamped = nxv2enc.free_height(width, src[0])
+            shape = (width, height)
+            notes.append(f"note: --width {width}: source is {src[1]} -> {width}x{height}")
+            if clamped:
+                notes.append(limit_note(width, height))
+    if args.aspect is not None:
+        width = args.width or 320
+        height, clamped = nxv2enc.free_height(width, ratio)
+        shape = (width, height)
+        if args.shape is not None:
+            notes.append(f"note: --aspect {args.aspect} sets the shape; --shape {args.shape} "
+                         f"is set aside")
+        notes.append(f"note: --aspect {args.aspect}: width {width} -> free height {height}")
+        if clamped:
+            notes.append(limit_note(width, height, args.aspect))
+    elif args.width is not None and args.shape is None:
+        pass
+    elif args.shape is not None and "x" in args.shape.lower() and args.shape not in nxv2enc.PRESETS:
+        w_str, h_str = args.shape.lower().split("x", 1)
+        try:
+            shape = (int(w_str), int(h_str))
+        except ValueError:
+            raise SystemExit(f"error: --shape {args.shape}: not a preset name or "
+                             f"WIDTHxHEIGHT") from None
+    else:
+        shape = args.shape   # a preset name, or None (default: "full")
+    return shape, notes
 
 
 def retime_plan(src_fps, target_fps, width, height, mode=RETIME_MODE_DEFAULT):
@@ -250,10 +335,33 @@ def retime_plan(src_fps, target_fps, width, height, mode=RETIME_MODE_DEFAULT):
                     f"{inter_w}x{inter_h})")
 
 
-def compute_center_crop(src_w, src_h, target_w, target_h):
+def probe_sample_aspect(ffmpeg, input_path, stderr=None):
+    """The source's sample (pixel) aspect as a Fraction from the banner's
+    [SAR a:b ...]; 1 when the banner gives none."""
+    if stderr is None:
+        stderr = _probe_stderr(ffmpeg, input_path)
+    w, h = probe_dimensions(ffmpeg, input_path, stderr=stderr)
+    m = _banner_sar(stderr, w, h)
+    if m and int(m[0]) and int(m[1]):
+        return Fraction(int(m[0]), int(m[1]))
+    return Fraction(1)
+
+
+def _banner_sar(stderr, w, h):
+    """(sar_n, sar_d, dar_n, dar_d) strings from the WxH stream line, or None.
+    ffmpeg prints the codec's "[SAR a:b DAR c:d]" and, when the container
+    differs (Matroska), a later ", SAR a:b DAR c:d"; the last one is used."""
+    line = re.search(rf"{w}x{h}\b[^\n]*", stderr)
+    found = re.findall(r"SAR (\d+):(\d+) DAR (\d+):(\d+)", line.group(0)) if line else []
+    return found[-1] if found else None
+
+
+def compute_center_crop(src_w, src_h, target_w, target_h, sar=1):
     """Returns (crop_w, crop_h, crop_x, crop_y) that center-crops a
-    src_w x src_h source down to the target_w/target_h aspect ratio
-    (square-pixel assumption), or None if the aspect already matches
+    src_w x src_h source down to the DISPLAYED ratio of a target_w x
+    target_h picture (target_w/target_h times nxv2enc.PIXEL_ASPECT, the
+    16:15 Layer 2 pixel; source pixels sar wide to 1 tall, as displayed),
+    or None if the aspect already matches
     exactly (no crop needed). Never upsamples/stretches - only trims the
     dimension that makes the source relatively too wide or too tall:
     src wider than target (src_aspect > target_aspect) crops the sides
@@ -261,18 +369,21 @@ def compute_center_crop(src_w, src_h, target_w, target_h):
     crops top/bottom (crop_h < src_h, crop_w = src_w). The result is
     then a straight aspect-preserving scale to target_w x target_h -
     see extract_video's own caller."""
-    src_aspect = Fraction(src_w, src_h)
-    target_aspect = Fraction(target_w, target_h)
+    import nxv2enc
+    sar = Fraction(sar)
+    src_aspect = Fraction(src_w, src_h) * sar
+    target_aspect = Fraction(target_w, target_h) * nxv2enc.PIXEL_ASPECT
     if src_aspect == target_aspect:
         return None
+    # an extreme shape (320x1) rounds to 0: at least 2, never past the source
     if src_aspect > target_aspect:
         crop_h = src_h
-        crop_w = round(Fraction(src_h) * target_aspect)
-        crop_w -= crop_w % 2
+        crop_w = round(Fraction(src_h) * target_aspect / sar)
+        crop_w = min(max(crop_w - crop_w % 2, 2), src_w)
     else:
         crop_w = src_w
-        crop_h = round(Fraction(src_w) / target_aspect)
-        crop_h -= crop_h % 2
+        crop_h = round(Fraction(src_w) * sar / target_aspect)
+        crop_h = min(max(crop_h - crop_h % 2, 2), src_h)
     crop_x = (src_w - crop_w) // 2
     crop_y = (src_h - crop_h) // 2
     return crop_w, crop_h, crop_x, crop_y
@@ -326,30 +437,42 @@ def extract_audio(ffmpeg, input_path, start, duration, channels, rate):
     return run_ffmpeg(ffmpeg, args, "audio")
 
 
-def main(argv):
+# Options of the old compressed format, kept parseable for the refusal.
+RETIRED = "retired: the build drops it and the compressed route refuses it"
+
+
+def build_parser():
     import nxv2enc
 
+    # allow_abbrev off: the build reads options by their full names
     ap = argparse.ArgumentParser(
         description="Encode a video file into NextDAAD's native NXV v2 "
-                    "format (see docs/reference/video-format.html).")
+                    "format (see docs/reference/video-format.html).", allow_abbrev=False)
     ap.add_argument("input", help="any video file ffmpeg can read")
     ap.add_argument("output", help="destination .VID file")
     ap.add_argument("--shape", default=None,
                      help="shape preset (full/16:9/scope/classic/"
                           "classic-wide, default: full) or an explicit "
-                          "WIDTHxHEIGHT (width must be 256 or 320; with "
-                          "--direct, 4-320 in steps of 4)")
-    ap.add_argument("--width", type=int, choices=(256, 320), default=None,
-                     help="Layer 2 width for --aspect free-height "
-                          "derivation (256 or 320); ignored if --shape "
-                          "is given")
-    ap.add_argument("--aspect", type=float, default=None,
-                     help="derive a free height for --width from a "
-                          "target displayed aspect ratio (w/h, e.g. "
-                          "2.35 for cinema scope) - see nxv2enc."
-                          "derive_free_height; overrides --shape")
-    ap.add_argument("--fps", type=float, default=25.0,
-                     help="frames per second (default: 25)")
+                          "WIDTHxHEIGHT (width 4-320 in steps of 4, height "
+                          "1-256; without --direct the picture plays on "
+                          "the 320 wide screen, so 256x1-192, classic and "
+                          "classic-wide need --direct)")
+    ap.add_argument("--width", type=int, default=None,
+                     help="picture width, 4-320 in steps of 4; the height follows "
+                          "from --aspect, or without it from the source's own "
+                          "displayed shape (a --shape sets both and wins)")
+    ap.add_argument("--aspect", default=None,
+                     help="derive a free height for --width (default 320) from a "
+                          "displayed aspect ratio: a number (w/h, e.g. 2.35 for "
+                          "cinema scope), or a shape preset or WIDTHxHEIGHT for "
+                          "that shape's ratio - see nxv2enc.free_height; "
+                          "overrides --shape")
+    ap.add_argument("--fps", type=float, default=None,
+                     help="frames per second (default: 25; with --direct, the "
+                          "fastest rate up to 25 at which the shape keeps up). "
+                          "A rate given here is never changed: with no route "
+                          "given, a clip that would have gone uncompressed "
+                          "with no rate gets a warning")
     ap.add_argument("--retime", choices=list(RETIME_MODES),
                      default=RETIME_MODE_DEFAULT,
                      help="how to resample the source in TIME when its "
@@ -381,151 +504,186 @@ def main(argv):
                           "(32-slot luminance-sorted candidate list "
                           "indexed by the same blue-noise tile), opt-in: "
                           "recovers gradients better on some content but "
-                          "loses per-pixel PSNR, carries a per-channel "
-                          "mean bias, weakens the drift/staleness "
-                          "keyframe triggers, and costs more wire bytes")
+                          "loses per-pixel PSNR and carries a per-channel "
+                          "mean bias")
     ap.add_argument("--no-merge", dest="no_merge", action="store_true",
-                     help="disable the encoder-only gap-merge optimization "
-                          "(SP15). Production encodes keep it ON; this is for "
-                          "the decode-kernel bench, whose NXB8 real-stream "
-                          "fixture must stay dense small ops for the dispatch "
-                          "measurement (nxv2enc bench-fixtures merge-bypass "
-                          "note)")
-    ap.add_argument("--byte-cap", dest="byte_cap", type=float, default=0.65,
-                     help="delta per-frame byte cap as a fraction of the "
-                          "raw surface (default: 0.65)")
+                     help=f"{RETIRED} (it turned off gap merging)")
+    ap.add_argument("--byte-cap", dest="byte_cap", type=float, default=None,
+                     help=f"{RETIRED} (a per-frame byte cap)")
     ap.add_argument("--stream-budget", dest="stream_budget", type=float,
                      default=None,
-                     help="scale BOTH delta caps (bytes + decode-T) to fit "
-                          "the ring-streaming SD supply. DEFAULT: derived "
-                          "automatically - the encoder searches for the "
-                          "highest budget whose measured utilization still "
-                          "sits at or under --budget-target and reports what "
-                          "it chose. Pass a value here to override the "
-                          "search outright (it then applies verbatim, gate "
-                          "and all)")
+                     help=f"{RETIRED} (a streaming budget)")
     ap.add_argument("--budget-target", dest="budget_target", type=float,
                      default=None, metavar="UTIL",
-                     help=f"target mean supply utilization for the automatic "
-                          f"--stream-budget search (default: "
-                          f"{nxv2enc.AUTO_BUDGET_TARGET_UTIL:.2f}). The "
-                          f"margin under 1.00 is deliberate: a whole-clip "
-                          f"mean at the ceiling still contains per-frame "
-                          f"excursions that band and judder on hardware. "
-                          f"Ignored when --stream-budget is given")
+                     help=f"{RETIRED} (a target supply use)")
     ap.add_argument("--tile-slack", dest="tile_slack", type=float,
                      default=None, metavar="FRAC",
-                     help=f"OPT-IN (default: "
-                          f"{nxv2enc.TILE_SLACK_DEFAULT:.1f} = off, output "
-                          f"unchanged). Lets the adaptive tile ladder take a "
-                          f"FINER whole-line rung - one row/column instead of "
-                          f"the four-line band - even when that rung costs "
-                          f"more modelled supply than the band, in exchange "
-                          f"for the picture it buys. Quoted in fractions of "
-                          f"the auto-budget utilisation HEADROOM between "
-                          f"--budget-target and the 1.00 refusal line: "
-                          f"{nxv2enc.TILE_SLACK_MAX:.1f} is the CAP and "
-                          f"spends all of that margin. The right value is "
-                          f"content-dependent - helps pans and zooms, does "
-                          f"nothing for quiet material - so try 0.5 first "
-                          f"and read the 'tile-slack:' report line for what "
-                          f"it cost. The whole-line rung floor is NOT "
-                          f"reachable from this knob at any value, and an "
-                          f"encode this pushes past the supply ceiling is "
-                          f"REFUSED by the same gate as ever, never quietly "
-                          f"shipped")
+                     help=f"{RETIRED} (finer tiles bought from the supply "
+                          f"headroom, CAP {nxv2enc.TILE_SLACK_MAX:.1f})")
     ap.add_argument("--direct", action="store_true",
-                     help="raw direct preset: every frame stored "
-                          "uncompressed (sound, a palette on each scene's "
-                          "first frame, pixels) and read straight from "
-                          "the card to the screen, no ring. --shape WxH "
-                          "may be any width 4-320 in steps of 4 and any "
-                          "height 1-256; anything but 256x1-192 sits on "
-                          "the 320 surface. Gated by the KS3 bench's "
-                          "timing of a frame without a palette "
-                          "(nxv2enc.raw_supply_check) and by the clip's "
-                          "scene cuts (nxv2enc.raw_debt_check); at 25 "
-                          "fps up to 320x195, 280x224 or 256x244 stereo "
-                          "(320x208, 280x237 or 256x256 mono), "
-                          "warning over 0.90. The kit presets: 256x192, "
-                          "320x160 and 280x224 at 25 fps; "
-                          "320x240, 320x192 and 256x240 at 16.67. "
-                          "The gate is unconditional - over 1.00 refuses "
-                          "and names the tallest picture that plays, "
-                          "with no slow-playback override")
+                     help="uncompressed route: every frame stored as a "
+                          "full picture (a palette on each scene's first "
+                          "picture) and shown tear-free through a third "
+                          "screen (80K more memory while it plays). "
+                          "--shape WxH may be any width 4-320 in steps of "
+                          "4 and any height 1-256, centred on the 320 wide "
+                          "screen. Without --fps: the fastest steady rate "
+                          "up to 25 at which the shape keeps up (320x256: "
+                          "18.92 stereo, 20.27 mono; 320x192 and smaller "
+                          "at 25). With --fps: that rate, refused when the "
+                          "shape cannot keep up at it, naming the rates "
+                          "and the tallest picture that can. A frame at "
+                          "back-to-back scene cuts may be left out")
+    ap.add_argument("--compressed", action="store_true",
+                     help=f"compressed route (full screen, variable "
+                          f"frame rate), carried out even when it plays fewer "
+                          f"frames a second than the uncompressed route, with "
+                          f"a warning then. Not with --direct. With neither "
+                          f"(the default): compressed, uncompressed at the "
+                          f"fastest rate the shape keeps when that plays "
+                          f"more frames a second or compressed shows under "
+                          f"{round(100 * nxv2enc.ROUTE_ON_TIME_MIN)} in 100 "
+                          f"frames on time; with --fps, uncompressed only at "
+                          f"that rate, else compressed with a warning")
     ap.add_argument("--direct-surface", dest="direct_surface",
                      choices=("auto", "256", "320"), default=None,
                      help="Layer 2 surface of a --direct picture (default: "
-                          "auto - 256 for 256x1-192, else 320). Only "
-                          "with --direct")
+                          "auto). Uncompressed clips play on the 320 wide "
+                          "screen, so auto and 320 are the same and 256 is "
+                          "refused. Only with --direct")
     ap.add_argument("--direct-sound", dest="direct_sound",
                      choices=("auto", "stereo", "mono"), default=None,
-                     help="sound of a --direct clip (default: auto - "
-                          "stereo when it holds rate at this shape, else "
-                          "mono with a note, else refused; mono with a "
-                          "warning when the clip's scene cuts are too "
-                          "close together for stereo). stereo or mono "
-                          "forces the form and refuses a shape it does "
-                          "not hold; stereo encodes close scene cuts "
-                          "with a warning. Only with --direct")
+                     help="sound of the clip (default: auto). "
+                          "Uncompressed: stereo when it keeps the rate at "
+                          "this shape, else mono with a note, else "
+                          "refused; stereo or mono forces the form and "
+                          "refuses a shape and rate it does not keep. "
+                          "Compressed: stereo when nine frames in ten "
+                          "arrive on time with it, else mono with a "
+                          "message; stereo or mono forces the form")
+    ap.add_argument("--sparse-hold", dest="sparse_hold",
+                     choices=nxv2enc.SPARSE_HOLDS, default=None,
+                     help="what the quantiser keeps colours steady "
+                          "against (default: hidden - the picture on the "
+                          "screen being painted, which changes fewer "
+                          "bytes; previous - the picture shown before). "
+                          "Only without --direct")
     ap.add_argument("--stall-budget", dest="stall_budget",
                      choices=("off", "measured"), default=None,
-                     help="measured adds the bench's longest card token "
-                          "wait to every --direct frame (nxv2enc."
-                          "RAW_STALL_T); default: off. Only with --direct")
+                     help="measured allows for the bench card's longest "
+                          "pause on every uncompressed frame, which lowers "
+                          "the rates a shape keeps; default: off. With "
+                          "--direct, or with no route given (the "
+                          "uncompressed fallback)")
     ap.add_argument("--direct-transport-factor", dest="direct_transport_factor",
                      type=float, default=None, metavar="F",
-                     help="EXPERT OVERRIDE for the --direct gate's "
-                          "per-BYTE transport factor - default None uses "
-                          "1.00 (the gate's per-sector, column, sound "
-                          "and per-frame terms are NOT scaled by this "
-                          "flag). Probe encodes at "
-                          "a hypothesised rate go through this flag "
-                          "instead of editing the constant; probe files "
-                          "are diagnostic - a slow probe is a "
-                          "measurement, not a defect. Only meaningful "
-                          "with --direct")
+                     help="moves the uncompressed limits for a card "
+                          "slower (above 1) or faster (below 1) than the "
+                          "one they were measured on: scales the card's "
+                          "time per byte (default 1.00, 0.5 to 2.0). With "
+                          "--direct, or with no route given (the "
+                          "uncompressed fallback)")
     ap.add_argument("--prefilter", nargs="?", const="hqdn3d=2:1.5:3:2.25",
                      default=None, metavar="FILTER",
-                     help="OPT-IN (W4, default OFF - the extraction "
-                          "chain is untouched without it): light "
-                          "temporal denoise before scaling, an ffmpeg "
-                          "filter string. Bare --prefilter means "
-                          "hqdn3d=2:1.5:3:2.25 (half the hqdn3d "
-                          "defaults - conservative). Source grain is "
-                          "delta demand the wire pays for every frame; "
-                          "denoising trades a little texture for "
-                          "supply headroom. A MEASURED option for the "
-                          "authoring sitting, not a default")
+                     help="light temporal denoise before scaling, off "
+                          "unless given: an ffmpeg filter string, or bare "
+                          "--prefilter for hqdn3d=2:1.5:3:2.25 (half the "
+                          "hqdn3d defaults). Source grain changes pixels "
+                          "on every frame; denoising trades a little "
+                          "texture for fewer changed pixels")
     ap.add_argument("--kf-cadence", dest="kf_cadence", type=float,
                      default=None, metavar="SECONDS",
-                     help="keyframe cadence window in seconds (default: "
-                          "5.0): when no natural keyframe (cut/dissolve/"
-                          "staleness/drift) has occurred within the "
-                          "window, schedule a ROLLING REFRESH - forced-"
-                          "clean coverage of the whole screen spread "
-                          "across ordinary delta frames inside the "
-                          "normal per-frame budgets (no forced keyframe "
-                          "span: its paced repaint held the picture and "
-                          "read as a mid-clip pause on hardware). "
-                          "Measured FREE in bytes at 5 s as a keyframe "
-                          "(-0.1%% for +0.39 dB 4x4 local-mean on a "
-                          "slow pan). 0 disables the cadence")
+                     help=f"{RETIRED} (a refresh cadence in seconds)")
     ap.add_argument("--start", help="ffmpeg -ss start time (HH:MM:SS)")
     ap.add_argument("--duration", help="clip duration in seconds")
     ap.add_argument("--report", help="write the BuildReport as JSON to "
                                       "this path (default: none)")
     ap.add_argument("--ffmpeg", default=str(DEFAULT_FFMPEG),
                      help=f"ffmpeg binary (default: {DEFAULT_FFMPEG})")
-    args = ap.parse_args(argv[1:])
+    return ap
+
+
+def resolve_route(args):
+    """(route, explicit, fallback) of an argument vector (list, without the
+    input and output) or parsed arguments. Explicit: --direct (uncompressed),
+    --compressed or --sparse-hold (compressed). Otherwise DEFAULT_ROUTE with
+    the fallback."""
+    if not isinstance(args, argparse.Namespace):
+        args = build_parser().parse_args(["input", "output", *args])
+    if args.compressed and args.direct:
+        raise SystemExit("error: --compressed and --direct choose different routes; give one of them")
+    if args.direct:
+        return "uncompressed", True, False
+    if args.compressed or args.sparse_hold is not None:
+        return "compressed", True, False
+    return DEFAULT_ROUTE, False, True
+
+
+def _route_why(args, explicit):
+    """The start line's reason for the route."""
+    if explicit:
+        flag = "--direct" if args.direct else "--compressed" if args.compressed else "--sparse-hold"
+        return f"{flag} asks for it"
+    return ("no route given, the kit default; uncompressed instead when that plays more frames "
+            "a second or compressed shows too few on time")
+
+
+def _check_writable(path, what, probe):
+    """SystemExit in one line when `path` cannot be written; `probe`, a file
+    beside it, is created and removed to test the folder."""
+    if path.is_dir():
+        raise SystemExit(f"error: {what} {path} is a folder; give a file name")
+    if not path.parent.is_dir():
+        raise SystemExit(f"error: {what} {path}: the folder {path.parent} does not exist")
+    try:
+        open(probe, "wb").close()
+        probe.unlink()
+    except OSError as e:
+        raise SystemExit(f"error: cannot write {what} {path}: {e.strerror or e}") from None
+
+
+_WRITE_ERRNOS = {errno.ENOSPC, errno.EFBIG, errno.EROFS, getattr(errno, "EDQUOT", errno.ENOSPC)}
+
+
+def _os_error_line(e, temps, input_path):
+    """The one-line error of an OSError from the encode: a write failure names the
+    file being written (temps: temporary name -> final name); any other names its file."""
+    name = None if e.filename is None else Path(e.filename)
+    final = next((dst for src, dst in temps.items() if src is not None and name == src), None)
+    if final is None and name is not None and name in temps.values():
+        final = name
+    if final is None and name is None and e.errno in _WRITE_ERRNOS:
+        final = next(iter(temps.values()))
+    if final is not None:
+        return f"error: cannot write {final}: {e.strerror or e}"
+    return f"error: {name if name is not None else input_path}: {e.strerror or e}"
+
+
+def main(argv):
+    import nxv2enc
+
+    args = build_parser().parse_args(argv[1:])
+    route, explicit, fallback = resolve_route(args)
+    sparse = not args.direct and nxv2enc.COMPRESSED_LAYOUT == "sparse"
     given = [name for name, v in (("--direct-surface", args.direct_surface),
-                                  ("--direct-sound", args.direct_sound),
-                                  ("--stall-budget", args.stall_budget)) if v is not None]
+                                  ("--direct-sound", None if sparse else args.direct_sound),
+                                  ("--stall-budget", None if sparse and fallback
+                                   else args.stall_budget)) if v is not None]
     if given and not args.direct:
         raise SystemExit(f"error: {', '.join(given)} needs --direct")
-    if given and nxv2enc.DIRECT_LAYOUT != "raw":
+    if args.fps is not None and not args.fps > 0:
+        raise SystemExit(f"error: --fps must be above 0, got {args.fps:g}")
+    ratio = None if args.aspect is None else aspect_ratio(args.aspect)
+    if args.width is not None and not (4 <= args.width <= 320 and args.width % 4 == 0):
+        raise SystemExit(f"error: --width {args.width}: the width is 4-320 in steps of 4")
+    if args.sparse_hold is not None and not sparse:
+        raise SystemExit("error: --sparse-hold applies only without --direct")
+    if given and nxv2enc.DIRECT_LAYOUT == "old":
         raise SystemExit(f"error: {', '.join(given)}: raw layout only; the old "
                          f"direct layout takes none of these options")
+    allfull = args.direct and nxv2enc.DIRECT_LAYOUT == "allfull"
+    if allfull and args.direct_surface == "256":
+        raise SystemExit(nxv2enc.ALLFULL_SURFACE_REFUSAL)
 
     input_path = Path(args.input)
     if not input_path.exists():
@@ -536,7 +694,7 @@ def main(argv):
 
     # Both scale the per-frame decode-T/byte caps (nxv2enc.encode_clip's
     # cap_bytes_frac and budget_scale), which must stay in (0, 1].
-    if not (0 < args.byte_cap <= 1.0):
+    if args.byte_cap is not None and not (0 < args.byte_cap <= 1.0):
         raise SystemExit(f"error: --byte-cap must be in (0, 1], got {args.byte_cap}")
     if args.stream_budget is not None and not (0 < args.stream_budget <= 1.0):
         raise SystemExit(f"error: --stream-budget must be in (0, 1], got {args.stream_budget}")
@@ -563,26 +721,39 @@ def main(argv):
             f"quoted in fractions of the utilisation headroom between the "
             f"budget target and the 1.00 refusal line, so "
             f"{nxv2enc.TILE_SLACK_MAX:.1f} already spends all of it")
+    delta_only = [name for name, on in (
+        ("--byte-cap", args.byte_cap is not None), ("--stream-budget", args.stream_budget is not None),
+        ("--budget-target", args.budget_target is not None),
+        ("--tile-slack", args.tile_slack is not None), ("--kf-cadence", args.kf_cadence is not None),
+        ("--no-merge", args.no_merge)) if on]
+    if sparse and delta_only:
+        raise SystemExit(f"error: {', '.join(delta_only)}: these belong to the old compressed "
+                         f"format, which this encoder no longer writes; remove them")
+    # --tile-slack names itself in nxv2enc
+    quiet = [n for n in delta_only if n != "--tile-slack"]
+    if args.direct and quiet:
+        print(f"  note: {', '.join(quiet)} {'has' if len(quiet) == 1 else 'have'} no effect with "
+              f"--direct - options of the old compressed format do nothing on the uncompressed route")
+    if args.fps is not None and args.fps > 25:
+        print(f"  warning: {args.fps:g} frames a second is above 25, which is not a tested rate "
+              f"on the Next")
+        import warnings
+        warnings.filterwarnings("ignore", message=r"fps\*10", category=UserWarning)
 
-    if args.aspect is not None:
-        width = args.width or 320
-        height = nxv2enc.derive_free_height(width, args.aspect)
-        shape = (width, height)
-        print(f"--aspect {args.aspect}: width {width} -> free height {height}")
-    elif args.shape is not None and "x" in args.shape.lower() and args.shape not in nxv2enc.PRESETS:
-        w_str, h_str = args.shape.lower().split("x", 1)
-        try:
-            shape = (int(w_str), int(h_str))
-        except ValueError:
-            raise SystemExit(f"error: --shape {args.shape}: not a preset name or "
-                             f"WIDTHxHEIGHT") from None
-    else:
-        shape = args.shape   # a preset name, or None (default: "full")
+    # vidtune's picture shape calls the same function
+    shape, notes = requested_shape(args, ratio, lambda: probe_display_aspect(ffmpeg, input_path))
+    for line in notes:
+        print(f"  {line}")
 
-    raw_direct = args.direct and nxv2enc.DIRECT_LAYOUT == "raw"
+    raw_direct = args.direct and nxv2enc.DIRECT_LAYOUT in ("raw", "allfull")
     if raw_direct and isinstance(shape, tuple):
         width, height = shape
         nxv2enc.raw_surface(width, height, args.direct_surface or "auto")
+    elif sparse:
+        try:
+            width, height = nxv2enc.sparse_shape(shape)
+        except ValueError as e:
+            raise SystemExit(f"error: --shape {args.shape}: {e}") from None
     else:
         try:
             width, height = nxv2enc.resolve_shape(shape)
@@ -594,8 +765,22 @@ def main(argv):
                 f"(height 1-192) or 320 (height 1-256); any other shape needs --direct "
                 f"(width 4-320 in steps of 4, height 1-256)") from None
 
-    src_w, src_h = probe_dimensions(ffmpeg, input_path)
-    crop = compute_center_crop(src_w, src_h, width, height)
+    out = Path(args.output)
+    part = out.with_name(out.name + ".part")
+    _check_writable(out, "output", part)
+    rp = rpart = None
+    if args.report:
+        rp = Path(args.report)
+        rpart = rp.with_name(rp.name + ".part")
+        _check_writable(rp, "--report", rpart)
+
+    try:
+        banner = _probe_stderr(ffmpeg, input_path)
+    except OSError:
+        banner = None       # probe_dimensions probes again and reports it
+    src_w, src_h = probe_dimensions(ffmpeg, input_path, stderr=banner)
+    sar = probe_sample_aspect(ffmpeg, input_path, stderr=banner) if banner else 1
+    crop = compute_center_crop(src_w, src_h, width, height, sar)
     if crop:
         crop_w, crop_h, crop_x, crop_y = crop
         print(f"  source {src_w}x{src_h} -> center-crop {crop_w}x{crop_h} "
@@ -604,25 +789,61 @@ def main(argv):
         print(f"  source {src_w}x{src_h} aspect already matches "
               f"{width}x{height} - no crop, straight scale")
 
-    print(f"encoding {width}x{height} @ {args.fps} fps "
-          f"({'raw direct' if raw_direct else 'stereo'}) -> {args.output}")
-    report = nxv2enc.encode(
-        str(input_path), args.output, shape=(width, height), fps=args.fps,
-        quality_profile="max", report_path=args.report,
-        start=args.start, duration=args.duration, ffmpeg=str(ffmpeg),
-        dither=args.dither, dither_mode=args.dither_mode,
-        merge_gaps=not args.no_merge,
-        cap_bytes_frac=args.byte_cap, stream_budget=args.stream_budget,
-        budget_target=args.budget_target, direct=args.direct,
-        retime=args.retime, tile_slack=args.tile_slack,
-        direct_transport_factor=args.direct_transport_factor,
-        kf_cadence=args.kf_cadence, prefilter=args.prefilter,
-        direct_surface=args.direct_surface or "auto",
-        direct_sound=args.direct_sound or "auto",
-        stall_budget=args.stall_budget or "off")
+    label = ("uncompressed" if allfull else "raw direct" if raw_direct else "stereo" if not sparse
+             else "compressed")
+    why = (f" - {route} route: {_route_why(args, explicit)}"
+           if sparse or raw_direct else "")
+    rate = 25.0 if args.fps is None else args.fps
+    if allfull and args.fps is None:
+        kw = {k: v for k, v in (("transport_factor", args.direct_transport_factor),
+                                ("stall_budget", args.stall_budget)) if v not in (None, "off")}
+        best = nxv2enc.uncompressed_best_fit(width, height, 25, args.direct_sound or "auto", **kw)
+        rate = best[0] if best else rate
+    # with the fallback the route (and an untyped rate) are decided after the compressed walk
+    at = f" @ {rate:g} fps ({label})"
+    if sparse and fallback:
+        at = "" if args.fps is None else f" @ {rate:g} fps"
+    print(f"encoding {width}x{height}{at} -> {args.output}{why}")
+    try:
+        report = nxv2enc.encode(
+            str(input_path), str(part), shape=(width, height), fps=args.fps,
+            quality_profile="max", report_path=None if rpart is None else str(rpart),
+            start=args.start, duration=args.duration, ffmpeg=str(ffmpeg),
+            dither=args.dither, dither_mode=args.dither_mode,
+            merge_gaps=not args.no_merge,
+            cap_bytes_frac=0.65 if args.byte_cap is None else args.byte_cap,
+            stream_budget=args.stream_budget,
+            budget_target=args.budget_target, direct=args.direct,
+            retime=args.retime, tile_slack=args.tile_slack,
+            direct_transport_factor=args.direct_transport_factor,
+            kf_cadence=args.kf_cadence, prefilter=args.prefilter,
+            direct_surface=args.direct_surface or "auto",
+            direct_sound=args.direct_sound or "auto",
+            stall_budget=args.stall_budget or "off",
+            sparse_hold=args.sparse_hold or "hidden",
+            route=route if sparse else None, fallback=fallback)
+        # the report lands only after the clip has
+        os.replace(part, out)
+        if rpart is not None:
+            os.replace(rpart, rp)
+    except OSError as e:
+        raise SystemExit(_os_error_line(e, {part: out, rpart: rp}, input_path)) from None
+    finally:
+        for f in (part, rpart):
+            try:
+                if f is not None:
+                    f.unlink()
+            except OSError:
+                pass
 
     stream_line = ""
-    if report.mode == "raw":
+    if report.mode == "allfull":
+        stream_line = (f", uncompressed {report.sparse_sound}, {report.fps:g} fps, "
+                       f"{report.sparse_left_out} frames left out")
+    elif report.mode == "sparse":
+        stream_line = (f", compressed {report.sparse_sound}, {report.sparse_avg_fps:.1f} fps "
+                       f"average, {report.sparse_on_time:.0%} on time")
+    elif report.mode == "raw":
         stream_line = (f", RAW direct util {report.stream_utilization:.2f} "
                        f"(frame without a palette)")
     elif report.mode == "direct":
@@ -635,9 +856,10 @@ def main(argv):
                        f"(decode {report.stream_busy_ms:.1f} + SD "
                        f"{report.stream_sd_ms:.1f} ms, "
                        f"{report.stream_demand_kbs:.0f} KB/s)")
+    fulls = (f"{report.keyframes} full pictures" if report.mode in ("sparse", "allfull")
+             else f"{report.keyframes} keyframe event(s)")
     print(f"wrote {args.output}: {report.total_bytes} B, "
-          f"{report.total_bytes // 512} sectors, {report.frames} frames, "
-          f"{report.keyframes} keyframe event(s), "
+          f"{report.total_bytes // 512} sectors, {report.frames} frames, {fulls}, "
           f"PSNR mean/worst {report.mean_psnr:.2f}/{report.worst_psnr:.2f} dB, "
           f"{report.seconds_per_mb:.2f} s/MB{stream_line} - OK")
     return 0

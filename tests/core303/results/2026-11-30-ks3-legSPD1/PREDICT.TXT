@@ -1,0 +1,34 @@
+# -VidSparse predictions, sd\VIDSP (encoder era sp4); direct, copper and next_window are compared on the DEBUG leg only
+# route = sparse or allfull; fps = the header rate; frames = sections after the opening one; late = pictures painted past their due point (SPA middle field)
+# on_time = share of pictures painted by their due time (sparse: unforced only); worst_late in periods
+# direct / copper / next_window = disjoint switch counts (the DEBUG SW row prints the same three); screen_waits / palette_waits = pictures that waited
+# uncompressed_fps = the best fit (nxv2enc.uncompressed_best_fit); default = what the shipped default route does with the clip (compressed or fallback)
+clip	name	route	sound	fps	frames	sections	pictures	avg_fps	on_time	left_out	forced_full	late	worst_late	direct	copper	next_window	screen_waits	palette_waits	uncompressed_fps	default	bytes
+040	UU 151 stereo	sparse	stereo	25	164	165	146	22.26	0.273	18	3	107	0.999	57	89	0	1	0	18.92	compressed	7541760
+041	UU 151 mono	sparse	mono	25	164	165	156	23.78	0.379	8	3	98	0.995	53	102	1	2	0	20.27	compressed	7866880
+042	UU 152 stereo	sparse	stereo	25	148	149	144	24.32	0.766	4	3	36	0.999	86	58	0	0	0	18.92	compressed	5075968
+043	UU 152 mono	sparse	mono	25	148	149	147	24.83	0.847	1	3	25	0.995	89	57	1	1	0	20.27	compressed	5109760
+044	stress RC 027 full	sparse	stereo	25	213	214	171	20.07	0.176	42	23	145	0.999	30	141	0	0	0	18.92	compressed	11576832
+045	weakest car chase	sparse	stereo	25	250	251	173	17.30	0.000	77	25	173	0.999	40	133	0	0	1	18.92	fallback	14358016
+046	quiet church	sparse	stereo	25	247	248	246	24.90	1.000	1	3	3	0.999	242	4	0	0	0	18.92	compressed	5273600
+047	many cuts plane strobe	sparse	stereo	25	240	241	215	22.40	0.799	25	46	80	0.999	136	79	0	9	3	18.92	compressed	7869952
+048	letterbox RC 027	sparse	stereo	25	213	214	213	25.00	1.000	0	21	0	0.002	212	1	0	0	0	25	compressed	7632896
+049	loop police car 5 s	sparse	stereo	25	125	126	121	24.20	0.720	4	3	36	0.999	80	41	0	0	0	18.92	compressed	4061184
+050	UU 151 dither 0	sparse	stereo	25	164	165	159	24.24	0.519	5	3	78	0.999	46	113	0	1	0	18.92	compressed	7318016
+051	UU 151 hold previous	sparse	stereo	25	164	165	139	21.19	0.294	25	3	99	0.999	53	86	0	1	0	18.92	compressed	7657984
+052	UU 151 auto sound	sparse	mono	25	164	165	156	23.78	0.379	8	3	98	0.995	53	102	1	2	0	18.92	compressed	7866880
+054	slow zoom bunny sound	sparse	stereo	25	250	251	232	23.20	0.017	18	3	228	0.999	50	182	0	0	0	18.92	fallback	12195840
+055	scenes sintel sound	sparse	stereo	25	249	250	237	23.80	0.696	12	30	93	0.999	105	132	0	0	1	18.92	compressed	11560960
+057	twin of 040	allfull	stereo	18.92	125	126	125	18.92	1.000	0	3	0	0.294	28	97	0	0	0	18.92	compressed	10499072
+058	twin of 045	allfull	stereo	18.92	190	191	190	18.92	0.963	0	22	7	0.335	42	148	0	0	1	18.92	fallback	15960576
+059	twin of 054	allfull	stereo	18.92	189	190	189	18.92	1.000	0	3	0	0.295	42	147	0	0	0	18.92	fallback	15873024
+061	twin of 044	allfull	stereo	18.92	162	163	162	18.92	0.907	0	25	15	0.378	35	127	0	0	2	18.92	compressed	13610496
+062	twin of 041	allfull	mono	20.27	133	134	133	20.27	1.000	0	3	0	0.320	28	105	0	0	0	20.27	compressed	11033600
+063	author rate bunny sound	allfull	stereo	16.67	167	168	167	16.67	1.000	0	3	0	0.073	125	42	0	0	0	-	-	13170688
+064	letterbox sintel sound	allfull	stereo	25	249	250	249	25.00	1.000	0	30	0	0.296	108	141	0	0	0	-	-	15688192
+065	cuts plane strobe	allfull	stereo	18.92	182	183	182	18.92	0.451	0	45	100	0.558	34	148	0	0	9	-	-	15295488
+066	classic Sintel	allfull	stereo	25	250	251	250	25.00	1.000	0	31	0	0.090	201	49	0	0	0	-	-	12679680
+# notes: 049 (LOOP) - the prediction is for pass 1 only (the loop seam is not modelled)
+# notes: built with no route: 045 fell back on rate, byte-identical to 058; 054 fell back on on_time, byte-identical to 059; 040 stayed compressed, byte-identical to 040; 044 stayed compressed, byte-identical to 044
+# notes: 065 no cuts note (nothing left out)
+# notes: source with no sound stream (silent): 046 066 100
