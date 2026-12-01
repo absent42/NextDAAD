@@ -103,9 +103,8 @@ GO     64 verb
 /PRO 0
 > _ _   NOTEQ fPart 1
         PROCESS 6
+; No WINAT/WINSIZE here: both home the cursor and would overprint the menu.
 > _ _   WINDOW 1
-        WINAT 0 0
-        WINSIZE 25 127
         CLEAR fDarkF
 > _ _   WINDOW 1
         DESC @fPlayer
