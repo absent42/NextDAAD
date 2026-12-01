@@ -212,6 +212,67 @@ def probe_display_aspect(ffmpeg, input_path, stderr=None):
     return w / h, f"{w // g}:{h // g}"
 
 
+def limit_note(width, height, aspect=None):
+    """The note for a height derived from a ratio and limited to `height` lines;
+    aspect: the --aspect text, None for the source's own ratio."""
+    asked, ratio = (f"--aspect {aspect} asks for", "the asked ratio") if aspect is not None \
+        else ("the source asks for", "the source's ratio")
+    if width == 256:
+        return (f"note: {asked} a picture taller than 192 lines, the most a 256-wide shape "
+                f"takes from a ratio; the height is limited to {height} lines, so the picture is "
+                f"not at {ratio} - a taller 256-wide picture needs an explicit 256xHEIGHT shape")
+    if aspect is not None:
+        return (f"note: {asked} a picture taller than the screen; the height is limited to "
+                f"{height} lines, so the picture is not at {ratio}")
+    return (f"note: the source is too tall for {width} wide; the height is limited to "
+            f"{height} lines, so the picture is not at {ratio}")
+
+
+def requested_shape(args, ratio, source_aspect):
+    """(shape, notes) of parsed args as main resolves them: shape a preset name, None
+    (full) or (width, height), height None when it follows the source and
+    source_aspect() gives None. source_aspect: called for a bare --width only,
+    returns (ratio, text) as probe_display_aspect. SystemExit on a malformed --shape."""
+    import nxv2enc
+    notes = []
+    shape = None
+    if args.width is not None and args.aspect is None and args.shape is not None:
+        notes.append(f"note: --shape {args.shape} sets both width and height; --width "
+                     f"{args.width} is set aside")
+    elif args.width is not None and args.aspect is None:
+        # no ratio given: the source's own displayed ratio at this width
+        width, src = args.width, source_aspect()
+        shape = (width, None)
+        if src is not None:
+            height, clamped = nxv2enc.free_height(width, src[0])
+            shape = (width, height)
+            notes.append(f"note: --width {width}: source is {src[1]} -> {width}x{height}")
+            if clamped:
+                notes.append(limit_note(width, height))
+    if args.aspect is not None:
+        width = args.width or 320
+        height, clamped = nxv2enc.free_height(width, ratio)
+        shape = (width, height)
+        if args.shape is not None:
+            notes.append(f"note: --aspect {args.aspect} sets the shape; --shape {args.shape} "
+                         f"is set aside")
+        notes.append(f"note: --aspect {args.aspect}: width {width} -> free height {height}")
+        if clamped:
+            notes.append(limit_note(width, height, args.aspect))
+    elif args.width is not None and args.shape is None:
+        pass
+    elif args.shape is not None and "x" in args.shape.lower() and args.shape not in nxv2enc.PRESETS:
+        w_str, h_str = args.shape.lower().split("x", 1)
+        try:
+            shape = (int(w_str), int(h_str))
+        except ValueError:
+            raise SystemExit(f"error: --shape {args.shape}: not a preset name or "
+                             f"WIDTHxHEIGHT") from None
+    else:
+        shape = args.shape   # a preset name, or None (default: "full")
+    return shape, notes
+
+
 def retime_plan(src_fps, target_fps, width, height, mode=RETIME_MODE_DEFAULT):
     """Returns (stages, report_line): the ffmpeg -vf stages that carry
     the frames from the (already-applied) crop to the target surface,
@@ -305,14 +366,15 @@ def compute_center_crop(src_w, src_h, target_w, target_h, sar=1):
     target_aspect = Fraction(target_w, target_h) * nxv2enc.PIXEL_ASPECT
     if src_aspect == target_aspect:
         return None
+    # an extreme shape (320x1) rounds to 0: at least 2, never past the source
     if src_aspect > target_aspect:
         crop_h = src_h
         crop_w = round(Fraction(src_h) * target_aspect / sar)
-        crop_w -= crop_w % 2
+        crop_w = min(max(crop_w - crop_w % 2, 2), src_w)
     else:
         crop_w = src_w
         crop_h = round(Fraction(src_w) * sar / target_aspect)
-        crop_h -= crop_h % 2
+        crop_h = min(max(crop_h - crop_h % 2, 2), src_h)
     crop_x = (src_w - crop_w) // 2
     crop_y = (src_h - crop_h) // 2
     return crop_w, crop_h, crop_x, crop_y
@@ -669,40 +731,10 @@ def main(argv):
         import warnings
         warnings.filterwarnings("ignore", message=r"fps\*10", category=UserWarning)
 
-    if args.width is not None and args.aspect is None and args.shape is not None:
-        print(f"  note: --shape {args.shape} sets both width and height; --width {args.width} "
-              f"is set aside")
-    elif args.width is not None and args.aspect is None:
-        # no ratio given: the source's own displayed ratio at this width
-        src_ratio, src_txt = probe_display_aspect(ffmpeg, input_path)
-        width = args.width
-        height, clamped = nxv2enc.free_height(width, src_ratio)
-        shape = (width, height)
-        print(f"  note: --width {width}: source is {src_txt} -> {width}x{height}")
-        if clamped:
-            print(f"  note: the source is too tall for {width} wide; the height is limited to "
-                  f"{height} lines, so the picture is not at the source's ratio")
-    if args.aspect is not None:
-        width = args.width or 320
-        height, clamped = nxv2enc.free_height(width, ratio)
-        shape = (width, height)
-        if args.shape is not None:
-            print(f"  note: --aspect {args.aspect} sets the shape; --shape {args.shape} is set aside")
-        print(f"  note: --aspect {args.aspect}: width {width} -> free height {height}")
-        if clamped:
-            print(f"  note: --aspect {args.aspect} asks for a picture taller than the screen; "
-                  f"the height is limited to {height} lines, so the picture is not at the asked ratio")
-    elif args.width is not None and args.shape is None:
-        pass
-    elif args.shape is not None and "x" in args.shape.lower() and args.shape not in nxv2enc.PRESETS:
-        w_str, h_str = args.shape.lower().split("x", 1)
-        try:
-            shape = (int(w_str), int(h_str))
-        except ValueError:
-            raise SystemExit(f"error: --shape {args.shape}: not a preset name or "
-                             f"WIDTHxHEIGHT") from None
-    else:
-        shape = args.shape   # a preset name, or None (default: "full")
+    # vidtune's picture shape calls the same function
+    shape, notes = requested_shape(args, ratio, lambda: probe_display_aspect(ffmpeg, input_path))
+    for line in notes:
+        print(f"  {line}")
 
     raw_direct = args.direct and nxv2enc.DIRECT_LAYOUT in ("raw", "allfull")
     if raw_direct and isinstance(shape, tuple):
