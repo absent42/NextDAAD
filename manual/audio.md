@@ -187,11 +187,22 @@ panned off centre, a pan change applies like volume.
 
 Cost: while a channel's volume is below full or its pan is off centre,
 the interpreter does extra per-sample work each frame. At full volume and
-centre pan the cost is the same as before for the same file type.
+centre pan there is no extra cost.
+
+## Starting and stopping
+
+A restart does not stop the sound. Starting over from inside the
+game leaves the music and any playing sample running straight through,
+the same way they survive a `SAVE` and `LOAD`. `RESTART`, a confirmed
+`QUIT` and answering `END`'s prompt to play again all leave the sound
+alone. Stop or change it yourself with `SFX n 7` / `SFX 0 8` and
+`SFX n 5` if a new game should start quiet. Leaving the game for real -
+declining the play-again prompt, `EXIT 0`, a fatal error - silences
+everything.
 
 ## Length and streaming
 
-An effect's length is no longer capped by memory - a WAV of any size
+An effect's length is not capped by memory - a WAV of any size
 plays. Files up to 24K per channel stage entirely into a fixed area
 kept for the purpose; once staged they replay instantly and for free,
 however many times you trigger them and whatever else is loaded. A
@@ -226,15 +237,6 @@ set - at most 32000 bytes per effect, sampled 5000 to 20000 Hz -
 already fits every limit above, so those files drop straight in
 unconverted.
 
-**A restart does not stop the sound.** Starting over from inside the
-game leaves the music and any playing sample running straight through,
-the same way they survive a `SAVE` and `LOAD`. `RESTART`, a confirmed
-`QUIT` and answering `END`'s prompt to play again all leave the sound
-alone. Stop or change it yourself with `SFX n 7` / `SFX 0 8` and
-`SFX n 5` if a new game should start quiet. Leaving the game for real -
-declining the play-again prompt, `EXIT 0`, a fatal error - silences
-everything.
-
 How sampled sound behaves in an emulator, and what to judge on a real
 Next, is in [Testing your game](testing.md#emulators-and-real-hardware).
 
@@ -265,8 +267,6 @@ Use a sound effect, not a `BEEP`, for a sting over music; once a
 play-once tune (`SFX n 6`) has finished, `BEEP` sounds again.
 
 **Durations are scaled at compile time.** Both `BEEP` and `PAUSE`
-durations are multiplied by this target's own note length on the way
-into the database, so a duration you authored is not the duration that
-ships. `XPLAY`'s generated notes are scaled the same way. If you are
-copying timings out of an older DAAD or MALUVA guide, treat its duration
-tables as a starting point and check the result by ear.
+durations are multiplied by this target's note length on the way into
+the database, so check them by ear - see
+[Porting](porting.md#pause-and-beep-durations-are-scaled-by-the-compiler).

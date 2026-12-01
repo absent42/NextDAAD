@@ -83,26 +83,36 @@ byte-identical to a plain single-part build.
 
 ## What carries across a switch, what does not
 
-- **All 256 flags carry verbatim.** Score, turns, and every other system
-  or user flag survive a switch unchanged (caveat 6).
+- **All 256 flags carry verbatim - there is no clean slate.** Score,
+  turns, and every other system or user flag survive a switch unchanged.
+  A part that assumes its scratch flags start at zero must zero them in
+  `PRO 0`, or the previous part must clear them before switching. The
+  location flag holds a part-1 room number until `PRO 0` places the
+  player, so always set the start location first.
 - **Object locations carry by index**, for as many objects as both parts
-  define in common (caveats 1, 2, 4).
+  define in common - see [Before you split a game](#before-you-split-a-game).
 - **Object attributes and descriptions do not carry.** Weight,
   container and wearable bits, extended attributes, and text always come
-  from the currently active part's own DDB (caveat 3).
+  from the currently active part's own DDB, so a carried object weighs
+  what part 2 says it weighs.
 - **Vocabulary is per-part and entirely independent.** A word's
   spelling, its ID, and whether it exists at all can differ freely
   between parts. Only OBJECT NUMBERS need a shared convention across
-  parts (caveat 1); vocabulary needs none.
+  parts; vocabulary needs none.
 
 ## Save, load and RAMSAVE across parts
 
 SAVE always records the current part number in the file, and LOAD reads
 it back and switches automatically if it differs from the running part.
-A cross-part LOAD is a part entry, exactly like `EXTERN n 4`, not a
-resume (caveat 7). Save files share one filename namespace in `DATA\`
-regardless of part (caveat 9) - SAVE and LOAD never look inside
-`PART<n>\`.
+A save records flags, objects and part; loading it from ANY part lands
+in the SAVED part, and everything above applies to the restored state
+exactly as it does to a live switch. A cross-part LOAD is a part entry,
+exactly like `EXTERN n 4`: it enters the saved part at `PRO 0` rather
+than resuming mid-turn. A same-part LOAD behaves as classic DAAD.
+
+Save files share one filename namespace in `DATA\` regardless of part -
+SAVE and LOAD never look inside `PART<n>\`, and identical names
+overwrite across parts.
 
 **Only distribute save files your own build wrote, and do not hand-edit
 them.** Save files are length-detected, and a malformed or hand-edited
@@ -110,15 +120,16 @@ file can be misclassified. The outcome is always bounded to a wrong-part
 restore or a clean rejection, never file corruption, but it is a
 pointless class of bug to invite.
 
-RAMSAVE and RAMLOAD (caveat 8) use one buffer that also survives a
-switch, so a RAMLOAD taken two parts later still restores to wherever
-the RAMSAVE was last taken - the "died, try again" checkpoint feature. A
+RAMSAVE and RAMLOAD use ONE buffer that also survives a switch, so a
+RAMLOAD taken two parts later still restores to wherever the RAMSAVE was
+last taken - the "died, try again" checkpoint feature. A stale slot
+restores a stale part, so refresh it with a RAMSAVE in the new part's
+`PRO 0` after each switch if you want the checkpoint to track it. A
 cross-part RAMLOAD is always a full restore: it ignores RAMLOAD's
 "restore up to flagno" partial-restore argument, which only applies
-within the same part. Refresh RAMSAVE in the new part's `PRO 0` after a
-switch if you want the checkpoint to track it.
+within the same part.
 
-## Author caveats
+## Before you split a game
 
 1. **OBJECT NUMBERING IS YOUR CONTRACT.** The carry copies object
    locations BY INDEX. Object 7 in part 1 must mean the same thing as
@@ -130,32 +141,11 @@ switch if you want the checkpoint to track it.
    now name different rooms, or nothing. If only carried and worn
    objects matter across a boundary, have the new part's `PRO 0` re-PLACE
    or ABSENT everything else - the classic housekeeping idiom.
-3. **Attributes are per-part.** Weight, container and wearable bits, and
-   descriptions come from the ACTIVE part's DDB, so a carried object
-   weighs what part 2 says it weighs.
-4. **Object counts may differ.** Objects the new part defines beyond the
+3. **Object counts may differ.** Objects the new part defines beyond the
    old part's count start at the new part's compiled initial locations.
-5. **Inventory limits are per-part (CTL).** Arriving with more carried
+4. **Inventory limits are per-part (CTL).** Arriving with more carried
    objects than the new part's limit is stable until the next GET.
    Authors who lower the limit should handle the overflow in `PRO 0`.
-6. **ALL 256 FLAGS CARRY - there is no clean slate.** A part that
-   assumes its scratch flags start at zero must zero them in `PRO 0`, or
-   the previous part must clear them before switching. System flags carry
-   too: score and turns carry naturally, and the location flag holds a
-   part-1 room number until `PRO 0` places the player. Always set the
-   start location first.
-7. **SAVE and LOAD.** A save records flags, objects and part; loading it
-   from ANY part lands in the SAVED part, and every caveat above applies
-   to the restored state exactly as it does to a live switch. A
-   cross-part LOAD enters the saved part at `PRO 0` rather than resuming
-   mid-turn; a same-part LOAD behaves as classic DAAD.
-8. **RAMSAVE is ONE SLOT and survives switches.** A RAMLOAD two parts
-   later restores to wherever the RAMSAVE was taken. That is the
-   death-retry feature - but a stale slot restores a stale part, so
-   authors using RAMSAVE for checkpoints should refresh it after each
-   switch, with a RAMSAVE in `PRO 0`.
-9. **Save files share one namespace** in `DATA\` regardless of
-   part; identical names overwrite across parts.
 
 ## Compiling every part the same way
 

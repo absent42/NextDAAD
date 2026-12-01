@@ -53,8 +53,7 @@ pixels. Five preset shapes ship:
 Every clip plays on the 320-wide screen. A picture narrower or shorter
 than 320x256 is centred, with black around it; the black costs no file
 bytes and no playing time. The 256-wide shapes sit exactly where the
-classic 256-wide frame would put them, so they look the same as they
-always have. Pixels are slightly wider than tall (16:15) at every width,
+classic 256-wide frame would put them. Pixels are slightly wider than tall (16:15) at every width,
 so a 256-wide shape is a little wider than its pixel count suggests:
 `classic` is not 4:3 and `classic-wide` is not 16:9. For an exact
 ratio at 256 wide, use `--width 256 --aspect` (below). Shapes are

@@ -338,7 +338,7 @@ Every refusal names its remedy and is raised before a byte is written.
   longer than the sound can wait is refused on either route.
 - **Whole-file size and length.** A `.VID` may be at most 268,431,360 B
   (just under 256 MiB) and 65535 frames, whichever binds first - the
-  player's hot filemap and its 16-bit frame counters. The refusal names
+  player's file map and its 16-bit frame counter. The refusal names
   the one it hit plus the longest clip this shape and rate can reach.
   Remedy: shorten the clip, use a smaller shape or a lower `--fps`, or
   split it across several `.VID` files played back to back.

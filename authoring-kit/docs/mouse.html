@@ -137,19 +137,11 @@ path cares about the colours you drew, not the slots they sit in.</p>
 game</a> overrides the root pointer of the same
 number for that part only, falling back to the root file if the part
 ships none.</p>
-<p>A part switch reinstalls the base pointer the same way it reinstalls the
-base font (see <a href="fonts.html#numbered-fonts-and-switching-at-runtime">Fonts</a>):
-it re-probes for <code>POINTER.SPR</code> without first restoring the built-in
-arrow. If neither the new part nor the root ships one, whatever shape
-was active stays active rather than reverting - only <code>MOUSE 0 5</code> is
-guaranteed to reach a known shape. A game that wants a numbered shape
-after a part switch re-selects it with <code>MOUSE n 5</code>.</p>
-<p><code>MOUSE n 5</code> (<code>POINTERMS</code>) is the shape switch described above: it
-re-uploads the chosen pattern into hardware sprite slot 0 and re-arms
-it, every time, even when the shape requested is already the one
-installed - so the documented <code>POINTERMS</code> then <code>SHOWMS</code> sequence always
-leaves slot 0 holding your pointer, whatever else used the slot in
-between.</p>
+<p>A part switch reinstalls the base shape without first restoring the
+built-in arrow, so only <code>MOUSE 0 5</code> is guaranteed to reach a known
+shape; a game that wants a numbered shape after a part switch re-selects
+it with <code>MOUSE n 5</code>. See
+<a href="reference/persistence.html#the-table">What survives what</a>.</p>
 </main>
 </body>
 </html>

@@ -146,11 +146,8 @@ reset, style kept, game-owned, same-width no-op).</p>
 own width because it chose it with <code>GFX n 18</code>. See
 <a href="reference/flags.html#flags-29-and-62-describe-this-machine">Flags</a>.</p>
 <h2 id="colours">Colours</h2>
-<p><code>INK n</code>, <code>PAPER n</code> and <code>BORDER n</code> take any value from 0 to 255. The
-compiler already checks all three against that full range - they are
-declared as a generic value parameter, not a colour-specific one - so
-nothing needed to change there; only what the interpreter does with the
-upper part of the range is new.</p>
+<p><code>INK n</code>, <code>PAPER n</code> and <code>BORDER n</code> take any value from 0 to 255, and the
+compiler checks all three against that full range.</p>
 <h3 id="colour-chart">Colour chart</h3>
 <p><img alt="The 256-colour ZX Spectrum Next palette, indices 0-255" src="reference/palette.png" /></p>
 <p>Row 0 is the classic block, 0-15. Every row after it is the extended

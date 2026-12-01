@@ -321,7 +321,7 @@ mode=256         ; optional, 256 or 320
 <li>A game that uses positioned pictures has one Layer 2 mode. Two
   votes that disagree fail the build, naming both files. A game with no
   positioned pictures is not checked: it can still mix 320 and 256
-  plain pictures and titles, as before.</li>
+  plain pictures and titles.</li>
 </ul>
 <p>A picture you have already converted can be dropped in as <code>NNN.NX3</code>
 (or <code>NNN.NX3.ZX0</code> / <code>NNN.N3Z</code>). The kit stages it as it is after
@@ -329,7 +329,7 @@ checking the header (magic, version 1, mode 0 or 1, raw length 16 + 512 +
 width x height) and that its mode matches the game's. See
 <a href="reference/picture-format.html">Picture format</a> for the file layout.</p>
 <h3 id="how-it-draws">How it draws</h3>
-<p><code>PICTURE</code> and <code>DISPLAY 0</code> work as before. The difference is what
+<p><code>PICTURE</code> and <code>DISPLAY 0</code> work as for any picture. The difference is what
 <code>DISPLAY 0</code> does with a positioned picture: it adds the rectangle to
 what is on screen and does not clear anything else. Three consequences:</p>
 <ul>

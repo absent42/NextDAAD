@@ -21,8 +21,8 @@ bytes</strong>. That is the plain raw charset format the DAAD and ZX tool
 ecosystem emits, so output from CH82CHR, jDAADFontMaker, GCS and similar
 font editors works directly, unmodified.</p>
 <p>A file of any other size is rejected at boot and the built-in font plays
-instead. Nothing about your game changes; the text simply looks as it
-always did.</p>
+instead. Nothing about your game changes; the text
+simply keeps the built-in font.</p>
 <h2 id="classic-768-byte-charsets">Classic 768-byte charsets</h2>
 <p>Most ZX font packs and editors export the older shape instead:
 characters 32 to 127 only, 96 glyphs of 8 rows, <strong>768 bytes</strong> (the
@@ -145,19 +145,13 @@ likewise <code>PART&lt;n&gt;\FONT1.CHR</code> to <code>PART&lt;n&gt;\FONT9.CHR</
 own font, falling back to the root file of the same number if the part
 ships none. It is staged with the rest of that part's assets - there is
 nothing to configure.</p>
-<p>A part switch reinstalls the base font: it re-probes for <code>FONT.CHR</code>
-(per-part, then root) the moment the new part loads. A game that wants a
-numbered font after a part switch re-selects it with <code>GFX n 16</code>.</p>
-<p>That re-probe is not quite the same guarantee <code>GFX 0 16</code> gives, and the
-difference is worth knowing plainly. <code>GFX 0 16</code> lays the interpreter's
-embedded glyph table down FIRST and only then looks for <code>FONT.CHR</code>, so
-it always ends up somewhere known - <code>FONT.CHR</code> if one exists, the
-embedded table if not. A part switch skips that first step and only
-looks for <code>FONT.CHR</code>. If neither the new part nor the root ships one,
-nothing reverts: the glyph table stays exactly what it was before the
-switch, which may be a numbered font selected earlier in the previous
-part. "0 is the base" reads the same in both places; only <code>GFX 0 16</code> is
-guaranteed to reach a known font.</p>
+<p>A part switch reinstalls the base font: it looks for <code>FONT.CHR</code> (in the
+part's folder, then the game's) without first restoring the built-in
+font, so if neither ships one the font in use stays - which may be a
+numbered font from the previous part. Only <code>GFX 0 16</code> is guaranteed to
+reach a known font; a game that wants a numbered font after a part
+switch re-selects it with <code>GFX n 16</code>. See
+<a href="reference/persistence.html#the-table">What survives what</a>.</p>
 </main>
 </body>
 </html>

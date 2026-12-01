@@ -190,7 +190,7 @@ and the files externs keep, such as `GAME.HPR` (hint progress),
 `GAME.HST` (high scores) and `TRANS.TXT` (a transcript), all land in
 `<GAME>\DATA\` on the card.
 
-A game built by a kit before v0.12.0 has a different card layout - see
+A game built by an older kit has a different card layout - see
 [Older kits](updating.md#older-kits).
 
 ## The starter game

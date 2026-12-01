@@ -82,11 +82,40 @@ def kit_links(cache):
     return failures, count
 
 
+# History belongs in the changelog and in Updating's "Older kits"; a
+# guide states the current fact. Code spans and quoted messages are
+# program output and keep their words.
+# The history forms the manual has actually grown. Plain English that
+# shares the words ("before the load", "no longer agrees") is not history.
+RELEASE_WORDS = re.compile(
+    r"this release|earlier release|before v0\.|vidtune \d|\bbetas?\b|"
+    r"\bis new\b|always have|always did|same as before|, as before|"
+    r"\bwork as before|used to (?:go|be|live)\b|"
+    r"no longer (?:capped|relies|writes|plays?|a necessity|needed)", re.I)
+HISTORY_PAGES = {"changes.md", "updating.md"}
+
+
+def release_wording():
+    failures = []
+    for page in sorted(MANUAL.rglob("*.md")):
+        if page.name in HISTORY_PAGES:
+            continue
+        blank = lambda m: "\n" * m.group(0).count("\n")
+        text = FENCE.sub(blank, page.read_text(encoding="utf-8"))
+        text = re.sub(r"`[^`]*`|\"[^\"]*\"", blank, text)
+        for n, line in enumerate(text.splitlines(), 1):
+            for m in RELEASE_WORDS.finditer(line):
+                failures.append(f"{page.relative_to(ROOT).as_posix()}:{n}: "
+                                f"'{m.group(0)}' - state the current fact")
+    return failures
+
+
 def main():
     cache = {}
     failures, n1 = manual_links(cache)
     more, n2 = kit_links(cache)
     failures += more
+    failures += release_wording()
     if failures:
         print("MANUAL LINT FAILED\n")
         for f in failures:

@@ -16,8 +16,8 @@ ecosystem emits, so output from CH82CHR, jDAADFontMaker, GCS and similar
 font editors works directly, unmodified.
 
 A file of any other size is rejected at boot and the built-in font plays
-instead. Nothing about your game changes; the text simply looks as it
-always did.
+instead. Nothing about your game changes; the text
+simply keeps the built-in font.
 
 ## Classic 768-byte charsets
 
@@ -167,17 +167,10 @@ own font, falling back to the root file of the same number if the part
 ships none. It is staged with the rest of that part's assets - there is
 nothing to configure.
 
-A part switch reinstalls the base font: it re-probes for `FONT.CHR`
-(per-part, then root) the moment the new part loads. A game that wants a
-numbered font after a part switch re-selects it with `GFX n 16`.
-
-That re-probe is not quite the same guarantee `GFX 0 16` gives, and the
-difference is worth knowing plainly. `GFX 0 16` lays the interpreter's
-embedded glyph table down FIRST and only then looks for `FONT.CHR`, so
-it always ends up somewhere known - `FONT.CHR` if one exists, the
-embedded table if not. A part switch skips that first step and only
-looks for `FONT.CHR`. If neither the new part nor the root ships one,
-nothing reverts: the glyph table stays exactly what it was before the
-switch, which may be a numbered font selected earlier in the previous
-part. "0 is the base" reads the same in both places; only `GFX 0 16` is
-guaranteed to reach a known font.
+A part switch reinstalls the base font: it looks for `FONT.CHR` (in the
+part's folder, then the game's) without first restoring the built-in
+font, so if neither ships one the font in use stays - which may be a
+numbered font from the previous part. Only `GFX 0 16` is guaranteed to
+reach a known font; a game that wants a numbered font after a part
+switch re-selects it with `GFX n 16`. See
+[What survives what](reference/persistence.md#the-table).

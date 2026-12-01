@@ -193,9 +193,18 @@ channel's NEXT start. On a stereo file, or on a mono file that is already
 panned off centre, a pan change applies like volume.</p>
 <p>Cost: while a channel's volume is below full or its pan is off centre,
 the interpreter does extra per-sample work each frame. At full volume and
-centre pan the cost is the same as before for the same file type.</p>
+centre pan there is no extra cost.</p>
+<h2 id="starting-and-stopping">Starting and stopping</h2>
+<p>A restart does not stop the sound. Starting over from inside the
+game leaves the music and any playing sample running straight through,
+the same way they survive a <code>SAVE</code> and <code>LOAD</code>. <code>RESTART</code>, a confirmed
+<code>QUIT</code> and answering <code>END</code>'s prompt to play again all leave the sound
+alone. Stop or change it yourself with <code>SFX n 7</code> / <code>SFX 0 8</code> and
+<code>SFX n 5</code> if a new game should start quiet. Leaving the game for real -
+declining the play-again prompt, <code>EXIT 0</code>, a fatal error - silences
+everything.</p>
 <h2 id="length-and-streaming">Length and streaming</h2>
-<p>An effect's length is no longer capped by memory - a WAV of any size
+<p>An effect's length is not capped by memory - a WAV of any size
 plays. Files up to 24K per channel stage entirely into a fixed area
 kept for the purpose; once staged they replay instantly and for free,
 however many times you trigger them and whatever else is loaded. A
@@ -225,14 +234,6 @@ one. Defragment the card if a large effect will not play.</p>
 set - at most 32000 bytes per effect, sampled 5000 to 20000 Hz -
 already fits every limit above, so those files drop straight in
 unconverted.</p>
-<p><strong>A restart does not stop the sound.</strong> Starting over from inside the
-game leaves the music and any playing sample running straight through,
-the same way they survive a <code>SAVE</code> and <code>LOAD</code>. <code>RESTART</code>, a confirmed
-<code>QUIT</code> and answering <code>END</code>'s prompt to play again all leave the sound
-alone. Stop or change it yourself with <code>SFX n 7</code> / <code>SFX 0 8</code> and
-<code>SFX n 5</code> if a new game should start quiet. Leaving the game for real -
-declining the play-again prompt, <code>EXIT 0</code>, a fatal error - silences
-everything.</p>
 <p>How sampled sound behaves in an emulator, and what to judge on a real
 Next, is in <a href="testing.html#emulators-and-real-hardware">Testing your game</a>.</p>
 <h2 id="beep-tones">BEEP tones</h2>
@@ -259,11 +260,9 @@ timing of everything around it is unchanged - you simply hear nothing.
 Use a sound effect, not a <code>BEEP</code>, for a sting over music; once a
 play-once tune (<code>SFX n 6</code>) has finished, <code>BEEP</code> sounds again.</p>
 <p><strong>Durations are scaled at compile time.</strong> Both <code>BEEP</code> and <code>PAUSE</code>
-durations are multiplied by this target's own note length on the way
-into the database, so a duration you authored is not the duration that
-ships. <code>XPLAY</code>'s generated notes are scaled the same way. If you are
-copying timings out of an older DAAD or MALUVA guide, treat its duration
-tables as a starting point and check the result by ear.</p>
+durations are multiplied by this target's note length on the way into
+the database, so check them by ear - see
+<a href="porting.html#pause-and-beep-durations-are-scaled-by-the-compiler">Porting</a>.</p>
 </main>
 </body>
 </html>

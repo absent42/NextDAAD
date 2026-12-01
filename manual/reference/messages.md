@@ -11,7 +11,7 @@ Every message the kit and the interpreter print, by when you see it.
 | `WARNING: STARTER\ is replaced by every kit update` | You are building the shipped starter. Fine for a first try; to write a game, copy it first - see [Starting a new game](../first-game.md#starting-a-new-game). |
 | `WARNING: AUDIO\STARTER.aks is not used` / `WARNING: AUDIO\STARTER_FX.aks is not used` | Your game folder is a copy of the starter and its music or sound effects still carry the starter's name, so the build leaves them out. Rename them to `AUDIO\<GAME>.aks` and `AUDIO\<GAME>_FX.aks` - see [Starting a new game](../first-game.md#starting-a-new-game). |
 | `WARNING: GAME in ... .CFG is ignored` | A game's `.CFG` cannot select the game. Move the `SET GAME=` line into `CONFIG.local.BAT`. |
-| `WARNING: RELEASE\ holds ... item(s) from an older kit build` | Files left loose in `RELEASE\` by a kit before v0.12.0. Delete them - see [Older kits](../updating.md#older-kits). |
+| `WARNING: RELEASE\ holds ... item(s) from an older kit build` | Files an older kit left loose in `RELEASE\`. Delete them - see [Older kits](../updating.md#older-kits). |
 | `differ only by case - keep one` | Two files in the kit folder have names that differ only in letter case. Windows treats them as one file and Linux as two; rename one. |
 | `does not keep sub-microsecond file times` | The kit folder is on a FAT, exFAT, network or bind-mounted drive. Move it to a local NTFS or ext4 folder. |
 | `required tool missing` | The named path does not exist. Install that tool there, or fix `TOOLSDIR` / `NEXFILE`. |

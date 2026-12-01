@@ -163,17 +163,8 @@ game](multi-part-games.md) overrides the root pointer of the same
 number for that part only, falling back to the root file if the part
 ships none.
 
-A part switch reinstalls the base pointer the same way it reinstalls the
-base font (see [Fonts](fonts.md#numbered-fonts-and-switching-at-runtime)):
-it re-probes for `POINTER.SPR` without first restoring the built-in
-arrow. If neither the new part nor the root ships one, whatever shape
-was active stays active rather than reverting - only `MOUSE 0 5` is
-guaranteed to reach a known shape. A game that wants a numbered shape
-after a part switch re-selects it with `MOUSE n 5`.
-
-`MOUSE n 5` (`POINTERMS`) is the shape switch described above: it
-re-uploads the chosen pattern into hardware sprite slot 0 and re-arms
-it, every time, even when the shape requested is already the one
-installed - so the documented `POINTERMS` then `SHOWMS` sequence always
-leaves slot 0 holding your pointer, whatever else used the slot in
-between.
+A part switch reinstalls the base shape without first restoring the
+built-in arrow, so only `MOUSE 0 5` is guaranteed to reach a known
+shape; a game that wants a numbered shape after a part switch re-selects
+it with `MOUSE n 5`. See
+[What survives what](reference/persistence.md#the-table).

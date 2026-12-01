@@ -154,11 +154,8 @@ own width because it chose it with `GFX n 18`. See
 
 ## Colours
 
-`INK n`, `PAPER n` and `BORDER n` take any value from 0 to 255. The
-compiler already checks all three against that full range - they are
-declared as a generic value parameter, not a colour-specific one - so
-nothing needed to change there; only what the interpreter does with the
-upper part of the range is new.
+`INK n`, `PAPER n` and `BORDER n` take any value from 0 to 255, and the
+compiler checks all three against that full range.
 
 ### Colour chart
 

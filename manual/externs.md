@@ -4,7 +4,7 @@ An extern is a piece of machine code you write yourself and ship
 alongside your database. The interpreter loads it at boot and calls into
 it from three places in your source: `EXTERN`, `CALL`, and once per
 frame through an interrupt hook. Nothing here is required - a game with
-no extern builds and plays exactly as it always did.
+no extern builds and plays with externs simply off.
 
 Reach for one when a DSF condact genuinely cannot do the job: custom
 per-frame animation, reading or writing your own file on the SD card,
@@ -124,7 +124,7 @@ function code.
 
 `EXTERN` is a condition as well as an action. When your entry point
 returns with the carry flag CLEAR, the entry continues past the
-`EXTERN` exactly as it always did. When it returns with the carry flag
+`EXTERN`. When it returns with the carry flag
 SET, the calling entry FAILS: processing falls to the next matching
 entry, the way a failed `AT` or `PRESENT` behaves. The done state is
 treated the same way as for a failed built-in condition: the extern
@@ -270,8 +270,8 @@ are not optional:
   so a hook that measures elapsed time as a delta from that counter
   (the clock and timer examples) loses nothing; a hook that emits
   something per invocation (the ticker) simply pauses for the clip. A
-  hook that must not write during a clip can still test bit 0; the
-  interpreter no longer relies on it doing so.
+  hook that must not write during a clip can still test bit 0,
+  though the interpreter does not need it to.
 - **Do not cycle and fade at once.** `SVC_BUSY` bit 3 says a colour
   cycle is armed. The fade example does not check it; the game stops
   the cycle (`GFX 0 12`) before `EXTERN 0 40` and restarts it after
@@ -352,7 +352,7 @@ The hook is NOT called for a timeout exit, for an injected line
 
 A line hook rewrites the line IN PLACE (the bytes at HL) and returns its
 carry verdict; it must never call `SVC_INJECT` - injecting from here
-overwrites `inpLine` mid-parse and parks a line the next `PARSE 0`
+overwrites the line being parsed and parks a line the next `PARSE 0`
 consumes as a phantom empty input.
 
 It runs in the foreground, so any service is fair game here - this is
@@ -382,7 +382,7 @@ The hook must call NO service at all. `SVC_GETMSG` and `SVC_WINDOW`
 share state with the print already in flight, and `SVC_PUTCHAR` or
 `SVC_PUTS` would recurse straight back into the print path that is
 calling you. It must preserve the alternate register set (AF', BC',
-DE', HL') - the trampoline does not save it for you - and it should be
+DE', HL') - nothing saves it for you - and it should be
 tiny: it runs once per character, on every character the game ever
 prints.
 
@@ -564,7 +564,7 @@ A few things worth knowing about specific rows:
 
 ### Versioning
 
-`SVC_VERSION` returns `4` on this release. The service table is
+`SVC_VERSION` returns `4`. The service table is
 append-only and its address is frozen: existing rows never move and
 never change signature, so code written against an older `xbn.inc`
 keeps calling the same rows on every later NextDAAD release. What CAN
@@ -574,7 +574,8 @@ against the current one to pick up the new
 [header](reference/xbn-format.md#header). New services arrive as new
 rows at the end with a version bump. An extern that needs a row its
 `xbn.inc` did not ship with checks the version first and fails
-gracefully instead of jumping into whatever used to live there - the
+gracefully instead of jumping into whatever an older interpreter keeps at that
+address - the
 hints module's preflight is the idiom:
 
     MIN_API equ 2
@@ -590,12 +591,13 @@ hints module's preflight is the idiom:
 The format version (the header's byte 3) stays `2` unless your XBN
 declares a line or output hook, which needs format `3` (see
 [XBN format](reference/xbn-format.md#header)) - a stricter cliff than
-the API version: a format 3 header needs this release's loader, and an
+the API version: a format 3 header needs a loader that reads format 3, and an
 interpreter that predates it rejects the header outright and the game
 plays with externs off, where an old `xbn.inc` simply never calls the
 rows it does not know about. Rows 15 to 19 - `SVC_PAIR` through
 `SVC_VOCFIND` - are all API version 3, whichever header format you use;
-`SVC_PAIR` raised the API version to 3, and it is 4 on this release. They are separate
+`SVC_PAIR` raised the API version to 3; the
+current version is 4. They are separate
 contracts: the loader enforces the format version, your code checks the
 API version.
 
@@ -647,8 +649,7 @@ Every frozen address, and the layout of an object entry, is listed in
 ## Save and load
 
 The extern bank itself is never part of a save game. `SAVE`, `LOAD`,
-`RAMSAVE` and `RAMLOAD` persist flags and object state exactly as they
-always did - nothing about your XBN's own code or data changes because
+`RAMSAVE` and `RAMLOAD` persist flags and object state, as in any DAAD game - nothing about your XBN's own code or data changes because
 of them. Practically, that means:
 
 - **Anything that must agree with the flags after a `LOAD` belongs in
@@ -693,8 +694,8 @@ A module you combine with `EXTERNS.BAT` asks for bytes by declaring
 collection's own modules claim fixed offsets through `xbnmod.inc`'s
 `XBN_STATE_FREE` chain instead. The toolkit claims the first ten bytes
 (the picker's pool size and used bitmap, the print target window) -
-fn 76's picker and fn 84's print target are now restored by `LOAD` and
-`RAMLOAD`, where they used to go stale. Later collection claims come
+fn 76's picker and fn 84's print target are restored by `LOAD` and
+`RAMLOAD`. Later collection claims come
 from the top of the area instead: playername holds the last 17 bytes
 (offsets 111-127, the player's name). Modules of your own claim from
 offset 10 up to 110, so their offsets stay put when the collection gains
