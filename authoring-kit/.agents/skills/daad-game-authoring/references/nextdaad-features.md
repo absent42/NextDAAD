@@ -290,8 +290,7 @@ the second-object machinery and are no longer free.
 
 ## Behaviour that differs from other DAAD interpreters
 
-[Manual: platform notes](../../../../docs/platform-notes.html) and
-[known differences](../../../../docs/known-differences.html)
+[Manual: porting from other interpreters](../../../../docs/porting.html)
 
 Write these forms and the game reads correctly everywhere:
 

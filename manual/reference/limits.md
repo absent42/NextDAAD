@@ -11,7 +11,7 @@
 | `0.XMB` external text | 64K compiled, for the whole game; no per-call limit | The compiler stops | [XMESSAGE / XMES](#xmessage-xmes) |
 | Parts | Part 1 plus `PART2\` to `PART9\` | A switch to a missing part does nothing | [Multi-part games](../multi-part-games.md) |
 | Location picture | 320 wide up to 256 rows, or 256 wide up to 192 rows; 255 colours (index 255 is transparent) | The build stops | [Graphics](../graphics.md#what-the-art-must-be) |
-| Live ink/paper combinations | 128 on screen at once | The oldest is reclaimed and its text changes colour | [Platform notes](../platform-notes.md#only-128-inkpaper-combinations-can-be-on-screen-at-once) |
+| Live ink/paper combinations | 128 on screen at once | The oldest is reclaimed and its text changes colour | [Porting](../porting.md#only-128-inkpaper-combinations-can-be-on-screen-at-once) |
 | `FONT.CHR` | Exactly 2048 bytes (a `.ch8` source: 768); fonts 0-9 | The built-in font plays | [Fonts](../fonts.md) |
 | `POINTER.SPR` | Exactly 256 bytes; shapes 0-9 | The default arrow plays | [Mouse](../mouse.md#the-format) |
 | Sprite sets running at once | 8; set numbers 0-254 | A further start is ignored | [Animated sprites](../sprites.md#budgets) |

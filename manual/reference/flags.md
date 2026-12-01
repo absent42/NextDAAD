@@ -10,7 +10,7 @@ page covers what is particular to the Next.
 | Flags | Owner | What it holds |
 |---|---|---|
 | 0-63 | System | DAAD's system flags: location, carried count, the parsed sentence, the referenced object and the rest. Reading one is fine; writing one changes how the game behaves. |
-| 1 | System | Objects carried; `COPYOO` adjusts it (see [Known differences](../known-differences.md#copyoo-adjusts-flag-1)). |
+| 1 | System | Objects carried; `COPYOO` adjusts it (see [Porting](../porting.md#copyoo-adjusts-flag-1)). |
 | 25-27, 39-40 | Interpreter | The second object of a sentence: number, container, location and attribute pair. Not free - see [below](#flags-25-27-and-39-40-the-second-object). |
 | 28 | System | The only byte of the default attribute bank the interpreter leaves free; DAAD Ready's TEST.DSF and the kit's STARTER.DSF both use it, so check before you do. |
 | 29 | Interpreter | Graphics capability: 129 - see [below](#flags-29-and-62-describe-this-machine). |

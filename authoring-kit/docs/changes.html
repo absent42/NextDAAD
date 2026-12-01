@@ -263,7 +263,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   details in flags 54-59 - so <code>_</code> in a message and <code>HASAT</code> inside the
   loop refer to it. A game that read the object from flag 50 should
   read flag 51. See
-  <a href="known-differences.html#flag-50-holds-the-doall-location-not-the-object">Known differences</a>.</li>
+  <a href="porting.html#flag-50-holds-the-doall-location-not-the-object">Known differences</a>.</li>
 <li><strong>Streamed music keeps all its voices.</strong> After a sound effect, a
   <code>BEEP</code>, a stopped effect or a video, <code>.AYS</code> music now carries on as
   written. Before, some voices could stay silent or play a wrong note
@@ -698,7 +698,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   after the condact), the binary's memory is not saved into save games
   (keep durable state in flags), and <code>SFX</code> remains the interpreter's
   own audio system. The full list is in
-  <a href="known-differences.html">Known differences</a>.</li>
+  <a href="porting.html">Known differences</a>.</li>
 </ul>
 <h2 id="060-13-august-2026">0.6.0 - 13 August 2026</h2>
 <ul>
@@ -822,8 +822,8 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   <a href="multi-part-games.html">Multi-part games</a>,
   <a href="daad-v3.html">DAAD V3</a>, <a href="reference/limits.html">Limits</a> and
   <a href="reference/video-delivery.html">Video delivery</a>; <code>DIVERGENCES.md</code> across
-  <a href="platform-notes.html">Platform notes</a>,
-  <a href="known-differences.html">Known differences</a> and
+  <a href="porting.html">Platform notes</a>,
+  <a href="porting.html">Known differences</a> and
   <a href="daad-v3.html">DAAD V3</a>; <code>VIDEO-PRESETS.md</code> into
   <a href="video.html">Video</a>; <code>NX2-FORMAT.md</code> into
   <a href="reference/picture-format.html">Picture format</a>; and the encoder's own
@@ -874,7 +874,7 @@ option; nothing replaces it.</p>
 <li>Substituting a name into a message removes only a leading "a ",
   "an ", "some " or "the ", and keeps any other first word, so "rusty
   sword" stays "rusty sword". A substituted name is also truncated at
-  the first ".". See <a href="platform-notes.html">Platform notes</a>.</li>
+  the first ".". See <a href="porting.html">Platform notes</a>.</li>
 <li>An object text with no space in it used to print nothing at all. It
   now prints.</li>
 <li>Abandoning a name part-way through no longer leaves the text that
@@ -931,7 +931,7 @@ option; nothing replaces it.</p>
 <h3 id="parser-and-input">Parser and input</h3>
 <ul>
 <li><code>PARSE 1</code> re-parses the quoted section of the last order, so
-  <code>SAY "..."</code> commands work - see <a href="platform-notes.html">Platform notes</a>.</li>
+  <code>SAY "..."</code> commands work - see <a href="porting.html">Platform notes</a>.</li>
 <li><code>INPUT stream options</code> switches the active window for the input and
   restores it afterwards.</li>
 <li><code>QUIT</code> and <code>END</code> read a whole line at the confirmation prompt, echoed

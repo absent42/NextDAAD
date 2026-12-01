@@ -255,7 +255,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   details in flags 54-59 - so `_` in a message and `HASAT` inside the
   loop refer to it. A game that read the object from flag 50 should
   read flag 51. See
-  [Known differences](known-differences.md#flag-50-holds-the-doall-location-not-the-object).
+  [Known differences](porting.md#flag-50-holds-the-doall-location-not-the-object).
 - **Streamed music keeps all its voices.** After a sound effect, a
   `BEEP`, a stopped effect or a video, `.AYS` music now carries on as
   written. Before, some voices could stay silent or play a wrong note
@@ -690,7 +690,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   after the condact), the binary's memory is not saved into save games
   (keep durable state in flags), and `SFX` remains the interpreter's
   own audio system. The full list is in
-  [Known differences](known-differences.md).
+  [Known differences](porting.md).
 
 ## 0.6.0 - 13 August 2026
 
@@ -814,8 +814,8 @@ game behaves, how it builds, or what the kit gives you, it is here.
   [Multi-part games](multi-part-games.md),
   [DAAD V3](daad-v3.md), [Limits](reference/limits.md) and
   [Video delivery](reference/video-delivery.md); `DIVERGENCES.md` across
-  [Platform notes](platform-notes.md),
-  [Known differences](known-differences.md) and
+  [Platform notes](porting.md),
+  [Known differences](porting.md) and
   [DAAD V3](daad-v3.md); `VIDEO-PRESETS.md` into
   [Video](video.md); `NX2-FORMAT.md` into
   [Picture format](reference/picture-format.md); and the encoder's own
@@ -872,7 +872,7 @@ option; nothing replaces it.
 - Substituting a name into a message removes only a leading "a ",
   "an ", "some " or "the ", and keeps any other first word, so "rusty
   sword" stays "rusty sword". A substituted name is also truncated at
-  the first ".". See [Platform notes](platform-notes.md).
+  the first ".". See [Platform notes](porting.md).
 - An object text with no space in it used to print nothing at all. It
   now prints.
 - Abandoning a name part-way through no longer leaves the text that
@@ -929,7 +929,7 @@ option; nothing replaces it.
 ### Parser and input
 
 - `PARSE 1` re-parses the quoted section of the last order, so
-  `SAY "..."` commands work - see [Platform notes](platform-notes.md).
+  `SAY "..."` commands work - see [Platform notes](porting.md).
 - `INPUT stream options` switches the active window for the input and
   restores it afterwards.
 - `QUIT` and `END` read a whole line at the confirmation prompt, echoed

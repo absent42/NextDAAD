@@ -321,7 +321,7 @@ game built with `#debug` plays correctly here. Other DAAD interpreters
 do not know the marker. They read it as `NEWTEXT`, which throws away the
 rest of a multi-command order. Remove `#debug` before you release a game
 that anyone might play anywhere else. See also
-[Platform notes](platform-notes.md#debug-builds).
+[Porting](porting.md#debug-builds).
 
 ## Multi-part games
 

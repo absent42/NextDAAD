@@ -91,7 +91,7 @@ reset or power-cycle to try again.
 
 | Message | What to do |
 |---|---|
-| `NextDAAD: RUNTIME ERROR - E<n>` | The engine hit a fault while running your game. The digit names it: 1 is an invalid location and 4 a nested `DOALL`, both covered in [Known differences](../known-differences.md) and [Platform notes](../platform-notes.md); 5 is a version 3 opcode in a version 2 database, see [DAAD V3](../daad-v3.md). |
+| `NextDAAD: RUNTIME ERROR - E<n>` | The engine hit a fault while running your game. The digit names it: 1 is an invalid location and 4 a nested `DOALL`, both covered in [Porting](../porting.md); 5 is a version 3 opcode in a version 2 database, see [DAAD V3](../daad-v3.md). |
 
 A cutscene that cannot start is skipped without a message in the
 interpreter the kit ships, and the game carries on - see

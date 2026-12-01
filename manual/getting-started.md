@@ -539,8 +539,8 @@ playing - are listed in
 [Messages and errors](reference/messages.md#when-the-game-starts).
 
 Once a build runs, the game itself may still behave differently from how
-it did on another DAAD interpreter. [Platform
-notes](platform-notes.md) is the place to look first.
+it did on another DAAD interpreter.
+[Porting from other interpreters](porting.md) is the place to look first.
 
 ## Updating the kit
 
