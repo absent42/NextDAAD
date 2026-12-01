@@ -37,52 +37,51 @@ starting point and check the result by ear.</p>
 <a href="audio.html">Audio</a> for the rest of what the compiler does to a <code>BEEP</code>.</p>
 <h2 id="pictures-and-the-screen">Pictures and the screen</h2>
 <h3 id="display-works-on-the-picture-layer-not-on-text"><code>DISPLAY</code> works on the picture layer, not on text</h3>
-<p><em>Settled.</em> <code>DISPLAY n</code> with a non-zero value clears the Layer 2 picture surface and
-flips it into view. It does <strong>not</strong> clear text, because on this machine
+<p><em>Settled.</em> <code>DISPLAY n</code> with a non-zero value clears the Layer 2 picture and
+shows the cleared screen. It does <strong>not</strong> clear text, because on this machine
 text is not on the picture layer at all. The old DAAD idiom <code>DISPLAY @0</code>
 - "clear the screen when it is dark" - therefore does not clear your
 prose here. Use <code>CLS</code> for text and <code>DISPLAY</code> for pictures; they are two
-different surfaces and each condact reaches one of them.</p>
+different layers and each condact reaches one of them.</p>
 <p><code>DISPLAY 0</code> re-draws the current picture. It always does the work, even
 if the same picture is already on screen, so it is not free - do not put
 one inside a tight loop and expect it to cost nothing.</p>
-<h3 id="gfx-9-and-10-keep-three-bits-per-channel"><code>GFX</code> 9 and 10 keep three bits per channel</h3>
+<h3 id="gfx-n-9-and-gfx-n-10-keep-three-bits-per-channel"><code>GFX n 9</code> and <code>GFX n 10</code> keep three bits per channel</h3>
 <p><em>Settled.</em> On PC/DOS these set and read one palette entry with six bits per
 channel; the Next's palette holds three, so red, green and blue given as
 0-255 keep their top three bits and read back as 0, 32, 64 ... 224. Index
 255 is the reserved transparent entry: <code>GFX n 9</code> ignores it, and a colour
 that would make an entry transparent is nudged one green step, exactly
-as the picture loader does. See <a href="picture-effects.html#colour-cycling-and-palette-entries">Colour cycling and palette
+as happens when a picture loads. See <a href="picture-effects.html#colour-cycling-and-palette-entries">Colour cycling and palette
 entries</a>.</p>
 <h3 id="colour-cycling-counts-frames-not-milliseconds">Colour cycling counts frames, not milliseconds</h3>
 <p><em>Settled.</em> <code>GFX n 11</code>'s third flag is documented everywhere as frames, and that is
-what it counts here: one frame interrupt, 1/50 s or 1/60 s by the
+what it counts here: one frame, 1/50 s or 1/60 s by the
 machine's timing mode. PC/DOS's interpreter actually counts milliseconds,
 so a value ported from a PC game is twenty times too slow: divide it by
 20. <code>LOAD</code> and <code>RAMLOAD</code> stop a running cycle here (PC leaves it
 running), and a last index of 255 is treated as 254.</p>
-<h3 id="gfx-7-8-and-15-mean-something-different-here"><code>GFX</code> 7, 8 and 15 mean something different here</h3>
-<p><em>Settled.</em> Subs 7, 8 and 15 mean something different here. On Atari ST, 7 and 8
+<h3 id="gfx-n-7-gfx-n-8-and-gfx-n-15-mean-something-different-here"><code>GFX n 7</code>, <code>GFX n 8</code> and <code>GFX n 15</code> mean something different here</h3>
+<p><em>Settled.</em> <code>GFX n 7</code>, <code>GFX n 8</code> and <code>GFX n 15</code> mean something different here. On Atari ST, 7 and 8
 select the text write target, and on CPC and C64, 15 is <code>XSPLITSCR</code>.
-Here 7 clears both Layer 2 surfaces, and 8 and 15 set the position of
+Here <code>GFX n 7</code> clears both the visible and the hidden screen, and 8 and 15 set the position of
 the next <code>DISPLAY 0</code> (see <a href="pictures.html#positioned-pictures">Positioned pictures</a>).
 A game ported with those calls should drop them, or follow them with
-<code>GFX n 27</code>. Sub 16, their neighbour, installs a font - see
+<code>GFX n 27</code>. <code>GFX n 16</code>, their neighbour, installs a font - see
 <a href="fonts.html">Fonts</a>.</p>
 <h3 id="the-parser-cursor-is-an-inverse-block">The parser cursor is an inverse block</h3>
 <p><em>Settled.</em> Every other interpreter draws an underscore in the text colour after
 the typed line; here the default is an inverse block at the insertion
 point, and the line editor moves through the line (cursor left and
 right, insert and delete anywhere). <code>GFX 95 22</code> gives the underscore
-look; <code>GFX n 23</code> to <code>26</code> add a blink and colours - see
+look; <code>GFX n 23</code> to <code>GFX n 26</code> add a blink and colours - see
 <a href="screen-and-text.html#parser-cursor">Parser cursor</a>. The typed line wraps inside the input
 window and is capped to the window's capacity, where PC and ADP refuse
 at the end of one row.</p>
 <h2 id="text-colour">Text colour</h2>
 <h3 id="only-128-inkpaper-combinations-can-be-on-screen-at-once">Only 128 ink/paper combinations can be on screen at once</h3>
-<p><em>Settled.</em> The tilemap computes each cell's palette index as <code>(attribute AND $FE)
-OR pixel</code>, so a cell's paper and its ink always sit in two adjacent
-palette entries, one even and one odd above it. That splits the
+<p><em>Settled.</em> The text layer keeps each cell's paper and ink in a pair of
+neighbouring palette entries, one even and one odd. That splits the
 256-entry palette into 128 pairs, so at most <strong>128 distinct ink/paper
 combinations</strong> can be live on screen at once. That is combinations, not
 colours - a game that uses only a handful of colours but pairs them in
@@ -109,7 +108,7 @@ the extended palette will not look right under jDAAD, since jDAAD wraps
 those values into its own sixteen rather than rejecting them. Stay
 inside 0-15 if the same source needs to look right on jDAAD too.</p>
 <h3 id="paper-8-15-is-bright-matching-the-spectrums-own-bright"><code>PAPER 8-15</code> is bright, matching the Spectrum's own <code>BRIGHT</code></h3>
-<p><em>Settled.</em> 0 to 7 are the eight ULA colours and 8 to 15 are the same eight again,
+<p><em>Settled.</em> 0 to 7 are the eight classic Spectrum colours and 8 to 15 are the same eight again,
 bright - the ordinary Spectrum attribute convention, and the settled
 behaviour here. If you are bringing across a game that relied on 8-15
 folding to the dim hue instead, expect the picture to look different:
@@ -169,7 +168,7 @@ quietly producing the wrong answer.</p>
 <code>DOALL</code> has no correct meaning here, and finding that out as an error on
 screen is better than finding it out as an inventory that silently lost
 half its objects.</p>
-<h3 id="mouse-6-and-7-set-the-pointer-hotspot"><code>MOUSE</code> 6 and 7 set the pointer hotspot</h3>
+<h3 id="mouse-n-6-and-mouse-n-7-set-the-pointer-hotspot"><code>MOUSE n 6</code> and <code>MOUSE n 7</code> set the pointer hotspot</h3>
 <p><em>Settled.</em> Despite the symbol names <code>DELTAXMS</code> and <code>DELTAYMS</code>, these two do not
 report how far the mouse moved. They set the hotspot offset inside the
 pointer bitmap - the pixel of your artwork that lands on the reported
@@ -179,7 +178,7 @@ coordinate. If your pointer is a cross, you probably want its hotspot at
 hotspot. Every value is listed in
 <a href="reference/condacts.html#mouse">Condacts on the Next</a>.</p>
 <h3 id="extern-implements-three-vectors"><code>EXTERN</code> implements three vectors</h3>
-<p><em>Settled.</em> <code>EXTERN n v</code> picks a dispatch vector - the mechanism MALUVA used to bolt
+<p><em>Settled.</em> <code>EXTERN n v</code> picks a vector - the mechanism MALUVA used to bolt
 extra features onto older DAAD. Three vectors are the interpreter's own
 here:</p>
 <ul>
@@ -187,38 +186,38 @@ here:</p>
   reads exactly like a message stored in the database: same token
   expansion, same word wrap, same More... paging. A missing or
   unreadable <code>0.XMB</code> prints nothing and the game carries on. In a
-  version 3 database the native <code>XMES</code> opcode reaches the same text with
+  version 3 database the <code>XMES</code> condact reaches the same text with
   no <code>EXTERN</code> involved; the vector stays for version 2 databases. See
   <a href="reference/limits.html">Limits</a>.</li>
 <li><strong>Vector 4, <code>XPART</code></strong> - switch the running game to another part. See
   <a href="multi-part-games.html">Multi-part games</a>.</li>
-<li><strong>Vector 7, <code>XUNDONE</code></strong> - clear the current action's done stamp, for a
+<li><strong>Vector 7, <code>XUNDONE</code></strong> - clear the current action's DONE status, for a
   <code>SYNONYM</code>-style entry that should not count as a completed turn.</li>
 </ul>
-<p><strong>Every other vector is a safe no-op unless a <code>GAME.XBN</code> is loaded</strong>, in
+<p><strong>Every other vector does nothing unless a <code>GAME.XBN</code> is loaded</strong>, in
 which case it forwards to the extern (see
-<a href="externs.html#the-extern-contract">Externs</a>); with no extern the condact is
-consumed and play continues. The rest of classic MALUVA - <code>XPICTURE</code>,
+<a href="externs.html#the-extern-contract">Externs</a>); with no extern the condact
+does nothing and play continues. The rest of classic MALUVA - <code>XPICTURE</code>,
 <code>XSAVE</code>, <code>XLOAD</code>, <code>XBEEP</code>, <code>XSPEED</code>, <code>XNEXTCLS</code>, <code>XNEXTRST</code> - is deprecated
-in the compiler in favour of engine features this target covers natively:
+in the compiler in favour of interpreter features this target covers natively:
 <code>PICTURE</code>/<code>DISPLAY</code> for pictures, <code>SAVE</code>/<code>LOAD</code> for game state, <code>EXIT</code> for
 a reset, and <code>SFX</code> for sound.</p>
 <p>Two things are deliberately unavailable. The compiler's <code>-X</code>
 (<code>dumpToXMB</code>) switch, which would route all of a game's text through
 <code>0.XMB</code> rather than only the text you asked for by name, is not
 implemented. And <strong>do not hand-write <code>EXTERN n 3</code></strong> for anything else:
-vector 3 has a three-byte encoding of its own, and the engine always
-consumes the matching third byte whenever it sees that shape, so any
-other use of a literal 3 there misaligns every condact after it.</p>
+vector 3 has a three-byte encoding of its own, and the interpreter always
+reads that extra byte, so any other use of a literal 3 there throws off
+every condact after it.</p>
 <h3 id="extern-can-fail-an-entry"><code>EXTERN</code> can fail an entry</h3>
 <p><em>Settled.</em> A NextDAAD extension, settled behaviour. When a loaded extern returns with
 the carry flag set, the <code>EXTERN</code> behaves as a failed condition: the entry
 stops and processing falls to the next matching entry. The done state is
 handled as for any failed condition: the extern does not count as an action
-performed, and an earlier action's done stamp in the same table survives.
+performed, and an earlier action's DONE status in the same table survives.
 With no <code>GAME.XBN</code> present, and for the three
 reserved vectors, <code>EXTERN</code> remains a pure action that never fails; <code>CALL</code>
-never carries a verdict. Classic DAAD interpreters treat <code>EXTERN</code> as an
+never fails an entry. Classic DAAD interpreters treat <code>EXTERN</code> as an
 action only; a database that relies on this extension is portable only to
 NextDAAD. The full contract is in
 <a href="externs.html#condition-semantics">Externs</a>.</p>
@@ -375,7 +374,7 @@ game that sets volume or pan will not sound the same there.</p>
 <p><em>Settled.</em> <code>CALL lsb msb</code> only runs code that falls inside the extent of the
 currently loaded <code>GAME.XBN</code> - it cannot jump anywhere else in the
 address space the way a classic <code>CALL</code> into a flat memory map could.
-An out-of-range address, or no XBN loaded at all, is a silent no-op.</p>
+An out-of-range address, or no XBN loaded at all, does nothing.</p>
 <h3 id="the-int-hook-is-the-50hz-frame-interrupt">The #int hook is the 50Hz frame interrupt</h3>
 <p><em>Settled.</em> An extern's interrupt entry point runs once per frame, timed by the
 interpreter's own vertical-blank interrupt - there is no author-selectable
@@ -396,7 +395,7 @@ interpreters replace it with the definite form, giving "El palo".</p>
 the messages that use it, or supply your own wording in the message
 rather than relying on the substitution to adjust the article.</p>
 <h3 id="enclitic-pronouns-are-not-implemented">Enclitic pronouns are not implemented</h3>
-<p><em>May change.</em> Verbs ending -LO, -LA, -LOS or -LAS do not inject a pronoun token, so a
+<p><em>May change.</em> Verbs ending -LO, -LA, -LOS or -LAS do not add a pronoun, so a
 player typing <code>COGELO</code> does not get the "it" the verb is carrying. Flag
 53 bit 2, the V3 bit that suppresses enclitics, consequently has nothing
 to suppress.</p>

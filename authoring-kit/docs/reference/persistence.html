@@ -11,8 +11,8 @@
 <h1 id="what-survives-what">What survives what</h1>
 <p>What happens to each piece of game state at a <code>RESTART</code>, a <code>LOAD</code> or
 <code>RAMLOAD</code>, a move to another part, a cutscene, <code>END</code> answered with play
-again, and a fresh boot. <code>RESTART</code> is the per-move re-entry into the
-response loop, not a reset; <code>END</code> answered with play again starts the
+again, and a fresh boot. <code>RESTART</code> goes back to the start of
+process 0 each move, not a reset; <code>END</code> answered with play again starts the
 game over.</p>
 <h2 id="the-table">The table</h2>
 <table>
@@ -204,15 +204,15 @@ game over.</p>
    without first restoring the built-in font or arrow. With neither file,
    whatever was installed stays. Only <code>GFX 0 16</code> and <code>MOUSE 0 5</code> always
    reach a known font and shape.</li>
-<li><code>LOAD</code> leaves an extern's bank memory exactly as it was, so a value
+<li><code>LOAD</code> leaves an extern's own memory exactly as it was, so a value
    kept there no longer agrees with the restored flags. Keep anything
    that must agree in a flag or in the extern state area. See
    <a href="../externs.html#save-and-load">Externs</a>.</li>
 </ol>
 <p>Other things that end state:</p>
 <ul>
-<li>A cutscene snapshots the visible picture and its palette and restores
-  both when it ends; the hidden back surface is not kept.</li>
+<li>A cutscene saves the visible picture and its palette and restores
+  both when it ends; the hidden screen is not kept.</li>
 <li><code>GFX n 12</code> stops a colour cycle, and so does <code>EXIT</code> with a non-zero
   value.</li>
 <li><code>SFX n 5</code> stops every effect, releases both reservations and resets

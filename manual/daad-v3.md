@@ -15,8 +15,8 @@ it, and the V3 features below are simply available.
   other condacts, where the second parameter is taken from a flag rather
   than written literally.
 - **`GETKEY`** as a keyword of its own, waiting for a keypress.
-- **`XMES`** as a native 3-byte opcode rather than a 4-byte `EXTERN`
-  call with a MALUVA vector behind it. See
+- **`XMES`** as a native 3-byte condact rather than a 4-byte `EXTERN`
+  call to MALUVA. See
   [Limits](reference/limits.md) for what XMESSAGE and XMES cost.
 - **The flag 53 attribute bits**, below.
 
@@ -47,7 +47,7 @@ a whole value, such as `EQ 53 n`. Either changes behaviour under V3; see
 [Flag 53 bit 1 and the alternative attribute bank](#flag-53-bit-1-and-the-alternative-attribute-bank).
 
 The starter game that ships with the kit passes all three checks, and
-compiles byte-identically in either dialect apart from the version byte
+compiles byte-identically in either version apart from the version byte
 in its header.
 
 ## Flag 53 bit 1 and the alternative attribute bank
@@ -63,15 +63,15 @@ which it does not touch under V2. A game that reads flag 53 as a whole
 value - `EQ 53 n` rather than `HASAT` - sees different numbers even if
 it never writes the flag.
 
-The bank switch is gated on the database being version 3. Under version
+The bank switch only happens in a version 3 database. Under version
 2 the interpreter never looks at flag 53 bit 1, so a version 2 game is
 free to use flag 53 as scratch.
 
-## The version 3 opcodes
+## The version 3 condacts
 
-Opcodes 120 (`XMES`), 122 (`INDIR`) and 124 (`SETAT`) are live only when
+Condacts 120 (`XMES`), 122 (`INDIR`) and 124 (`SETAT`) are live only when
 the database header says version 3. In a version 2 database they raise
-runtime error 5. The compiler will not emit them into a version 2
+runtime error 5. The compiler will not produce them in a version 2
 database in the first place, so ordinary authoring never reaches that
 error - it matters only if you are producing DDBs by some other route.
 
@@ -81,7 +81,7 @@ Add `SET DAADVER=2` to your game's `<GAME>.CFG`. Blank, or `3`,
 compiles version 3. The setting covers the main game and every
 `PART<n>\` together, and any other value stops the build.
 
-**Every part the same dialect.** A
+**Every part the same version.** A
 [multi-part game](multi-part-games.md) must compile all its parts to the
 same version, because a part switch reloads a header while the flags
 carry across.

@@ -400,7 +400,7 @@ waits for a key before closing the window so you can read it.
 | `ERROR: CSpect not found at <path>` | CSpect is not installed there. Install it in `tools\CSpect\`, or set `CSPECTDIR` in `CONFIG.local.BAT` to the folder you have it in. |
 | `ERROR: <program> not found - CSpect needs mono on Linux (sudo apt install mono-devel), or set CSPECTCMD in CONFIG.local.BAT` | Linux only: mono is missing. |
 | `ERROR: the debugger needs CSpect 4.0 or later - found <version> in <folder>` | Install CSpect 4.5.9.0 or later. |
-| `WARNING: CSpect <version> is older than 4.5.9.0 - NextDAAD needs 4.5.9.0 or later and may misbehave` | The debugger starts, but the interpreter reads Next registers with `NEXTREG A,n` and draws with the zxnDDMA blitter, which this CSpect may lack. Install CSpect 4.5.9.0 or later. |
+| `WARNING: CSpect <version> is older than 4.5.9.0 - NextDAAD needs 4.5.9.0 or later and may misbehave` | The debugger starts, but the interpreter uses Next hardware features that this CSpect may lack. Install CSpect 4.5.9.0 or later. |
 | `WARNING: could not read the CSpect version - NextDAAD needs CSpect 4.5.9.0 or later` | The version could not be read. Use CSpect 4.5.9.0 or later. |
 | `ERROR: could not read the CSpect version in <folder> - the debugger needs CSpect 4.0 or later` | The version of `CSpect.exe` could not be read, and the folder lacks the files CSpect 4.0 brings. The debugger itself needs CSpect 4.0 or later, and the game needs 4.5.9.0 or later: install that. |
 | `note: could not read the CSpect version - assuming 4.0 or later` | Not an error. The version could not be read, but the folder has the files CSpect 4.0 brings. The debugger carries on. |

@@ -241,7 +241,7 @@ chose: a DDB pointer is 16 bits, so 65536 is every distinct position one
 can name. Format 2 points at its texts from inside the game logic with
 offsets into the text region, which is how the text gets a 64K of its
 own.</p>
-<p>A file over 64K takes up to four extra 16K memory banks while it runs;
+<p>A file over 64K takes up to 64K of extra memory while it runs;
 a multi-part game switches between parts of any size - see
 <a href="../multi-part-games.html">Multi-part games</a>.</p>
 <p>Databases for the classic ZX targets carry pointers counted from $8400,
@@ -258,7 +258,7 @@ descriptions, help text, endgame text) to XMESSAGE first.</p>
 <h2 id="xmessage-xmes">XMESSAGE / XMES</h2>
 <p>XMESSAGE (adds a trailing newline) and XMES (does not) print text
 stored externally in <code>0.XMB</code>, a file ndrc writes during compilation
-whenever your DSF uses either condact (staged into <code>RELEASE\&lt;GAME&gt;\DATA\</code>
+whenever your DSF uses either condact (copied into <code>RELEASE\&lt;GAME&gt;\DATA\</code>
 automatically - see below). Two limits to know:</p>
 <ul>
 <li><strong>No per-call length limit on this target.</strong> The DAAD manual gives
@@ -278,15 +278,15 @@ automatically - see below). Two limits to know:</p>
   leans heavily on XMESSAGE should watch its total external-text
   volume, not just individual message length.</li>
 </ul>
-<p><code>0.XMB</code> is staged into <code>RELEASE\&lt;GAME&gt;\DATA\</code> automatically, right after
+<p><code>0.XMB</code> is copied into <code>RELEASE\&lt;GAME&gt;\DATA\</code> automatically, right after
 <code>GAME.DDB</code>, whenever your DSF uses XMESSAGE or XMES. ndrc writes <code>0.XMB</code>
-into your game folder during the DDB compile step; <code>lib\build.ps1</code>
+into your game folder during the DDB compile step; the build
 then moves it to <code>RELEASE\&lt;GAME&gt;\DATA\0.XMB</code> (or
 <code>RELEASE\&lt;GAME&gt;\DATA\PART&lt;n&gt;\0.XMB</code> for a
 part - see <a href="../multi-part-games.html">Multi-part games</a>), where it must
 sit alongside <code>GAME.DDB</code> on the SD card - without it, XMESSAGE/XMES
-would silently no-op at runtime rather than failing loudly. A DSF with
-no XMESSAGE/XMES calls produces no <code>0.XMB</code>, and the build stages none.</p>
+would silently print nothing at runtime rather than failing loudly. A DSF with
+no XMESSAGE/XMES calls produces no <code>0.XMB</code>, and the build copies none.</p>
 <h2 id="gamexbn">GAME.XBN</h2>
 <p>An <a href="../externs.html">extern</a> binary is capped at <strong>16384 bytes (16K)</strong>,
 header included - a size larger than that on disk is rejected at boot
@@ -299,7 +299,7 @@ returned length always matches what actually landed in the buffer. See
 <h2 id="hint-files-gamehnt">Hint files (GAME.HNT)</h2>
 <p>The <a href="../extern-collection.html#hints-a-hint-book-on-the-card">hints extern</a>'s packed hint file holds up to <strong>256
 topics</strong> (numbered 0-255), up to <strong>255 levels per topic</strong>, and up to
-<strong>64KB of hint text</strong> in total across the whole file - <code>hintpack.ps1</code>
+<strong>64KB of hint text</strong> in total across the whole file - the build
 enforces all three at build time. The progress file <code>GAME.HPR</code> is a
 fixed 256 bytes, one per topic. These are the hints module's own caps,
 separate from the DDB and XMESSAGE budgets above; hint text costs the

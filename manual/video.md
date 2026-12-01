@@ -5,8 +5,8 @@ NextDAAD's own NXV format.
 
 Drop a video source in your game folder's `VIDEO\`, named by video
 number. `VIDEO\001.mp4` is encoded by the build to `VIDEO\001.vid` and
-staged as `RELEASE\<GAME>\DATA\001.VID`; a pre-encoded `VIDEO\001.vid` with no `.mp4` beside
-it is staged as it is. `.mkv` sources are accepted the same way, with
+copied to `RELEASE\<GAME>\DATA\001.VID`; a pre-encoded `VIDEO\001.vid` with no `.mp4` beside
+it is copied as it is. `.mkv` sources are accepted the same way, with
 the same numeric naming (`VIDEO\001.mkv`).
 
 Your game plays one with `GFX n 13` (play once) or `GFX n 14` (loop
@@ -18,8 +18,8 @@ until any key), where `n` is the video number - `GFX 3 13` plays
 In a [multi-part game](multi-part-games.md), `PART<n>\NNN.VID` shadows
 the root copy for that part only.
 
-**Video needs a 2MB Next.** Playback works through a large pool of RAM
-banks, and while a clip plays it takes 80K more for a third screen (see
+**Video needs a 2MB Next.** Playback needs a large amount of memory,
+and while a clip plays it takes 80K more for a third screen (see
 [Memory](#memory)). A 1MB machine does not have the room.
 
 **Video needs real hardware to judge.** The player reads the card
@@ -38,8 +38,8 @@ and overrule it when you want to.
 
 ## Shapes
 
-An NXV file is fully self-describing - there is nothing to select at
-the DSF level. A clip is encoded to a *shape*, a width and a height in
+An NXV file is fully self-describing - there is nothing to select in
+your source. A clip is encoded to a *shape*, a width and a height in
 pixels. Five preset shapes ship:
 
 | Preset | Shape | On screen | Displayed aspect | Character |
@@ -544,7 +544,7 @@ whichever you prefer.
 **There is a floor.** One frame may carry at most 3072 sound bytes, so
 15625 Hz stereo needs 10.17 fps or more. The encoder refuses an encode
 below the floor and names the remedy - raise the frame rate. A few
-rates leave no room in a frame for the player's own marker bytes; the
+rates do not fit the file's frame layout; the
 encoder refuses those too, naming the nearest rates that work.
 
 **Your footage is retimed for you.** Almost no source material is 25p:
@@ -1034,12 +1034,12 @@ slower card a clip right at that limit may show late frames.
 
 Every clip this kit encodes, compressed or uncompressed, is read
 straight from the card as it plays, a section at a time, while its
-sound plays from a ring in RAM. The sound sets the clock: each section
+sound plays from a buffer in memory. The sound sets the clock: each section
 is due when the sound before it has played, and the sound never waits
 for a picture.
 
 The player paints each picture on one of three Layer 2 screens that is
-not showing, then switches the display to it at a raster point it
+not showing, then switches the display to it at a moment it
 chooses, so no picture is ever seen half drawn. A compressed picture is
 painted over the screen that showed the picture three before it and
 changes only what differs from that one. A picture that is not ready
@@ -1052,29 +1052,28 @@ puts music and looping effects back when it ends - see
 [Audio](audio.md#two-sample-channels).
 
 **Automatic picture restore.** When a cutscene ends, the player puts
-the screen back by itself: the visible picture surface AND its palette
-are snapshotted before the video starts and restored before the screen
-is re-shown - no post-video redraw is needed (the starter's MOVIE verb
-is just the play). Details worth knowing: the hidden back surface is
-NOT preserved (its contents are undefined after a video - only matters
-if a game draws there directly), the snapshot reserves a few memory
-banks per session (see [Memory](#memory): the picture cache is emptied
-first if the pool is short; a 1MB machine is outside video support
+the screen back by itself: the picture on screen AND its palette
+are saved before the video starts and restored before the screen
+is shown again - no post-video redraw is needed (the starter's MOVIE verb
+is just the play). Details worth knowing: the hidden screen is
+NOT kept (whatever was drawn there with `GFX n 4` is lost after a
+video), the saved copy takes some memory (see [Memory](#memory): the
+picture cache is emptied first if memory is short; a 1MB machine is outside video support
 entirely), and a text-only game with the picture layer hidden pays nothing. A full
 redescribe (`CLS` then `RESTART`, the starter's REEL verb) remains a
 scene-change choice when the story moves on - a choice, not a
 necessity.
 
-**Contiguity.** Videos are read from the SD card at a rate that assumes
-the file is reasonably contiguous. A heavily fragmented file refuses
-to play: the ceiling is 8 fragments for a clip read off the card live,
+**Fragmented files.** Videos are read from the SD card at a rate that assumes
+the file is stored in one piece, or close to it. A heavily fragmented file refuses
+to play: the ceiling is 8 pieces for a clip read off the card live,
 which includes every clip this kit encodes.
 Defragment the card (or re-copy the file to a freshly formatted card)
 if a video will not start or stutters.
 
 ## Memory
 
-Video needs a 2MB Next. While a clip plays it holds a set of RAM banks
+Video needs a 2MB Next. While a clip plays it holds memory
 for reading ahead, a copy of the picture that was on screen (put back
 when the clip ends), and, for every clip this kit encodes, 80K for a
 third screen, which is what makes playback tear-free.

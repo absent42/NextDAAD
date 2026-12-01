@@ -1,10 +1,10 @@
 # Fonts
 
 A custom font is a `FONT.CHR` file dropped into your game folder - not in
-`IMAGES\` - staged to the release untouched and installed in place of
+`IMAGES\` - copied to the release untouched and installed in place of
 the built-in font at boot. Up to nine further numbered variants can sit
 beside it and be switched from your source while the game runs. The
-build stages them into the game's `DATA\` folder.
+build copies them into the game's `DATA\` folder.
 
 Custom fonts are optional. With no `FONT.CHR` the built-in font plays.
 
@@ -122,13 +122,13 @@ ever reaches part of it:
 In practice a 768-byte classic charset covers everything a typical DAAD
 game prints. Glyphs 16 to 31, 128 to 159 and 160 to 255 are reachable
 only through the routes above, and keep the built-in font's originals
-unless your `FONT.CHR` supplies the full 2048 bytes. **Glyphs 0 to 15 no
-print path reaches at all** - a `FONT.CHR` may define them, but nothing
+unless your `FONT.CHR` supplies the full 2048 bytes. **Glyphs 0 to 15 nothing
+printed ever reaches** - a `FONT.CHR` may define them, but nothing
 will ever draw them.
 
 ## Glyph 32 must stay blank
 
-Every cell the engine blanks - an untouched area, a row scrolled in,
+Every cell the interpreter blanks - an untouched area, a row scrolled in,
 anything not yet printed - is filled with glyph 32 at the ordinary
 default attribute: black paper, white ink, the same attribute a printed
 cell uses.
@@ -150,7 +150,7 @@ folder: `FONT1.CHR` to
 `FONT9.CHR` (ready-made, or converted from `FONT1.ch8` to `FONT9.ch8` as
 above). Nothing on disk selects one - `GFX n 16` in your source installs font `n` while the game runs. `GFX 3 16` switches to
 `FONT3.CHR`; `GFX 0 16` returns to the base. A missing or wrong-size
-file is a silent no-op: whatever font is currently installed stays, and
+file does nothing: whatever font is currently installed stays, and
 the game plays on.
 
 A font switch **restyles every character already on screen**, instantly
@@ -164,7 +164,7 @@ surprise you.
 In a [multi-part game](multi-part-games.md), a `PART<n>\FONT.CHR` (and
 likewise `PART<n>\FONT1.CHR` to `PART<n>\FONT9.CHR`) gives that part its
 own font, falling back to the root file of the same number if the part
-ships none. It is staged with the rest of that part's assets - there is
+ships none. It is copied with the rest of that part's files - there is
 nothing to configure.
 
 A part switch reinstalls the base font: it looks for `FONT.CHR` (in the

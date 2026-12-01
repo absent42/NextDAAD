@@ -17,7 +17,7 @@ restores the default, picture on top. With the text layer on top,
 `PAPER 227` lets the picture show through wherever it is used, so a
 full-frame picture needs no hole cut into it and the same artwork works
 under any text layout - no per-window arithmetic against the picture,
-unlike the hole-punching route above. Both routes remain valid: holes
+unlike the hole-cutting route in [Pictures](pictures.md#transparency). Both routes remain valid: holes
 in the artwork are still the right answer when the picture should stay
 on top of a window instead of behind it (a status bar or graphic border
 you don't want text drawn over, for instance).
@@ -41,7 +41,7 @@ you don't want text drawn over, for instance).
   window's colours inverted (paper and ink swapped), so a window whose
   paper is 227 draws its cursor with ink 227 - a see-through cursor
   block over whatever glyph shape it lands on, visible over the
-  picture only when the text layer is on top (`GFX 1 17`, see sub 17) -
+  picture only when the text layer is on top (`GFX 1 17`, see [Layer order and text width](#layer-order-and-text-width)) -
   see [Parser cursor](#parser-cursor) for a cursor with its own colours.
 
 **Where there is nothing to show through, you get the border colour.**
@@ -60,7 +60,7 @@ on what has been drawn:
   positioned pictures on a cleared screen, transparent paper shows the
   border colour too.
 
-**Legibility over artwork is yours to solve.** with `GFX 1 17` ink now sits over whatever
+**Legibility over artwork is yours to solve.** With `GFX 1 17`, ink sits over whatever
 the picture happens to be doing at that spot, and that varies per
 picture. Three approaches work and none needs anything from the
 interpreter: keep a strip of solid paper where text must always be
@@ -80,7 +80,7 @@ grid, which spans rows 4 to 27 and columns 8 to 71. `WINAT 4 8` with
 what the numbers mean. What it colours here is everything outside the
 artwork and the text.
 There is no classic border on this target - the text layer covers the
-whole display, edge to edge, and the old ULA screen is switched off
+whole display, edge to edge, and the classic Spectrum screen is switched off
 underneath it - so the interpreter colours the area the picture and the
 text do not reach instead. The result on screen is the one you expect.
 
@@ -91,15 +91,15 @@ cleared screen).
 
 ## Layer order and text width
 
-Sub 17 composes the layer priority only - it never enables or disables
-Layer 2, so it cannot bring back a picture surface the game has hidden.
+`GFX n 17` sets the layer order only - it never shows or hides
+Layer 2, so it cannot bring back a picture the game has hidden.
 
 The layer order and the text width are game-owned state, like `INK`,
-`PAPER` and the window table: the game boots with the picture on top
+`PAPER` and your window settings: the game boots with the picture on top
 at 80x32, the interpreter never changes either afterwards, and both
 survive every picture operation, `RESTART`, `LOAD`, `RAMLOAD` and a move to another part - see
 [What survives what](reference/persistence.md#the-table).
-Because a same-width call is a no-op, issuing `GFX 1 18` unconditionally
+Because a call that keeps the current width does nothing, issuing `GFX 1 18` unconditionally
 in the init process is safe - it only does anything the first time.
 Order a width switch before video playback in the same response if both
 happen there: video playback is synchronous and preserves whichever
@@ -111,8 +111,8 @@ old width instead of the one the response is moving to.
 `GFX 1 18` switches the tilemap from 80x32 single-width text to 40x32
 double-width text - fewer, wider columns, for a game that wants larger
 glyphs at the cost of characters per line. `GFX 0 18` returns to 80x32.
-See the sub-command table below for the full switch behaviour (layout
-reset, style kept, game-owned, same-width no-op).
+See [Condacts on the Next](reference/condacts.md#gfx) for the full switch behaviour (layout
+reset, style kept, game-owned, same width does nothing).
 
 Author against your chosen width from the start, not as an afterthought:
 
@@ -133,8 +133,8 @@ Author against your chosen width from the start, not as an afterthought:
   immediately wiping it. `INK`, `PAPER` and `MODE` survive the switch;
   set them before it and the cleared screen already takes window 0's
   paper.
-- **Layer 2 hole-cutting moves with the width.** [Transparency](pictures.md#transparency)
-  above gives `left = column x 4, width = width x 4` against a 320-wide
+- **Layer 2 hole-cutting moves with the width.** The hole-cutting route
+  in [Pictures](pictures.md#transparency) gives `left = column x 4, width = width x 4` against a 320-wide
   picture, because one 80-column text cell is 4 picture pixels wide. A
   40-column cell is double that: 8 picture pixels wide in the same
   320-wide picture modes, so a hole for a 40-column window uses `column
@@ -166,7 +166,7 @@ range, 16-255, left to right in numeric order - read a cell's number
 straight into `INK`, `PAPER` or `BORDER`.
 
 **0 to 15 are the classic Spectrum colours**, unchanged: 0 to 7 are the
-eight ULA colours in the usual `INK`/`PAPER` order, and 8 to 15 are the
+eight classic Spectrum colours in the usual `INK`/`PAPER` order, and 8 to 15 are the
 same eight again, bright.
 
 **16 to 255 are the standard Next colour of that same number** - the
@@ -205,7 +205,7 @@ A few worked examples: 224 is full red (`7,0,0`), 28 is full green
 works out to pure blue by the same arithmetic, but 3 is inside 0 to 15,
 so it reads as the classic colour it already was rather than as blue -
 every value below 16 keeps its classic meaning regardless of what the
-`RRRGGGBB` arithmetic would say about that same byte; only 16 and above
+`RRRGGGBB` arithmetic would say about that same number; only 16 and above
 are decoded this way.
 
 Because blue only has two bits, the same thing is true of every pure
@@ -234,7 +234,7 @@ slightly different magenta.
 ## Parser cursor
 
 The cursor the player types at is an inverse block by default: the cell
-at the insertion point in the window's colours swapped. Subs 22 to 26
+at the insertion point in the window's colours swapped. `GFX n 22` to `GFX n 26`
 change it, and all five are game-owned state like the layer order: set
 them once and they survive a width switch and everything in
 [What survives what](reference/persistence.md#the-table). They are not
@@ -256,13 +256,13 @@ What is drawn:
 "Cursor colours" are the window's ink and paper swapped, except that a
 glyph after the text uses them unswapped, so `GFX 95 22` alone gives the
 underscore-in-text-colour of the PC, HTML and ZX interpreters. Any
-component set with 24 or 25 replaces the window-derived one wherever the
-cursor draws. A tile cell holds one glyph, so on a character the glyph
+colour set with `GFX n 24` or `GFX n 25` replaces the window-derived one wherever the
+cursor draws. A text cell holds one glyph, so on a character the glyph
 is never drawn over it; the character shows in the cursor colours
 instead. In an upper-charset window (`MODE 1` or `#g`) the character
 under the cursor is shown shifted, as it was typed.
 
-Paper 25 takes 227 too, for a cursor that is transparent over a
+`GFX n 25` takes 227 too, for a cursor that is transparent over a
 picture the same way `PAPER 227` is - but it only floats visibly over
 the art when the text layer is on top (`GFX 1 17`, see
 [Layer order and text width](#layer-order-and-text-width));

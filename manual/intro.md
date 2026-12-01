@@ -105,7 +105,7 @@ between, give the pictures one shared palette. A fade has no such
 constraint.
 
 **Width changes.** Between a 320-wide and a 256-wide slide only `CUT` and
-`FADE` are allowed, since the other transitions copy between two surfaces
+`FADE` are allowed, since the other transitions copy between two pictures
 of the same shape. The first slide arrives from nothing, so it too takes
 `CUT` or `FADE`.
 
@@ -237,7 +237,7 @@ file that will not open plays silence. Only a missing, unreadable or
 refused `nextdaad.nex` is fatal, since there is then no game to start: a
 failure opening the file or reading its header shows `E9 nextdaad.nex`
 in white on a magenta bar across the top of a black screen; a card
-failure once the file's banks have started
+failure once the file has started
 loading instead stops on a plain magenta border with no message. If a
 show misbehaves, check the build output first: every compile error names
 its line in `INTRO.TXT`.

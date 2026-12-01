@@ -5,9 +5,9 @@ it, reading its position and buttons, and installing your own pointer
 artwork in place of the default arrow.
 
 A custom pointer is a `POINTER.SPR` file dropped into your game folder,
-staged to the release untouched. Up to nine further numbered variants
+copied to the release untouched. Up to nine further numbered variants
 can sit beside it and be switched from your source while the game runs.
-The build stages them into the game's `DATA\` folder. This is optional - with no `POINTER.SPR` the default arrow plays.
+The build copies them into the game's `DATA\` folder. This is optional - with no `POINTER.SPR` the default arrow plays.
 
 The pointer moves over the whole 320x256 display, border included, in
 both picture modes; `RESETMS` parks it at the display's centre. Its tip
@@ -29,7 +29,7 @@ leaves the pointer where it was.
 
 Put a `POINTER.SPR` in your game folder and the interpreter installs it
 into hardware sprite slot 0 in place of the default arrow. The next
-`MOUSE 1` (`SHOWMS`) in your game picks it up automatically; no source
+`MOUSE n 1` (`SHOWMS`) in your game picks it up automatically; no source
 changes are needed.
 
 Classic `.PTR` pointer files are not supported: DOS DAAD loads their
@@ -58,7 +58,7 @@ that appears; there is no pointer palette to load or match.
   opaque colour.
 
 The **hotspot is pixel (0,0)**, the pattern's top-left corner, so draw
-the business end of your pointer there. `MOUSE 6` and `MOUSE 7` shift
+the business end of your pointer there. `MOUSE n 6` and `MOUSE n 7` shift
 the hotspot within the bitmap if you want it elsewhere - see
 [Condacts on the Next](reference/condacts.md#mouse).
 
@@ -66,15 +66,15 @@ the hotspot within the bitmap if you want it elsewhere - see
 
 `POINTER.SPR` is shape 0, the base. Nine more can sit beside it in the
 game folder: `POINTER1.SPR` to `POINTER9.SPR`. `MOUSE n 5` (`POINTERMS`)
-installs shape `n` and re-arms hardware sprite slot 0: `MOUSE 3 5`
+installs shape `n` in hardware sprite 0: `MOUSE 3 5`
 switches to `POINTER3.SPR`; `MOUSE 0 5` returns to the base. It lays the
 built-in arrow down first and only then looks for `POINTER.SPR`, so
 shape 0 always reaches a known shape even after a numbered shape has
 replaced it - `POINTER.SPR` if your game ships one, the built-in arrow
-if it does not. A missing or wrong-size file is a silent no-op: whatever
+if it does not. A missing or wrong-size file does nothing: whatever
 shape is currently installed stays, and the game plays on.
 
-The hotspot set by `MOUSE 6` (`DELTAXMS`) and `MOUSE 7` (`DELTAYMS`) is
+The hotspot set by `MOUSE n 6` (`DELTAXMS`) and `MOUSE n 7` (`DELTAYMS`) is
 **unchanged by a shape switch** - it stays wherever you last put it. If
 a new shape needs a different hotspot, set it again after selecting the
 shape.
@@ -115,7 +115,7 @@ check.
 
 The kit build does this for you: drop a 16x16 indexed PNG at
 `IMAGES\POINTER.png` (or `IMAGES\POINTER1.png` to `IMAGES\POINTER9.png`,
-for the numbered shapes above) and the build converts and stages it
+for the numbered shapes above) and the build converts and copies it
 automatically. The command above is for converting a pointer by hand,
 outside the kit. Either way, a ready-made `.SPR` in your game folder wins
 over a converted PNG of the same number, so keep only one source per

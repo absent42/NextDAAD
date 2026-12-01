@@ -41,7 +41,7 @@ page covers what is particular to the Next.</p>
 <tr>
 <td>28</td>
 <td>System</td>
-<td>The only byte of the default attribute bank the interpreter leaves free; DAAD Ready's TEST.DSF and the kit's STARTER.DSF both use it, so check before you do.</td>
+<td>The only flag of the default attribute bank the interpreter leaves free; DAAD Ready's TEST.DSF and the kit's STARTER.DSF both use it, so check before you do.</td>
 </tr>
 <tr>
 <td>29</td>
@@ -105,7 +105,7 @@ writing parser state, and a game that stores its own data there will
 see it overwritten whenever a sentence references a second object.</p>
 <p>Keep your own data in flags 64-255 (minus any an extern you ship
 claims). If you are bit-packing booleans with <code>SETAT</code> under the
-default attribute bank, flag 28 is the only byte in that bank the
+default attribute bank, flag 28 is the only flag in that bank the
 interpreter leaves free - and both DAAD Ready's TEST.DSF convention
 and the kit's own STARTER.DSF already claim it, so check before
 building on it.</p>
@@ -120,7 +120,7 @@ that location.</p>
 its location, weight, container and wearable state and attributes in
 flags 54-59, as after <code>GET</code> or <code>WHATO</code>. Read the object from flag 51,
 which the original ZX interpreter and jDAAD also set on every pass.</p>
-<p>Flag 50 is a plain global. After <code>PROCESS n</code>, where process n ran a
+<p>Flag 50 is shared by every process. After <code>PROCESS n</code>, where process n ran a
 <code>DOALL</code> of its own, flag 50 holds that <code>DOALL</code>'s location. Do not carry
 a value in flag 50 across a <code>PROCESS</code> call.</p>
 <h3 id="flags-29-and-62-describe-this-machine">Flags 29 and 62: describe this machine</h3>

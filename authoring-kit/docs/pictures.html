@@ -15,7 +15,7 @@ drawing, palettes and colour cycling are in <a href="picture-effects.html">Pictu
 <h2 id="where-pictures-go">Where pictures go</h2>
 <p>Put your artwork in your game folder's <code>IMAGES\</code>, named by DAAD picture
 number: <code>001.png</code>, <code>002.png</code>, and so on. <code>BUILD.BAT</code> converts each one
-and stages it in <code>RELEASE\&lt;GAME&gt;\DATA\</code> under the same number. Your game shows it with
+and writes it to <code>RELEASE\&lt;GAME&gt;\DATA\</code> under the same number. Your game shows it with
 the ordinary <code>PICTURE</code> and <code>DISPLAY</code> condacts - nothing about drawing a
 picture is Next-specific.</p>
 <p><code>IMAGES\DAAD.png</code> is the exception: it is the title screen rather than a
@@ -124,7 +124,7 @@ every picture carries its own palette - so do not put palette files in
 <code>IMAGES\</code>.</p>
 <p>Either route works. The indexed PNG is the one to reach for by default,
 because the build audits the palette of everything it converts and tells
-you what it found. A ready-made file is staged untouched, so it only
+you what it found. A ready-made file is copied untouched, so it only
 gets that check if it is uncompressed, and a compressed one cannot be
 checked at all.</p>
 <h2 id="transparency">Transparency</h2>
@@ -195,8 +195,7 @@ its own X and Y, so its hole is counted from the picture's own top-left
 corner. Work out <code>left</code> and <code>top</code> as above - for a picture in the
 256x192 mode, taking 8 off the column and 4 off the row first - then
 subtract the picture's X from <code>left</code> and its Y from <code>top</code>. A floating
-picture has X and Y of 0 in its header and sits at its window's corner,
-so subtract the window's corner instead: <code>left = (column - window
+picture sits at its window's corner, so subtract the window's corner instead: <code>left = (column - window
 column) x 4</code>, <code>top = (row - window row) x 8</code>. In 40-column mode a
 column is 8 pixels, not 4, and the 256x192 inset is 4 columns, not 8.</p>
 <p><strong>The colour has to be in slot 255.</strong> Only that slot is transparent. The
@@ -290,7 +289,7 @@ pixels tall, and 4 wide in an 80-column game or 8 wide in a 40-column
 game. A floating picture larger than the window is cut to the window.
 In a 256-wide game the window corner can sit outside the picture area
 (it is inset by 32 pixels), so a floating picture in a window that
-reaches the border loses its top-left strip. An armed position override
+reaches the border loses its top-left strip. A position set with <code>GFX x 8</code> or <code>GFX y 15</code>
 (below) turns the cut to the window off.</p>
 <h3 id="making-one">Making one</h3>
 <p>Put a sidecar beside the PNG: <code>IMAGES\012.txt</code> for <code>IMAGES\012.png</code>.
@@ -324,8 +323,8 @@ mode=256         ; optional, 256 or 320
   plain pictures and titles.</li>
 </ul>
 <p>A picture you have already converted can be dropped in as <code>NNN.NX3</code>
-(or <code>NNN.NX3.ZX0</code> / <code>NNN.N3Z</code>). The kit stages it as it is after
-checking the header (magic, version 1, mode 0 or 1, raw length 16 + 512 +
+(or <code>NNN.NX3.ZX0</code> / <code>NNN.N3Z</code>). The kit copies it as it is after
+checking the header (file signature, version 1, mode 0 or 1, raw length 16 + 512 +
 width x height) and that its mode matches the game's. See
 <a href="reference/picture-format.html">Picture format</a> for the file layout.</p>
 <h3 id="how-it-draws">How it draws</h3>
@@ -343,8 +342,8 @@ what is on screen and does not clear anything else. Three consequences:</p>
   sidecar with <code>at=0,0</code>, with <code>mode=</code> set if no ordinary picture fixes the
   mode) so showing a new location leaves the frame
   alone.</li>
-<li><code>GFX n 2</code> swaps the surfaces and shows the other one whole, so it also
-  reveals anything else the back surface holds.</li>
+<li><code>GFX n 2</code> swaps the visible and hidden screens, so it also reveals
+  anything else drawn on the hidden screen.</li>
 </ul>
 <h3 id="splitting-the-palette">Splitting the palette</h3>
 <p>A Layer 2 picture is 256 colours and every positioned picture shares the
@@ -370,21 +369,21 @@ picture file:</p>
   game or 0 to 39 in a 320 game. For finer X, put the position in the
   sidecar.</li>
 <li><code>GFX y 15</code> sets the Y position to <code>y</code> pixels.</li>
-<li>Either one arms the override and an axis you did not set is 0.
+<li>Either one sets the override and an axis you did not set is 0.
   Both apply to the next <code>DISPLAY 0</code> only, then clear. They apply to
   fixed pictures, floating pictures and ordinary pictures alike, and an
   ordinary picture drawn this way is drawn at its full size and takes
   the whole palette.</li>
 <li>A position that runs off the screen is clipped to the screen, not
   refused.</li>
-<li><code>GFX n 27</code> cancels an armed override without drawing. Any <code>DISPLAY</code> of
+<li><code>GFX n 27</code> cancels a pending override without drawing. Any <code>DISPLAY</code> of
   a number other than 0 cancels it too. <code>RESTART</code>, <code>LOAD</code> and a move to
   another part do NOT cancel it, so cancel with <code>GFX n 27</code> if a game could
-  get that far with one armed.</li>
+  get that far with one pending.</li>
 <li>The parameter takes indirection like any other, so a flag can hold the
   position: <code>GFX @10 8</code>.</li>
 </ul>
-<p><code>GFX n 7</code> clears both Layer 2 surfaces, the front and the back, in one
+<p><code>GFX n 7</code> clears both the visible and the hidden screen in one
 call. It is the same as <code>GFX n 5</code> followed by <code>GFX n 6</code>, and <code>n</code> is
 ignored. Use it to clear positioned art before a screen with no frame.</p>
 <h3 id="corners-and-limits">Corners and limits</h3>
@@ -394,9 +393,9 @@ ignored. Use it to clear positioned art before a screen with no frame.</p>
   pictures is built to one mode, so do not plan on mixing modes in one,
   but a picture of the wrong mode does not leave a half-drawn screen. While drawing into the buffer
   (<code>GFX n 4</code>), a picture of the other mode is skipped, since the hidden
-  surface cannot change mode.</li>
+  screen cannot change mode.</li>
 <li>In buffer mode (<code>GFX n 4</code>), a positioned <code>DISPLAY 0</code> draws to the
-  hidden surface, and its palette range changes only the hidden palette,
+  hidden screen, and its palette range changes only the hidden palette,
   so nothing shows until <code>GFX n 0</code> or <code>GFX n 2</code>.</li>
 <li>A tall positioned picture may tear for one frame, with its upper part
   showing before the lower part. The colours of its palette range also
@@ -411,7 +410,7 @@ ignored. Use it to clear positioned art before a screen with no frame.</p>
   still be shown. A positioned picture is then drawn at <code>PICTURE</code> time,
   with the window and override as they are then, and a plain picture
   under an override draws as a plain picture: the override is not
-  applied and the next <code>DISPLAY 0</code> spends it.</li>
+  applied and the next <code>DISPLAY 0</code> uses it up.</li>
 </ul>
 <h2 id="title-screens">Title screens</h2>
 <p>Ship <code>IMAGES\DAAD.png</code> and the game shows it at cold boot, over the
@@ -427,7 +426,7 @@ in a <a href="multi-part-games.html">multi-part game</a>.</p>
 <p>For a slideshow with music instead of a single picture, see <a href="intro.html">Loader
 intro</a>; a game may ship both.</p>
 <h2 id="already-converted-artwork">Already-converted artwork</h2>
-<p>Picture files converted elsewhere are staged untouched - the build does
+<p>Picture files converted elsewhere are copied untouched - the build does
 not try to reconvert them.</p>
 <p><strong>Location pictures go in <code>IMAGES\</code></strong>, named by number exactly as the
 PNGs are: <code>001.NX2</code> for 320-wide art, <code>001.NXI</code> for 256-wide, or a
@@ -435,7 +434,7 @@ compressed <code>001.NX2.ZX0</code>, <code>001.N2Z</code>, <code>001.NXI.ZX0</co
 positioned picture is <code>001.NX3</code>, or compressed <code>001.NX3.ZX0</code> or
 <code>001.N3Z</code>; the kit checks its header and mode first. If both
 a <code>001.png</code> and a ready-made <code>001.NX2</code> are there, the PNG conversion
-wins. If you have several forms of the same number, the one staged is
+wins. If you have several forms of the same number, the one copied is
 the one the interpreter would load first: <code>.NX2</code> forms, then <code>.NXI</code>,
 then <code>.NX3</code>, each compressed before uncompressed. Either way the build
 prints a note naming the file used and the files set aside. Two files of
@@ -447,11 +446,11 @@ loaded does not pass unnoticed.</p>
 <p><strong>The title screen goes in the game folder itself</strong>, not in <code>IMAGES\</code> -
 a ready-made <code>DAAD.NX2</code> or <code>DAAD.NXI</code>, or a compressed variant. An
 <code>IMAGES\DAAD.png</code> wins if you have both.</p>
-<p>Staged-as-is means the kit never saw your source art, so the palette
+<p>Copying as-is means the kit never saw your source art, so the palette
 audit is the only check these files get, and it can only read the
-uncompressed ones. A compressed file is staged unexamined.</p>
+uncompressed ones. A compressed file is copied unexamined.</p>
 <p><a href="reference/picture-format.html">Picture format</a> documents the file layout
-itself - what the palette bytes mean, what the loader refuses, and which
+itself - what the palette bytes mean, what the interpreter refuses, and which
 ZX0 variant to compress with - for anyone writing a converter or paint
 tool export.</p>
 </main>

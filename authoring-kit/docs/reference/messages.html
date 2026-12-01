@@ -69,7 +69,7 @@
 </tr>
 <tr>
 <td><code>WARNING: CSpect ... is older than 4.5.9.0 - NextDAAD needs 4.5.9.0 or later and may misbehave</code></td>
-<td>The CSpect found may lack <code>NEXTREG A,n</code> or the zxnDDMA blitter, which the interpreter uses. Install CSpect 4.5.9.0 or later.</td>
+<td>The CSpect found may lack Next hardware features the interpreter uses. Install CSpect 4.5.9.0 or later.</td>
 </tr>
 <tr>
 <td><code>WARNING: could not read the CSpect version - NextDAAD needs CSpect 4.5.9.0 or later</code></td>
@@ -227,7 +227,7 @@ reset or power-cycle to try again.</p>
 <tbody>
 <tr>
 <td><code>NextDAAD: RUNTIME ERROR - E&lt;n&gt;</code></td>
-<td>The engine hit a fault while running your game. The digit names it: 1 is an invalid location and 4 a nested <code>DOALL</code>, both covered in <a href="../porting.html">Porting</a>; 5 is a version 3 opcode in a version 2 database, see <a href="../daad-v3.html">DAAD V3</a>.</td>
+<td>The interpreter hit a fault while running your game. The digit names it: 1 is an invalid location and 4 a nested <code>DOALL</code>, both covered in <a href="../porting.html">Porting</a>; 5 is a version 3 condact in a version 2 database, see <a href="../daad-v3.html">DAAD V3</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -261,11 +261,11 @@ build carries on silently.</p>
 </tr>
 <tr>
 <td><code>VID NOBANK2</code></td>
-<td>Not enough free banks, even after emptying the picture cache.</td>
+<td>Not enough free memory, even after emptying the picture cache.</td>
 </tr>
 <tr>
 <td><code>VID SIZE?</code></td>
-<td>Too few free banks for a ring of the clip's size, even after emptying the picture cache.</td>
+<td>Not enough free memory to buffer a clip of this size, even after emptying the picture cache.</td>
 </tr>
 <tr>
 <td><code>VID FRAG?</code></td>
@@ -275,7 +275,7 @@ build carries on silently.</p>
 </table>
 <p>A sprite set that cannot start prints <code>SPR? nn</code>, where <code>nn</code> is a hex
 reason code - see <a href="ani-format.html#4-what-the-loader-refuses">ANI format</a>.</p>
-<p>A <code>GAME.XBN</code> the loader rejects prints a rejection marker on the boot
+<p>A <code>GAME.XBN</code> the interpreter rejects prints a rejection marker on the boot
 screen, and the game plays with externs off - see
 <a href="xbn-format.html#validation">XBN format</a>.</p>
 <h2 id="debugger">Debugger</h2>

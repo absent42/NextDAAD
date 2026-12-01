@@ -325,7 +325,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   module by its folder. The builder wires in its hooks and places its
   scratch RAM and saved state for you. See
   [Externs](externs.md#your-own-modules-in-a-subset).
-- **Parser cursor.** `GFX n 22` to `26` choose the cursor's glyph,
+- **Parser cursor.** `GFX n 22` to `GFX n 26` choose the cursor's glyph,
   blink and colours; the default inverse block is unchanged. Typing
   past what the input window can hold is now ignored instead of
   moving the line's start off the window. See [Graphics](screen-and-text.md#parser-cursor).
@@ -424,9 +424,9 @@ game behaves, how it builds, or what the kit gives you, it is here.
   scripted slideshow with captions, a credits crawl and AKY, streamed
   AY, stereo sampled or NextDAW music before the game. See [Loader
   intro](intro.md).
-- **Colour cycling and palette entries.** `GFX n 11` and `12` cycle a
+- **Colour cycling and palette entries.** `GFX n 11` and `GFX n 12` cycle a
   run of Layer 2 palette entries on the frame interrupt, PC/DOS style,
-  and `GFX n 9` and `10` set and read one entry through flags. A cycle
+  and `GFX n 9` and `GFX n 10` set and read one entry through flags. A cycle
   survives `RESTART` and video playback, stops on `LOAD`/`RAMLOAD`. See
   [Colour cycling and palette
   entries](picture-effects.md#colour-cycling-and-palette-entries).
@@ -444,7 +444,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
 
 ## 0.9.0 - 3 September 2026
 
-- **Animated sprites.** `GFX 19`, `20` and `21` start and stop sprite
+- **Animated sprites.** `GFX n 19`, `GFX f 20` and `GFX n 21` start and stop sprite
   sets packed by the kit from `IMAGES\SPRITES`; 8-bit and 4-bit sets,
   up to eight at once, cached after the first load. See
   [Animated sprites](sprites.md).
@@ -511,7 +511,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   width. The whole authoring pattern, including the Layer 2
   hole-cutting arithmetic at the new width, is in
   [40-column games](screen-and-text.md#40-column-games); the sub-command is
-  in the [GFX reference](screen-and-text.md#layer-order-and-text-width). `MOUSE 3`
+  in the [GFX reference](screen-and-text.md#layer-order-and-text-width). `MOUSE n 3`
   (`GETMS`)'s reported column clamps to 0-39 in 40-column mode instead
   of 0-79 - see [Mouse](mouse.md#mouse-sub-commands).
 - **NDRC v0.2.1`-cols=40` or `-cols=80`** sets the compiler's exported
@@ -771,8 +771,8 @@ game behaves, how it builds, or what the kit gives you, it is here.
   after switching part. See [Fonts](fonts.md).
 - `MOUSE n 5` (`POINTERMS`) now selects a pointer shape, where before
   the number did nothing. Shape 0 is the base pointer, and 1 to 9 are
-  `POINTER1.SPR` to `POINTER9.SPR`. The hotspot you set with `MOUSE 6`
-  and `MOUSE 7` is not disturbed by a shape change.
+  `POINTER1.SPR` to `POINTER9.SPR`. The hotspot you set with `MOUSE n 6`
+  and `MOUSE n 7` is not disturbed by a shape change.
 - The built-in mouse pointer is now a conventional arrow cursor. If
   your game ships no `POINTER.SPR`, `MOUSE 0 5` returns to it even
   after a numbered shape has been shown.
@@ -796,7 +796,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   and still come out as a solid block of the wrong colour.
 - Sound effects and samples can now play two at once. `SFX n 1` and
   `SFX n 2` pick a channel for you automatically, or you can reserve
-  one outright with the new sub-commands 11 to 16. See
+  one outright with the new sub-commands `SFX n 11` to `SFX n 16`. See
   [Audio](audio.md) for the full two-channel picture, including how a
   channel gets taken over when both are busy.
 - A sample's length is no longer limited by memory - files of any size

@@ -75,8 +75,8 @@ not end up on your card.
 ### Video from earlier kits
 
 Clips this kit has encoded from a `VIDEO\NNN.mp4` re-encode by
-themselves on the next build: the encoder's version is part of the
-cache key. Pre-encoded `.vid` files with no source beside them are used
+themselves on the next build: the build notices the encoder has
+changed. Pre-encoded `.vid` files with no source beside them are used
 as they are - compressed and uncompressed clips made by earlier kits
 still play, with the playback of the kit that made them. To get
 tear-free three-screen playback for one of those, encode it again from

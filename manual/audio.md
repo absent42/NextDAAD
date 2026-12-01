@@ -30,14 +30,14 @@ Compose in Arkos Tracker 3 and drop the `.aks` files into `AUDIO\`:
 `SFX n 8` stops music of either kind.
 
 **Compose for three PSGs - nine channels.** The Next's Turbo Sound has
-three AY chips, and the resident song player is built for exactly that
+three AY chips, and the song player is built for exactly that
 shape. A `.aks` written for one or two PSGs converts without complaint
 and then does not play at all: the interpreter checks the channel count
 as it loads and refuses anything but nine, so the `SFX` that selects it
-is silently a no-op. Nothing in the build catches this for you. Set the
+silently does nothing. Nothing in the build catches this for you. Set the
 song to 3 PSGs in Arkos Tracker and leave the channels you do not want
 empty - unused channels cost nothing and stay silent. (A streamed
-`STREAM_NNN.aks` is not restricted this way; the rule is the resident
+`STREAM_NNN.aks` is not restricted this way; the rule is the song
 player's.)
 
 **The song slot is 10208 bytes**, and a lot of real multi-channel tunes
@@ -88,7 +88,7 @@ pick for new samples.
 A stereo file keeps its two sides: the left side plays through the left
 output and the right side through the right. A mono file plays centred
 unless you pan it (see [Volume and pan](#volume-and-pan)). Stereo
-files cost more CPU than mono: roughly twice the per-frame copy work.
+files cost more CPU than mono: roughly twice the playback work each frame.
 
 **Samples and AY effects share one set of numbers.** `SFX n 1` looks for
 `NNN.WAV` first and falls back to the effects bank if there is no such
@@ -120,7 +120,7 @@ you while you need it there, and release it with `SFX 0 15` or
 play always takes its channel outright, stopping whatever was playing
 there before, reserved or not.
 
-A reservation lasts until you release it with 15, 16, or `SFX n 5`
+A reservation lasts until you release it with `SFX 0 15`, `SFX 0 16` or `SFX n 5`
 below - including if the sample failed to load. A `NNN.WAV` that turns
 out to be missing still reserves the channel it was asked for, because
 the reservation is made before the file is opened; release it
@@ -203,20 +203,20 @@ everything.
 ## Length and streaming
 
 An effect's length is not capped by memory - a WAV of any size
-plays. Files up to 24K per channel stage entirely into a fixed area
-kept for the purpose; once staged they replay instantly and for free,
+plays. Files up to 24K per channel load entirely into a fixed area
+kept for the purpose; once loaded they replay instantly and for free,
 however many times you trigger them and whatever else is loaded. A
 larger file streams from the card as it plays instead, and the channel
-that played it keeps hold of it: the allocator remembers which channel
+that played it keeps hold of it: the interpreter remembers which channel
 last played the number, and a repeat trigger goes straight back to that
 channel and restarts the effect from the beginning without re-opening
 it or searching the card again. All a repeat costs is refilling the
-channel's window - a fraction of the first play's work, and no
+channel's buffer - a fraction of the first play's work, and no
 rummaging at all. Budget that refill for anything over 24K; anything
 under it is free to fire as often as you like.
 
 The saving only survives while the channel is still holding the file.
-Play a different effect on that channel - or let the allocator steal it
+Play a different effect on that channel - or let the interpreter take it over
 for one - and the next trigger of the big effect opens the card afresh,
 as the first play did.
 
@@ -228,7 +228,7 @@ leans on a clean loop.
 
 **Effects split across more than 8 pieces on the card are refused
 outright**, whatever their size - the same ceiling [video](video.md)
-files are held to. The build stages files contiguously so this is rare
+files are held to. The build copies each file in one piece so this is rare
 in practice, but a heavily used or badly fragmented card can produce
 one. Defragment the card if a large effect will not play.
 

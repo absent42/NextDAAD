@@ -15,9 +15,8 @@ tell you.</p>
 <p><code>RUN.BAT</code> (<code>./run.sh</code> on Linux) plays the game in CSpect unless you
 choose jNext with <code>EMULATOR</code>. Most of a game develops and tests in
 CSpect; check sound and cutscenes on a real Next before you release.</p>
-<p>In an emulator, use CSpect 4.5.9.0 or later: the interpreter reads Next
-registers with <code>NEXTREG A,n</code> and draws with the zxnDDMA blitter, which
-older CSpect lacks, and <code>RUN.BAT</code> (or <code>run.sh</code> on Linux) warns when it
+<p>In an emulator, use CSpect 4.5.9.0 or later: the interpreter uses Next
+hardware features that older CSpect lacks, and <code>RUN.BAT</code> (or <code>run.sh</code> on Linux) warns when it
 finds an older one. jNext cannot run the game yet - see
 <a href="#running-in-jnext">Running in jNext</a>.</p>
 <table>
