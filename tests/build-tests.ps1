@@ -16,6 +16,7 @@
 #   -VidRawBench         sd\VIDRAW\    template (PICK/GO/LOOP, NXBW/NXBM/NXBP/NXBD, MCTC/MDMA)
 #   -VidRaw              sd\VIDRAW2\   template (PICK/GO/LOOP, MCTC/MDMA)
 #   -VidSparse           sd\VIDSP\     template (PICK/GO/LOOP)
+#   -VidShape            sd\VIDSHP\    template (PICK/GO/LOOP, SHOW)
 #   -NxBench             sd\NXBENCH\   template (the NXB* verbs)
 #   -Suite               sd\SUITE\     tests\condacts.dsf
 #   -Err4                sd\ERR4\      tests\doallnest.dsf
@@ -478,6 +479,17 @@
 #              040, 044, 045, 054 with no route (host checks, not staged): 045
 #              and 054 equal 058 and 059, 040 and 044 equal themselves.
 #              CSpect-lock: see header.
+#   -VidShape  stage the pixel-shape card into sd\VIDSHP\: tests\art\mkshapes.py's
+#              ruler pictures 101-103 (NX2) and 111-113 (NXI) through the kit's
+#              picture stage (SHOW nnn), and its 1920x1080 disc-and-bands source as
+#              720x576 at 64:45 (.mp4 codec aspect, .mkv container aspect); clips
+#              071-077 encoded by the frozen kit videnc.exe (table at the block),
+#              STARTER 001 / 002 as committed, and 081-084 (the -VidSparse 065, 058,
+#              045, 046 definitions) for the DEBUG play log with PREDICT.TXT.
+#              tests\shape_fixture_check.py asserts the pictures and each disc
+#              clip's crop; sparse_fixture_check.py the 081-084 bytes. Encodes
+#              cached in tests\out\vidshape\ by source bytes, options and the exe.
+#              CSpect-lock: see header.
 #   -NxBench  stage the decode-kernel bench payloads into sd\NXBENCH\
 #              NXB0.BIN..NXB9.BIN (nxv2enc.py --bench-fixtures). NXB8
 #              (real classic 256x192@25 segment) is cut from a dedicated
@@ -491,7 +503,7 @@
 #              non-zero. Independent of every other switch, touches
 #              neither sd\ nor the DAAD toolchain. Slow (real ffmpeg
 #              encodes) - not part of the default no-switch run.
-param([switch]$Suite, [switch]$Err4, [switch]$GMode, [switch]$FontSw, [switch]$Txt40, [switch]$Accent, [switch]$Palette, [switch]$Sprites, [switch]$SprAud, [switch]$Cycle, [switch]$Cursor, [switch]$KbLog, [switch]$V3, [switch]$Rab, [switch]$UU, [switch]$Gfx256, [switch]$GfxZx0, [switch]$Aud, [switch]$AudLad, [switch]$SfxDi, [switch]$SfxLong, [switch]$Sfx2, [switch]$SfxSt, [switch]$AysReg, [switch]$L2Holes, [switch]$L2Pos, [switch]$L2PosWide, [switch]$TmOver, [switch]$TileSlack, [switch]$Title, [switch]$Part, [switch]$Font, [switch]$Vid, [switch]$VidLong, [switch]$VidRawBench, [switch]$VidRaw, [switch]$VidSparse, [switch]$NxBench, [switch]$Nxv2Test, [switch]$Uto, [switch]$UtoV3, [switch]$BigDdb, [switch]$BigDdbTok, [switch]$DrcDiff, [switch]$Xbn, [ValidateSet('', 'magic', 'ver', 'rsv', 'line', 'shorthdr', 'size', 'trunc')][string]$XbnBad = '', [switch]$XbnNoBin, [switch]$XbnTicker, [switch]$XbnFade, [switch]$XbnAll, [switch]$XbnHints, [switch]$XbnClock, [switch]$XbnTool, [switch]$XbnTrans, [switch]$Intro, [switch]$Text2, [switch]$Text2Ctl, [switch]$Text2Wide, [switch]$Text2Bad, [switch]$Text2WideCtl, [switch]$Text2Nest, [switch]$Text2NestCtl, [switch]$Text2Xmb, [switch]$Text2XmbPart, [switch]$Text2XmbFp, [switch]$Text2Region, [switch]$Text2RegionCtl, [switch]$Text2RegionPart, [switch]$Text2RegionBad, [ValidateSet('aky', 'ays', 'pcm', 'ndr', 'none')][string]$IntroMusic = 'aky', [switch]$Full, [switch]$Plan)
+param([switch]$Suite, [switch]$Err4, [switch]$GMode, [switch]$FontSw, [switch]$Txt40, [switch]$Accent, [switch]$Palette, [switch]$Sprites, [switch]$SprAud, [switch]$Cycle, [switch]$Cursor, [switch]$KbLog, [switch]$V3, [switch]$Rab, [switch]$UU, [switch]$Gfx256, [switch]$GfxZx0, [switch]$Aud, [switch]$AudLad, [switch]$SfxDi, [switch]$SfxLong, [switch]$Sfx2, [switch]$SfxSt, [switch]$AysReg, [switch]$L2Holes, [switch]$L2Pos, [switch]$L2PosWide, [switch]$TmOver, [switch]$TileSlack, [switch]$Title, [switch]$Part, [switch]$Font, [switch]$Vid, [switch]$VidLong, [switch]$VidRawBench, [switch]$VidRaw, [switch]$VidSparse, [switch]$VidShape, [switch]$NxBench, [switch]$Nxv2Test, [switch]$Uto, [switch]$UtoV3, [switch]$BigDdb, [switch]$BigDdbTok, [switch]$DrcDiff, [switch]$Xbn, [ValidateSet('', 'magic', 'ver', 'rsv', 'line', 'shorthdr', 'size', 'trunc')][string]$XbnBad = '', [switch]$XbnNoBin, [switch]$XbnTicker, [switch]$XbnFade, [switch]$XbnAll, [switch]$XbnHints, [switch]$XbnClock, [switch]$XbnTool, [switch]$XbnTrans, [switch]$Intro, [switch]$Text2, [switch]$Text2Ctl, [switch]$Text2Wide, [switch]$Text2Bad, [switch]$Text2WideCtl, [switch]$Text2Nest, [switch]$Text2NestCtl, [switch]$Text2Xmb, [switch]$Text2XmbPart, [switch]$Text2XmbFp, [switch]$Text2Region, [switch]$Text2RegionCtl, [switch]$Text2RegionPart, [switch]$Text2RegionBad, [ValidateSet('aky', 'ays', 'pcm', 'ndr', 'none')][string]$IntroMusic = 'aky', [switch]$Full, [switch]$Plan)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 # True when a CSpect mounts sd\ (or a folder under it) via -mmc=. No -mmc is false; a relative,
@@ -542,7 +554,7 @@ $sd = Join-Path $root 'sd'
 # combination if one did, rather than guess which leg was wanted.
 if ($PSBoundParameters.ContainsKey('IntroMusic') -and -not $Intro) {
     $otherLegSwitches = @(
-        'Vid', 'VidLong', 'VidRawBench', 'VidRaw', 'VidSparse', 'NxBench', 'Suite', 'Err4', 'GMode', 'V3', 'Rab', 'UU',
+        'Vid', 'VidLong', 'VidRawBench', 'VidRaw', 'VidSparse', 'VidShape', 'NxBench', 'Suite', 'Err4', 'GMode', 'V3', 'Rab', 'UU',
         'Part', 'AudLad', 'SfxDi', 'SfxLong', 'Sfx2', 'SfxSt', 'AysReg', 'L2Holes', 'L2Pos', 'L2PosWide', 'TmOver',
         'TileSlack', 'Uto', 'UtoV3', 'FontSw', 'Txt40', 'Accent', 'Palette',
         'Sprites', 'SprAud', 'BigDdb', 'BigDdbTok', 'Xbn', 'Text2', 'Text2Ctl', 'Text2Wide', 'Text2Bad',
@@ -565,6 +577,7 @@ if ($Vid -or $VidLong) { $legName = 'VID' }
 if ($VidRawBench)      { $legName = 'VIDRAW' }
 if ($VidRaw)           { $legName = 'VIDRAW2' }
 if ($VidSparse)        { $legName = 'VIDSP' }
+if ($VidShape)         { $legName = 'VIDSHP' }
 if ($NxBench)          { $legName = 'NXBENCH' }
 if ($Suite)            { $legName = 'SUITE' }
 if ($Err4)             { $legName = 'ERR4' }
@@ -628,7 +641,7 @@ function Reset-LegDir {
     # recursive delete can never be pointed anywhere else (and never at
     # sd\ itself, sd\L2DMA\, or anything outside sd\).
     param([string]$Name)
-    $known = @('TEMPLATE', 'VID', 'VIDRAW', 'VIDRAW2', 'VIDSP', 'NXBENCH', 'SUITE', 'ERR4', 'GMODE',
+    $known = @('TEMPLATE', 'VID', 'VIDRAW', 'VIDRAW2', 'VIDSP', 'VIDSHP', 'NXBENCH', 'SUITE', 'ERR4', 'GMODE',
                'V3', 'RAB', 'UU', 'PART', 'AUDLAD', 'SFXDI', 'SFXLONG', 'SFX2', 'SFXST', 'AYSREG',
                'L2HOLES', 'L2POS', 'TMOVER', 'TILESLK', 'UTO', 'UTOV3', 'FONTSW', 'TXT40', 'ACCENT',
                'PALETTE', 'SPRITES', 'SPRAUD', 'CYCLE', 'CURSOR', 'KBLOG', 'BIGDDB', 'BIGDDBT', 'XBN', 'INTRO', 'TEXT2', 'TEXT2C', 'TEXT2W', 'TEXT2BAD',
@@ -878,6 +891,12 @@ $legNarrow = @{
                        'tools/demo-files/1920x1080-25p.mp4', 'tools/demo-files/Big_Buck_Bunny_1080_10s_30MB.mp4' `
                        -Globs 'tests/out/vidsparse/*.vid', 'tests/out/vidsparse/flushart/DATA/*.NX2', 'tests/out/vidraw2/129_*.vid', 'tests/out/vidraw2/100_*.vid',
                        'tests/out/004_scope_*_leg_cache.vid' -Tools ffmpeg, gfx2next
+    '-VidShape'  = New-StepSpec -With (Get-FxSpec ('template.ddb', 'template.xmb') 'test.dsf') -Git 'authoring-kit/lib' `
+                       -Files 'tests/shape_fixture_check.py', 'tests/sparse_fixture_check.py', 'tests/art/mkshapes.py',
+                       'authoring-kit/tools/vidtools/videnc.exe', 'authoring-kit/STARTER/VIDEO/001.vid', 'authoring-kit/STARTER/VIDEO/002.vid',
+                       'tools/demo-files/test-clips/fringe car chase.mp4', 'tools/demo-files/test-clips/church.mp4',
+                       'tools/demo-files/test-clips/fringe plane strobe.mp4', 'tools/demo-files/Sintel_1080_10s_30MB.mp4' `
+                       -Globs 'tests/out/vidshape/*.vid' -Tools ffmpeg, gfx2next
 }
 foreach ($k in '', 'All', 'Ticker', 'Trans', 'Fade', 'Hints', 'Clock', 'Tool', 'NoBin', 'Bad') { $legNarrow[('-Xbn ' + $(if ($k) { "-Xbn$k" })).Trim()] = $legXbn }
 foreach ($k in 'Text2', 'Text2Ctl', 'Text2Wide', 'Text2Bad', 'Text2WideCtl', 'Text2Nest', 'Text2NestCtl', 'Text2Xmb',
@@ -4431,7 +4450,7 @@ Copy-Item "$root\tests\out\template.ddb" "$leg\GAME.DDB" -Force
 # call XMES). A self-contained folder should hold that leg's files and
 # nothing else, and the legs with their own XMB (-Suite/-V3/-Part) stage
 # it themselves below.
-if ($templateXmb -and ($legName -in @('TEMPLATE', 'VID', 'VIDRAW', 'VIDRAW2', 'VIDSP', 'NXBENCH'))) {
+if ($templateXmb -and ($legName -in @('TEMPLATE', 'VID', 'VIDRAW', 'VIDRAW2', 'VIDSP', 'VIDSHP', 'NXBENCH'))) {
     Copy-Item "$root\tests\out\template.xmb" "$leg\0.XMB" -Force
     "staged tests\out\template.xmb -> sd\$legName\0.XMB"
 }
@@ -6352,6 +6371,161 @@ if ($VidSparse) {
     foreach ($k in @('063', '064', '065', '066')) { "VIDSP $k encoder notes: $(if ($spAll[$k].notes) { $spAll[$k].notes -join ' / ' } else { 'none' })" }
     "wrote tests\out\vidsparse\PREDICT.TXT"
     "staged $($spRes.Count + $spAll.Count + 1 + $spCtl.Count) clip(s), $($grab.Count) picture(s) + PREDICT.TXT -> sd\$legName\ (sparse 040-052, 054, 055, old 056, all-full 057-059, 061-066, controls raw 129, raw 100, delta 004, flush art 011-028, 030)"
+}
+
+if ($VidShape) {
+    Assert-VidEraInSync
+    # Pixel-shape card - see the -VidShape header comment. CSpect-lock: see header.
+    if (Test-SdCSpect) {
+        throw "CSpect is running - close it before staging (locked sd\ files cause a partial video fixture)"
+    }
+    $shDir = Join-Path $root 'tests\out\vidshape'
+    $shArt = Join-Path $shDir 'art'
+    New-Item -ItemType Directory -Force "$shArt\IMAGES", "$shArt\DATA", "$shDir\preview" | Out-Null
+    $shFf = "$root\tools\ffmpeg\bin\ffmpeg.exe"
+    $shExe = "$root\authoring-kit\tools\vidtools\videnc.exe"
+    $shExeKey = (Get-FileHash -LiteralPath $shExe -Algorithm SHA256).Hash.Substring(0, 8).ToLower()
+    $o = @(& python "$PSScriptRoot\art\mkshapes.py" $shArt 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0) { throw "-VidShape art: mkshapes.py failed: $($o -join ' | ')" }
+    # Sources: the square-pixel still with the dot orbiting for 8 s, then the same frames as
+    # 720x576 at 64:45 - .mp4 with the codec's sample aspect, .mkv with codec 16:15 and the
+    # container's 64:45 (the second "SAR a:b DAR c:d" on ffmpeg's stream line).
+    $src1080 = "$shArt\circle1080.mp4"; $src576 = "$shArt\circle576.mp4"; $src576k = "$shArt\circle576.mkv"
+    $orbit = "overlay=x='$(1920 / 2)+300*cos(2*PI*t/4)-24':y='$(1080 / 2)+300*sin(2*PI*t/4)-24'"
+    $ffRuns = @(
+        @('-loop', '1', '-framerate', '25', '-t', '8', '-i', "$shArt\frame1080.png", '-loop', '1', '-framerate', '25', '-t', '8', '-i', "$shArt\dot.png",
+          '-filter_complex', "[0][1]$orbit,format=yuv420p,setsar=1", '-c:v', 'libx264', '-crf', '12', '-r', '25', '-t', '8', $src1080),
+        @('-i', $src1080, '-vf', 'scale=720:576:flags=lanczos,setsar=64/45', '-c:v', 'libx264', '-crf', '12', $src576),
+        @('-i', $src1080, '-vf', 'scale=720:576:flags=lanczos,setsar=16/15', '-c:v', 'libx264', '-crf', '12', "$shArt\tmp576.mkv"),
+        @('-i', "$shArt\tmp576.mkv", '-c', 'copy', '-aspect', '16:9', $src576k))
+    foreach ($a in $ffRuns) {
+        & $shFf -hide_banner -loglevel error -y @a
+        if ($LASTEXITCODE -ne 0) { throw "-VidShape source: ffmpeg failed making $($a[-1])" }
+    }
+    Remove-Item -LiteralPath "$shArt\tmp576.mkv" -Force
+    foreach ($s in @(@($src1080, '1920x1080 \[SAR 1:1 DAR 16:9\]'), @($src576, '720x576 \[SAR 64:45 DAR 16:9\],'),
+                     @($src576k, '720x576 \[SAR 16:15 DAR 4:3\], SAR 64:45 DAR 16:9'))) {
+        $banner = (& $shFf -hide_banner -i $s[0] 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        if ($banner -notmatch $s[1]) { throw "-VidShape source: $(Split-Path -Leaf $s[0]) stream line lacks '$($s[1])'" }
+        "VIDSHP source $(Split-Path -Leaf $s[0]): $($s[1] -replace '\\', '')"
+    }
+    # One cached videnc.exe encode: tests\out\vidshape\<clip>_<key>_<era>.vid (+ .json, .log),
+    # keyed by the source's bytes, the options and the exe. Returns the cache path.
+    function Get-ShEncode([string]$Clip, [string]$Src, [string[]]$Opts) {
+        $sh = (Get-FileHash -LiteralPath $Src -Algorithm SHA256).Hash
+        $key = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(
+            "$sh|$($Opts -join ' ')|$shExeKey"))).Replace('-', '').Substring(0, 8).ToLower()
+        $cache = Join-Path $shDir "${Clip}_${key}_$vidLegSettlementTag.vid"
+        if (-not ((Test-Path -LiteralPath $cache) -and (Test-Path -LiteralPath "$cache.json") -and (Test-Path -LiteralPath "$cache.log"))) {
+            Write-Host "encoding $Clip ($($Opts -join ' ')) -> tests\out\vidshape\$(Split-Path -Leaf $cache)"
+            $o = @(& $shExe $Src "$cache.tmp" @Opts --report "$cache.json" --ffmpeg $shFf 2>&1 | ForEach-Object { "$_" })
+            if ($LASTEXITCODE -ne 0) {
+                Remove-Item -LiteralPath "$cache.tmp", "$cache.json" -Force -ErrorAction SilentlyContinue
+                throw "-VidShape ${Clip}: videnc.exe failed (exit $LASTEXITCODE): $(($o | Select-Object -Last 3) -join ' | ')"
+            }
+            [IO.File]::WriteAllLines("$cache.log", [string[]]$o)
+            Move-Item -LiteralPath "$cache.tmp" -Destination $cache -Force
+        }
+        return $cache
+    }
+    $shSintel = "$root\tools\demo-files\Sintel_1080_10s_30MB.mp4"
+    $shTc = "$root\tools\demo-files\test-clips"
+    # Release clips (expect = the disc check: full = 4:3 crop of the 16:9 source, wide = nothing cut).
+    $shClips = [ordered]@{
+        '071' = @{ name = 'disc full';             src = $src1080;  opts = @('--shape', 'full');            expect = 'full' }
+        '072' = @{ name = 'disc 16:9';             src = $src1080;  opts = @('--shape', '16:9');            expect = 'wide' }
+        '073' = @{ name = 'disc 720x576 64:45 mp4'; src = $src576;  opts = @('--shape', '16:9');            expect = 'wide' }
+        '074' = @{ name = 'disc 720x576 64:45 mkv'; src = $src576k; opts = @('--shape', '16:9');            expect = 'wide' }
+        '075' = @{ name = 'Sintel full';           src = $shSintel; opts = @('--shape', 'full') }
+        '076' = @{ name = 'Sintel classic';        src = $shSintel; opts = @('--shape', 'classic', '--direct') }
+        # a clip's bare --width 256 as the kit build runs it (video.ps1 adds --direct and says so)
+        '077' = @{ name = 'disc width 256';        src = $src1080;  opts = @('--width', '256', '--direct'); expect = 'wide' }
+    }
+    $shOut = [ordered]@{}
+    foreach ($clip in $shClips.Keys) {
+        $e = $shClips[$clip]
+        if (-not (Test-Path -LiteralPath $e.src)) { throw "-VidShape ${clip}: source $($e.src) missing" }
+        $f = Get-ShEncode $clip $e.src $e.opts
+        $ca = if ($e.expect) { @('clip', $f, '--expect', $e.expect, '--preview', "$shDir\preview\$clip.png") } else { @('info', $f) }
+        $chk = @(& python "$PSScriptRoot\shape_fixture_check.py" @ca 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "-VidShape ${clip} ($($e.name)): $($chk -join ' | ')" }
+        $rep = Get-Content -LiteralPath "$f.json" -Raw | ConvertFrom-Json
+        $msgs = @(Get-Content -LiteralPath "$f.log" | Where-Object { $_ -match '^\s*(note:|warning:|source |plays at|compressed:|uncompressed|encoding )' } | ForEach-Object { $_.Trim() })
+        $shOut[$clip] = @{ file = $f; name = $e.name; src = $e.src; opts = $e.opts; rep = $rep; msgs = $msgs }
+        "VIDSHP $clip $($e.name): $(Split-Path -Leaf $e.src) $($e.opts -join ' ') -> route $($rep.route), $($rep.shape -join 'x'), fps $($rep.fps), avg $($rep.sparse_avg_fps), on time $($rep.sparse_on_time), left out $($rep.sparse_left_out), $((Get-Item -LiteralPath $f).Length) bytes"
+        "VIDSHP $clip check: $($chk[-1])"
+        foreach ($m in $msgs) { "VIDSHP $clip encoder: $m" }
+    }
+    # STARTER clips as committed (re-encoded with the 16:15 crop in the kit itself).
+    foreach ($n in '001', '002') {
+        $f = "$root\authoring-kit\STARTER\VIDEO\$n.vid"
+        $chk = @(& python "$PSScriptRoot\shape_fixture_check.py" info $f 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "-VidShape starter ${n}: $($chk -join ' | ')" }
+        $shOut[$n] = @{ file = $f; name = "STARTER $n" }
+        "VIDSHP $n STARTER (authoring-kit\STARTER\VIDEO\$n.vid, args $((Get-Content -LiteralPath "$f.args" -Raw).Trim())): $($chk[-1])"
+    }
+    # DEBUG play-log clips: the -VidSparse definitions of 065 (one-frame scenes between
+    # scenes, left out), 045 (heaviest compressed) and 046 (quiet), encoded by the exe.
+    $shDbg = [ordered]@{
+        '081' = @{ name = 'one-frame scenes plane strobe (065)'; src = "$shTc\fringe plane strobe.mp4"
+                   opts = @('--direct', '--shape', 'full', '--start', '00:00:00', '--duration', '9.6')
+                   chk = @('--all-full', '--sound', 'auto', '--shape', '320x256') }
+        '082' = @{ name = 'heavy car chase (045)'; src = "$shTc\fringe car chase.mp4"
+                   opts = @('--compressed', '--shape', 'full', '--fps', '25', '--start', '00:00:00', '--duration', '10', '--direct-sound', 'stereo')
+                   chk = @('--sound', 'stereo', '--shape', '320x256', '--expect', 'leftout', '--threshold', 'below', '--rate-side', 'below') }
+        '083' = @{ name = 'quiet church (046)'; src = "$shTc\church.mp4"
+                   opts = @('--compressed', '--shape', 'full', '--fps', '25', '--start', '00:00:00', '--duration', '10', '--direct-sound', 'stereo')
+                   chk = @('--sound', 'stereo', '--shape', '320x256', '--expect', 'noleftout') }
+    }
+    $shFields = @('clip', 'name', 'route', 'sound', 'fps', 'frames', 'sections', 'pictures', 'avg_fps', 'on_time', 'left_out',
+                  'forced_full', 'late', 'worst_late', 'direct', 'copper', 'next_window', 'screen_waits', 'palette_waits',
+                  'uncompressed_fps', 'default', 'bytes', 'dbg_late', 'dbg_direct', 'dbg_copper', 'dbg_next_window',
+                  'dbg_screen_waits', 'dbg_palette_waits')
+    $shPred = [ordered]@{}
+    foreach ($clip in $shDbg.Keys) {
+        $e = $shDbg[$clip]
+        if (-not (Test-Path -LiteralPath $e.src)) { throw "-VidShape ${clip}: source $($e.src) missing" }
+        $f = Get-ShEncode $clip $e.src $e.opts
+        $chk = @(& python "$PSScriptRoot\sparse_fixture_check.py" $f "$f.json" --num $clip --name $e.name @($e.chk) 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "-VidShape ${clip} ($($e.name)): $($chk -join ' | ')" }
+        $pl = @($chk | Where-Object { $_ -like "PREDICT`t*" })
+        if ($pl.Count -ne 1 -or $pl[0].Split("`t").Count -ne $shFields.Count + 1) { throw "-VidShape ${clip}: no PREDICT line: $($chk -join ' | ')" }
+        $rep = Get-Content -LiteralPath "$f.json" -Raw | ConvertFrom-Json
+        $msgs = @(Get-Content -LiteralPath "$f.log" | Where-Object { $_ -match '^\s*(note:|warning:|source |plays at|compressed:|uncompressed)' } | ForEach-Object { $_.Trim() })
+        $shOut[$clip] = @{ file = $f; name = $e.name; src = $e.src; opts = $e.opts; rep = $rep; msgs = $msgs }
+        $shPred[$clip] = @{ line = $pl[0].Substring(8); left = @($rep.sparse_left_out_frames); cuts = @($rep.scene_cuts); fps = $rep.fps }
+        "VIDSHP $clip $($e.name): $($pl[0].Substring(8) -replace "`t", ' ')"
+        foreach ($m in $msgs) { "VIDSHP $clip encoder: $m" }
+    }
+    # 081 must leave out pictures of one-frame scenes inside the clip (cuts on consecutive frames).
+    $mid = @($shPred['081'].left | Where-Object { $_ -gt 0 -and $shPred['081'].cuts -contains $_ -and $shPred['081'].cuts -contains ($_ + 1) })
+    if ($mid.Count -lt 1) { throw "-VidShape 081: no one-frame scene left out between two scenes (left out: $($shPred['081'].left -join ' '))" }
+    "VIDSHP 081 left out (frame: seconds): $(($shPred['081'].left | ForEach-Object { '{0}: {1:0.00}' -f $_, ($_ / $shPred['081'].fps) }) -join ', ')"
+    # Ruler pictures through the kit's picture stage (gfx2next -bitmap -pal-embed).
+    Push-Location $shArt
+    try {
+        $o = @(& pwsh -NoProfile -File "$root\authoring-kit\lib\assets.ps1" -Stage Pictures -Gfx "$root\tools\gfx2next\gfx2next.exe" -Src $shArt -Data "$shArt\DATA" 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "-VidShape pictures: assets.ps1 failed: $(($o | Select-Object -Last 3) -join ' | ')" }
+    }
+    finally { Pop-Location }
+    $chk = @(& python "$PSScriptRoot\shape_fixture_check.py" pictures "$shArt\IMAGES" "$shArt\DATA" 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0) { throw "-VidShape pictures: $($chk -join ' | ')" }
+    foreach ($l in $chk) { "VIDSHP picture $l" }
+    # PREDICT.TXT for the DEBUG play-log clips.
+    $L = New-Object System.Collections.Generic.List[string]
+    $L.Add("# -VidShape predictions, sd\VIDSHP (encoder era $vidLegSettlementTag, authoring-kit\tools\vidtools\videnc.exe $shExeKey); fields as -VidSparse PREDICT.TXT")
+    $L.Add('# late, direct, copper, next_window, screen_waits, palette_waits = the shipped (Release) build; dbg_* = the same for the DEBUG build - the DEBUG leg is compared against dbg_*')
+    $L.Add($shFields -join "`t")
+    foreach ($k in $shPred.Keys) { $L.Add($shPred[$k].line) }
+    $L.Add("# notes: 081 left out (frame: seconds): $(($shPred['081'].left | ForEach-Object { '{0}: {1:0.00}' -f $_, ($_ / $shPred['081'].fps) }) -join ', ')")
+    $L.Add("# notes: 081 scene cuts (frames): $($shPred['081'].cuts -join ' ')")
+    $shPredict = Join-Path $shDir 'PREDICT.TXT'
+    [IO.File]::WriteAllLines($shPredict, $L)
+    foreach ($clip in $shOut.Keys) { Copy-Item -LiteralPath $shOut[$clip].file -Destination "$leg\$clip.VID" -Force }
+    foreach ($n in (Get-ChildItem -LiteralPath "$shArt\DATA" -File)) { Copy-Item -LiteralPath $n.FullName -Destination "$leg\$($n.Name)" -Force }
+    Copy-Item -LiteralPath $shPredict -Destination "$leg\PREDICT.TXT" -Force
+    "wrote tests\out\vidshape\PREDICT.TXT"
+    "staged $($shOut.Count) clip(s), $(@(Get-ChildItem -LiteralPath "$shArt\DATA" -File).Count) picture(s) + PREDICT.TXT -> sd\$legName\ (disc 071-074, 077, Sintel 075-076, STARTER 001-002, DEBUG 081-083, rulers 101-103, 111-113)"
 }
 
 if ($NxBench) {
