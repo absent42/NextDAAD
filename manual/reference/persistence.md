@@ -21,8 +21,8 @@ game over.
 | Sprite sets | Kept | Stopped | Stopped | Stopped | Stopped (4) | Stopped | None |
 | Music | Kept playing | Kept playing | Kept playing | Kept playing | Paused, then resumed | Kept playing | The theme, if the game has one |
 | Samples, channel reservations, volume and pan | Kept | Kept | Kept (8) | Kept (8) | See (5) | Kept | None; full volume, centre |
-| Font | Kept | Kept | Base font re-probed (6) | Base font re-probed (6) | Kept | Kept | `FONT.CHR`, or built-in |
-| Pointer shape | Kept | Kept | Base shape re-probed (6) | Base shape re-probed (6) | Kept | Kept | `POINTER.SPR`, or the arrow |
+| Font | Kept | Kept | Base font looked for again (6) | Base font looked for again (6) | Kept | Kept | `FONT.CHR`, or built-in |
+| Pointer shape | Kept | Kept | Base shape looked for again (6) | Base shape looked for again (6) | Kept | Kept | `POINTER.SPR`, or the arrow |
 | Extern bank memory and arming | Kept | Kept, not restored (7) | Kept, not restored | Kept | Kept | Kept | Loaded fresh, nothing armed |
 | Extern state area | Kept | Restored from the save | Restored from the save | Kept | Kept | Kept | Zeroed |
 
