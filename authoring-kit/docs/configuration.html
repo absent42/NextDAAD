@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuration - NextDAAD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1 id="configuration">Configuration</h1>
+<p><code>CONFIG.BAT</code> in the kit folder holds every setting with its default
+value and a note on what it does. It belongs to the kit and every
+update replaces it, so do not edit it. Change a setting by copying its
+line into one of the two files below and editing the copy:</p>
+<ul>
+<li><strong><code>&lt;GAME&gt;\&lt;GAME&gt;.CFG</code></strong> - settings that belong to one game: <code>COLS</code>,
+  <code>COMPRESS</code>, the video options, and so on. Each game keeps its own, so
+  two games never share settings by accident.</li>
+<li><strong><code>CONFIG.local.BAT</code></strong> in the kit folder - settings that belong to
+  your machine, such as tool folders and <code>RUN</code>, plus the <code>GAME</code>
+  selector. Create it from <code>CONFIG.local.BAT.sample</code> the first time.</li>
+</ul>
+<p>Your own game's <code>.CFG</code> and <code>CONFIG.local.BAT</code> are never shipped with
+the kit (only the starter's <code>STARTER.CFG</code> is), so an update never
+touches them.
+Both use the same <code>SET NAME=value</code> lines as <code>CONFIG.BAT</code>, and a line
+starting <code>REM</code> is ignored, so a line copies between the three files
+unchanged. The build only reads these files; it never runs them.</p>
+<p>The settings:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GAME</code></td>
+<td>The game to build: the name of its game folder. Set it in <code>CONFIG.local.BAT</code>. Blank = pick one automatically, see <a href="first-game.html#choosing-the-game">Choosing the game</a>.</td>
+</tr>
+<tr>
+<td><code>COMPRESS</code></td>
+<td><code>1</code> = ZX0-compress pictures (smaller files); <code>0</code> = raw.</td>
+</tr>
+<tr>
+<td><code>RUN</code></td>
+<td><code>1</code> = launch the emulator chosen by <code>EMULATOR</code> after a successful build; <code>0</code> = build only.</td>
+</tr>
+<tr>
+<td><code>EMULATOR</code></td>
+<td>The emulator <code>RUN</code> launches: <code>cspect</code> (blank means this) or <code>jnext</code>. See <a href="testing.html#running-in-jnext">Running in jNext</a>.</td>
+</tr>
+<tr>
+<td><code>COLS</code></td>
+<td>Text columns your game is authored for. Blank = 80 (the default), or <code>40</code> for the double-width 40-column mode. Sets the compiler's <code>-cols</code> option - the interpreter still boots at 80, so a 40-column game must issue <code>GFX 1 18</code> in its init process. See <a href="screen-and-text.html#40-column-games">40-column games</a>.</td>
+</tr>
+<tr>
+<td><code>DAADVER</code></td>
+<td>DAAD database version. Blank = 3 (the default), or <code>2</code> to compile a version 2 database. Applies to the main game and every <code>PART&lt;n&gt;\</code>. See <a href="daad-v3.html">DAAD V3</a>.</td>
+</tr>
+<tr>
+<td><code>TOOLSDIR</code></td>
+<td>Folder holding the tools above. Default <code>tools</code>.</td>
+</tr>
+<tr>
+<td><code>GFXDIR</code>, <code>ARKOSDIR</code>, <code>CSPECTDIR</code>, <code>FFMPEGDIR</code>, <code>SJASMPLUSDIR</code></td>
+<td>Where each individual tool lives. Blank means "the folder under <code>TOOLSDIR</code>", so leave them alone for the simple layout and set only the ones you keep elsewhere. See <a href="installing.html#already-have-some-of-these">Already have some of these?</a>.</td>
+</tr>
+<tr>
+<td><code>CSPECTCMD</code></td>
+<td>Linux only: the program that runs <code>CSpect.exe</code>. Blank means <code>mono</code>. Ignored on Windows.</td>
+</tr>
+<tr>
+<td><code>JNEXTDIR</code></td>
+<td>The folder holding <code>jnext.exe</code>, only for <code>EMULATOR=jnext</code>. Blank means <code>tools\jnext\</code>; on Linux, blank finds <code>jnext</code> on your PATH.</td>
+</tr>
+<tr>
+<td><code>JNEXT</code></td>
+<td>The full path to the jNext program itself, only for <code>EMULATOR=jnext</code>. Overrides <code>JNEXTDIR</code>; set it when the program is not named <code>jnext</code> or <code>jnext.exe</code>, as with a Flatpak launcher.</td>
+</tr>
+<tr>
+<td><code>JNEXTIMG</code></td>
+<td>The SD-card image jNext downloaded on its first run. Blank means jNext's own copy in your home folder (<code>.jnext\sdcard\</code>). The kit copies it and never changes it.</td>
+</tr>
+<tr>
+<td><code>VIDTOOLSDIR</code></td>
+<td>Same, for the folder holding <code>videnc.exe</code> and <code>vidtune.exe</code>, which the kit ships. You should not need to set this. On Linux the encoder runs from <code>lib\videnc.py</code> and this setting is unused.</td>
+</tr>
+<tr>
+<td><code>NDRCVER</code></td>
+<td>Normally unset: the compiler version the kit was tested against is pinned in <code>lib\toolversions.txt</code> and the build refuses any other. Set it only alongside your own <code>NDRC</code> override.</td>
+</tr>
+<tr>
+<td><code>NEXFILE</code></td>
+<td>The interpreter file to ship. Default <code>nextdaad.nex</code>. The build stages it under your game's name - see <a href="first-game.html#what-comes-out">What comes out</a>.</td>
+</tr>
+<tr>
+<td><code>NEXTDAWDIR</code></td>
+<td>Your NextDAW install, only for <code>MUSIC NDR</code> in a <a href="intro.html">loader intro</a>.</td>
+</tr>
+<tr>
+<td><code>INTRONEX</code></td>
+<td>The loader intro launcher to ship. Default <code>intro.nex</code>.</td>
+</tr>
+<tr>
+<td><code>VIDASPECT</code>, <code>VIDFPS</code>, <code>VIDOPTS</code>, <code>VIDOPTS_NNN</code></td>
+<td>Cutscene encoding - see <a href="video.html">Video</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Local overrides.</strong> The build reads three files in turn, and a later
+file wins:</p>
+<ol>
+<li><code>CONFIG.BAT</code> - the kit's defaults.</li>
+<li><code>&lt;GAME&gt;\&lt;GAME&gt;.CFG</code> - the selected game's own settings.</li>
+<li><code>CONFIG.local.BAT</code> - your machine's settings.</li>
+</ol>
+<p>Every key works the same way: the last file to set it wins, and an
+empty <code>SET NAME=</code> clears the value. A line in <code>CONFIG.BAT</code> is masked
+while the same key is set in either of the other two. <code>GAME</code> is the one
+exception - a game's own <code>.CFG</code> cannot choose a different game, so a
+<code>GAME</code> line there is ignored, with a warning naming the file.</p>
+<p><strong>Copy only the lines you change.</strong> Never copy the whole of
+<code>CONFIG.BAT</code> into <code>CONFIG.local.BAT</code> or a <code>.CFG</code>. A full copy pins every
+default - the compiler version, file names, tool folders - and from then
+on hides any change a kit update makes to them.</p>
+<p>vidtune saves its per-video <code>VIDOPTS_NNN</code> settings in the game's
+<code>&lt;GAME&gt;.CFG</code>, so each game keeps its own tuning and kit updates keep
+it. See <a href="video.html">Video</a>.</p>
+</main>
+</body>
+</html>

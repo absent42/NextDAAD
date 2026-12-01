@@ -10,7 +10,7 @@ function Test-KitCSpect($Tools) {
         return $false
     }
     if (-not $OnWindows -and -not (Get-Command $Tools.CSPECTCMD -CommandType Application -ErrorAction SilentlyContinue)) {
-        Write-Host "ERROR: $($Tools.CSPECTCMD) not found - CSpect needs mono on Linux (sudo apt install mono-devel), or set CSPECTCMD in CONFIG.BAT"
+        Write-Host "ERROR: $($Tools.CSPECTCMD) not found - CSpect needs mono on Linux (sudo apt install mono-devel), or set CSPECTCMD in CONFIG.local.BAT"
         return $false
     }
     return $true

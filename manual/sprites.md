@@ -213,13 +213,14 @@ everything they held:
 - `PICTURE` and `DISPLAY`, including of the picture already on screen
 - `END`
 - a completed `LOAD` or `RAMLOAD`
-- starting a video with `GFX 13` or `GFX 14`
+- starting a video with `GFX n 13` or `GFX n 14`
 - a change of part
 
 These do **not** touch a running set: `RESTART`, `CLS`, the window
 condacts, `GFX 17` (layer order), `GFX 18` (text width), `MOUSE`,
 installing a font, and `SAVE`. A set keeps playing through all your text
-output and while the game waits for a key.
+output and while the game waits for a key. [What survives what](reference/persistence.md#the-table)
+sets this beside the rest of the game's state.
 
 `RESTART` is deliberately absent from the first list. In a template game
 it is the per-move re-entry into the response loop, so a set that died
@@ -242,9 +243,5 @@ with no sets running. Start the ones you want again after the video.
 
 Frame delays are counted in frame interrupts, so a set plays at the
 machine's frame rate: 50 ticks a second in a 50 Hz display mode, 60 in a
-60 Hz one, and a set authored to look right at 50 Hz runs about a fifth
-faster at 60.
-
-At 60 Hz a frame change on a large multi-cell set can also show a single
-torn frame, where part of the set has changed and part has not. It lasts
-one frame and does not accumulate. Small sets are unaffected.
+60 Hz one. What that does to a set authored at 50 Hz is in
+[Testing your game](testing.md#50-hz-and-60-hz-displays).

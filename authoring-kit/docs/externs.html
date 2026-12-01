@@ -3,23 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Externs - NextDAAD</title>
+<title>Writing your own extern - NextDAAD</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
-<h1 id="externs">Externs</h1>
+<h1 id="writing-your-own-extern">Writing your own extern</h1>
 <p>An extern is a piece of machine code you write yourself and ship
 alongside your database. The interpreter loads it at boot and calls into
 it from three places in your source: <code>EXTERN</code>, <code>CALL</code>, and once per
 frame through an interrupt hook. Nothing here is required - a game with
-no extern builds and plays exactly as it always did.</p>
+no extern builds and plays with externs simply off.</p>
 <p>Reach for one when a DSF condact genuinely cannot do the job: custom
 per-frame animation, reading or writing your own file on the SD card,
 a calculation too fiddly for <code>LET</code>, or driving hardware the condact set
 does not expose. Anything a condact already does, do with the condact -
 an extern costs you a Z80 assembler and the discipline this chapter
 describes.</p>
+<p>To use one of the kit's ready-made externs instead, see
+<a href="extern-collection.html">Ready-made externs</a>.</p>
 <h2 id="the-gamexbn-file">The GAME.XBN file</h2>
 <p>Your extern ships as <code>GAME.XBN</code>, a single binary file placed beside
 <code>GAME.DDB</code> in the game's <code>DATA\</code> folder. With the kit, put <code>GAME.XBN</code> in
@@ -55,93 +57,11 @@ and a <code>SAVEBIN</code> that writes the whole thing out:</p>
     SAVEBIN &quot;GAME.XBN&quot;, XBN_ORG, xbn_end - XBN_ORG
 </code></pre>
 <p>A collection module uses <code>xbnmod.inc</code>'s <code>XBN_BEGIN</code> instead of
-<code>XBN_HEADER</code>; see <a href="#one-binary-any-subset">the collection</a>.</p>
+<code>XBN_HEADER</code>; see <a href="#your-own-modules-in-a-subset">Your own modules in a subset</a>.</p>
 <p>Copy the resulting <code>GAME.XBN</code> into your game folder, beside your <code>.DSF</code>,
 and build: it lands next to <code>GAME.DDB</code> in <code>DATA\</code>. The whole
 binary, header included, must fit in 16384 bytes - see
 <a href="reference/limits.html">Limits</a>.</p>
-<h3 id="the-ticker-example">The ticker example</h3>
-<p>The authoring kit's <code>externs\ticker\</code> folder is a complete, working
-XBN worth reading start to finish before you write your own: a
-foreground <code>EXTERN</code> call fetches a database message with <code>SVC_GETMSG</code>,
-copies it into the extern's own memory, and a <code>#int</code> hook ticks it out
-in a field the game places with fns 32-34, in the colours of fns 35-36,
-typed or scrolled (fn 37) at the speed of fn 38 - in either text width,
-asking <code>xbn_width</code> every frame while armed so a <code>GFX n 18</code> switch
-mid-message just carries on at the new width, and checking <code>SVC_BUSY</code>
-first so it stays silent while a video clip owns the tilemap window. Its
-arm call (fn 30)
-is a condition: an unavailable message number fails the entry instead
-of arming nothing, and it resolves its colours through <code>SVC_PAIR</code>
-before it fetches the message - the reason is in the source. It ships
-with a prebuilt <code>GAME.XBN</code> beside the source, so you can try it on a
-card without assembling anything. Its own <code>README.md</code> covers how to
-build it and wire it into a DSF; the source comments walk through every
-decision, including the one mistake it is built to guard you away from
-- see <a href="#services">SVC_GETMSG's staging semantics</a> below. It is the same
-code this chapter's examples are drawn from.</p>
-<h3 id="the-fade-example">The fade example</h3>
-<p>The kit's second worked example, <code>externs/fade</code>, fades the Layer 2
-picture to any RRRGGGBB colour and back for narrative beats. Beyond the
-ticker example's XBN mechanics, it demonstrates reading the palette
-back through <code>SVC_PALREAD</code>, the palette interlock a hook must hold
-before it writes, a frame-gated wait on <code>SVC_FRAMES</code>, the
-register-select save/restore bracket around shared indexed registers,
-and foreground precompute feeding a cheap interrupt hook. It ships with
-a prebuilt <code>GAME.XBN</code> beside the source, so you can try it on a card
-without assembling anything, and its own <code>README.md</code> covers building it
-and wiring it into a DSF.</p>
-<p>The recommended sequence for a scene change behind a fade, buffered so
-the new picture never flashes onto screen mid-fade:</p>
-<pre><code>EXTERN 0 40   ; fade out to the target colour
-EXTERN 0 43   ; wait
-PICTURE @room ; CONDITION - aborts the entry on missing art, leaving
-              ; the draw target untouched
-GFX 0 4       ; open buffer mode - AFTER the PICTURE condition, so a
-              ; failing PICTURE never strands buffer mode with
-              ; GFX 0 3 unreached
-DISPLAY 0     ; pixels + palette staged; screen untouched
-EXTERN 0 42   ; read the staged palette (SVC_PALREAD, other bank),
-              ; rebuild the fade tables, solid both banks
-GFX 0 2       ; reveal: flip the surface; every palette is solid
-GFX 0 3       ; close buffer mode; drawing targets the screen again
-EXTERN 0 41   ; fade up to the new picture
-EXTERN 0 43
-</code></pre>
-<p>Three rules keep this sequence honest:</p>
-<ul>
-<li><strong><code>PICTURE</code> before <code>GFX 0 4</code>.</strong> <code>PICTURE</code> is a condition - it aborts
-  the entry on missing or unloadable art (this interpreter's PICTURE
-  has no darkness handling of its own). Opening buffer mode before
-  that condition runs would strand it open on an abort, since the
-  aborted entry never reaches the <code>GFX 0 3</code> that would have closed it.</li>
-<li><strong>No reveal while a fade is still stepping.</strong> Do not run <code>GFX 0 2</code> or
-  <code>GFX 0 3</code> between starting a fade (<code>EXTERN 0 40</code>/<code>41</code>) and its
-  completion - wait on <code>EXTERN 0 43</code> or flag 240 first. The palette
-  interface is shared hardware: a still-stepping fade overlapping the
-  reveal can land the interrupt hook's write mid-mirror and corrupt one
-  palette entry. The <code>EXTERN 0 43</code> after the fade-out is required for
-  the same reason, and because <code>EXTERN 0 42</code> and <code>EXTERN 0 41</code> are
-  ignored while a fade is stepping: a picture that loads faster than
-  the fade is revealed at full brightness and never fades up. When the
-  fade-out exists only to take the snapshot (the screen is already
-  black), use <code>LET 241 255</code> before <code>EXTERN 0 40</code> for an instant
-  fade-out that needs no wait, and set flag 241 back before
-  <code>EXTERN 0 41</code>.</li>
-<li><strong>Fade functions are actions, never conditions.</strong> They return carry
-  clear whatever happens and report completion in flag 240, so no fade
-  call can fail the entry that holds the <code>GFX 0 4</code> ... <code>GFX 0 3</code>
-  bracket and strand buffer mode open. If another module holds the
-  palette when fn 40 is called, the fade is refused and flag 240 reads
-  1 at once - nothing to wait for. Fade needs interpreter API 4: an older
-interpreter refuses fn 40 the same way.</li>
-</ul>
-<p>Two more palette rules live elsewhere: the hook's interlock (see
-<a href="#the-int-hook">The #int hook</a>) and <code>SVC_BUSY</code> bit 2 (see
-<a href="#services">Services</a>).</p>
-<p>This is the sequence <code>externs/fade/README.md</code> documents; fn 42 needs
-buffer mode open: without <code>GFX 0 4</code> there is no staged palette for it
-to read, so the sequence above is the one to use.</p>
 <h2 id="the-extern-contract">The EXTERN contract</h2>
 <p><code>EXTERN p1 fn</code> calls your extern's entry point with the second parameter
 as a dispatch selector, the way classic DAAD externs always worked. In a
@@ -217,7 +137,7 @@ function code.</p>
 <h3 id="condition-semantics">Condition semantics</h3>
 <p><code>EXTERN</code> is a condition as well as an action. When your entry point
 returns with the carry flag CLEAR, the entry continues past the
-<code>EXTERN</code> exactly as it always did. When it returns with the carry flag
+<code>EXTERN</code>. When it returns with the carry flag
 SET, the calling entry FAILS: processing falls to the next matching
 entry, the way a failed <code>AT</code> or <code>PRESENT</code> behaves. The done state is
 treated the same way as for a failed built-in condition: the extern
@@ -317,14 +237,26 @@ are not optional:</p>
   interrupt would wake it after about 64 microseconds instead. Either
   way it is never a frame wait; gate on <code>SVC_FRAMES</code> from the
   foreground.</li>
+<li><strong>Never count <code>halt</code> wakeups as frames.</strong> <code>halt</code> resumes on ANY
+  maskable interrupt, and the frame interrupt is not the only one
+  running: sampled sound effects are fed by a per-sample interrupt at
+  the WAV's sample rate - 15625 Hz for the interpreter's own effects -
+  so with an effect playing, a <code>halt</code> returns after roughly 64
+  microseconds, not 20 milliseconds, and a looped effect makes that
+  permanent. A foreground wait that counts halts runs up to 312 times
+  fast. A wait that needs frames gates on <code>SVC_FRAMES</code>: take a snapshot,
+  <code>halt</code> as a wakeup only, and measure elapsed frames as the counter
+  minus the snapshot (<code>or a</code> / <code>sbc hl, de</code>) - never as the number of
+  times <code>halt</code> returned. The fade example's fn 43 and the clock and
+  timer modules are the worked patterns. Any wait also needs a bound (a
+  maximum number of frames) so a stalled counter cannot hang the game.</li>
 <li><strong>No DMA.</strong> Do not use the zxnDMA - it contends with video and sample
   streaming DMA already in flight.</li>
 <li><strong>No file IO, and only the hook-safe services.</strong> Four rows may be
   called from the hook: <code>SVC_VERSION</code>, <code>SVC_RANDOM</code>, <code>SVC_FRAMES</code> and
   <code>SVC_BUSY</code> - they touch resident memory and never page. Every other
-  row (printing, files, <code>SVC_GETMSG</code>, <code>SVC_GETDATE</code>, <code>SVC_PALREAD</code>,
-  <code>SVC_WINDOW</code>, <code>SVC_PAIR</code>, <code>SVC_FITWORD</code>) is foreground-only; see
-  <a href="#services">Services</a>.</li>
+  row is foreground-only; the
+  <a href="reference/xbn-format.html#service-table">service table</a> marks each one.</li>
 <li><strong>Never install your own interrupt handler.</strong> The IM2 vector table is
   writable RAM, but your code only exists in the address space while
   its own bank is mapped - a self-installed vector is a guaranteed
@@ -340,8 +272,8 @@ are not optional:</p>
   so a hook that measures elapsed time as a delta from that counter
   (the clock and timer examples) loses nothing; a hook that emits
   something per invocation (the ticker) simply pauses for the clip. A
-  hook that must not write during a clip can still test bit 0; the
-  interpreter no longer relies on it doing so.</li>
+  hook that must not write during a clip can still test bit 0,
+  though the interpreter does not need it to.</li>
 <li><strong>Do not cycle and fade at once.</strong> <code>SVC_BUSY</code> bit 3 says a colour
   cycle is armed. The fade example does not check it; the game stops
   the cycle (<code>GFX 0 12</code>) before <code>EXTERN 0 40</code> and restarts it after
@@ -374,19 +306,6 @@ are not optional:</p>
   the first seven words of its program overwritten: an extern that runs
   a copper effect must reload its program and restart the copper after
   a video.</li>
-<li><strong>Never count <code>halt</code> wakeups as frames.</strong> <code>halt</code> resumes on ANY
-  maskable interrupt, and the frame interrupt is not the only one
-  running: sampled sound effects are fed by a per-sample interrupt at
-  the WAV's sample rate - 15625 Hz for the interpreter's own effects -
-  so with an effect playing, a <code>halt</code> returns after roughly 64
-  microseconds, not 20 milliseconds, and a looped effect makes that
-  permanent. A foreground wait that counts halts runs up to 312 times
-  fast. A wait that needs frames gates on <code>SVC_FRAMES</code>: take a snapshot,
-  <code>halt</code> as a wakeup only, and measure elapsed frames as the counter
-  minus the snapshot (<code>or a</code> / <code>sbc hl, de</code>) - never as the number of
-  times <code>halt</code> returned. The fade example's fn 43 and the clock and
-  timer modules are the worked patterns. Any wait also needs a bound (a
-  maximum number of frames) so a stalled counter cannot hang the game.</li>
 <li><strong>Palette writes from the hook go through the interlock.</strong> If your
   hook programs the Layer 2 palette, acquire <code>xbnmod.inc</code>'s palette
   owner from the foreground call that starts the effect
@@ -428,7 +347,7 @@ not run, and the turn counter does not advance.</p>
 (<code>SVC_INJECT</code>), or for a <code>SAVE</code>/<code>LOAD</code> filename prompt.</p>
 <p>A line hook rewrites the line IN PLACE (the bytes at HL) and returns its
 carry verdict; it must never call <code>SVC_INJECT</code> - injecting from here
-overwrites <code>inpLine</code> mid-parse and parks a line the next <code>PARSE 0</code>
+overwrites the line being parsed and parks a line the next <code>PARSE 0</code>
 consumes as a phantom empty input.</p>
 <p>It runs in the foreground, so any service is fair game here - this is
 where a module doing file IO belongs. The transcript module flushes to
@@ -452,7 +371,7 @@ is width-independent), or the charset-shift bytes <code>$0E</code>/<code>$0F</co
 share state with the print already in flight, and <code>SVC_PUTCHAR</code> or
 <code>SVC_PUTS</code> would recurse straight back into the print path that is
 calling you. It must preserve the alternate register set (AF', BC',
-DE', HL') - the trampoline does not save it for you - and it should be
+DE', HL') - nothing saves it for you - and it should be
 tiny: it runs once per character, on every character the game ever
 prints.</p>
 <h3 id="hooks-in-a-collection">Hooks in a collection</h3>
@@ -466,167 +385,10 @@ entry, even if it is only a <code>ret</code> - the chain macros assume one.</p>
 <h2 id="services">Services</h2>
 <p>The interpreter exposes twenty-one small routines through a fixed jump
 table at a frozen address, <code>XBN_API</code> (<code>$BEC8</code>). <code>xbn.inc</code> binds a symbol
-to each row, so you call them by name:</p>
-<table>
-<thead>
-<tr>
-<th>#</th>
-<th>Symbol</th>
-<th>In</th>
-<th>Out</th>
-<th>From the hook</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>0</td>
-<td><code>SVC_VERSION</code></td>
-<td>-</td>
-<td>A = API version (<code>4</code> on this release)</td>
-<td>yes</td>
-</tr>
-<tr>
-<td>1</td>
-<td><code>SVC_PUTCHAR</code></td>
-<td>A = character</td>
-<td>-</td>
-<td>no</td>
-</tr>
-<tr>
-<td>2</td>
-<td><code>SVC_PUTS</code></td>
-<td>HL = ASCIIZ string (may live in your own bank)</td>
-<td>-</td>
-<td>no</td>
-</tr>
-<tr>
-<td>3</td>
-<td><code>SVC_FOPEN</code></td>
-<td>IX = ASCIIZ filename, B = mode</td>
-<td>A = handle, or CF set + A = error</td>
-<td>no</td>
-</tr>
-<tr>
-<td>4</td>
-<td><code>SVC_FREAD</code></td>
-<td>A = handle, IX = buffer, BC = length</td>
-<td>BC = bytes read, or CF set + A = error</td>
-<td>no</td>
-</tr>
-<tr>
-<td>5</td>
-<td><code>SVC_FWRITE</code></td>
-<td>A = handle, IX = buffer, BC = length</td>
-<td>BC = bytes written; CF set + A = error, on failure</td>
-<td>no</td>
-</tr>
-<tr>
-<td>6</td>
-<td><code>SVC_FSEEK</code></td>
-<td>A = handle, BCDE = offset</td>
-<td>CF set + A = error, on failure</td>
-<td>no</td>
-</tr>
-<tr>
-<td>7</td>
-<td><code>SVC_FCLOSE</code></td>
-<td>A = handle</td>
-<td>-</td>
-<td>no</td>
-</tr>
-<tr>
-<td>8</td>
-<td><code>SVC_RANDOM</code></td>
-<td>-</td>
-<td>A = random byte (full range, not the 1-100 <code>CHANCE</code> scale)</td>
-<td>yes</td>
-</tr>
-<tr>
-<td>9</td>
-<td><code>SVC_GETMSG</code></td>
-<td>A = user message number</td>
-<td>HL = buffer, BC = length (max 256, truncated); CF set + A = <code>$FF</code> when the number is out of range (the buffer is not written)</td>
-<td>no</td>
-</tr>
-<tr>
-<td>10</td>
-<td><code>SVC_FRAMES</code></td>
-<td>-</td>
-<td>HL = the interpreter's free-running 50Hz frame counter, 16 bits, wrapping. Compare against a snapshot; never read it as absolute time</td>
-<td>yes</td>
-</tr>
-<tr>
-<td>11</td>
-<td><code>SVC_GETDATE</code></td>
-<td>-</td>
-<td>CF clear: BC = MS-DOS packed date, DE = MS-DOS packed time, H = seconds, L = hundredths (<code>$FF</code> if the RTC has none). CF set = no RTC or invalid: BC = DE = 0 and HL is undefined - never read the seconds on that path</td>
-<td>no</td>
-</tr>
-<tr>
-<td>12</td>
-<td><code>SVC_BUSY</code></td>
-<td>-</td>
-<td>A = busy bits: bit 0 a video clip is playing, bit 1 the SD card is busy, bit 2 the interpreter is inside its palette or reveal critical section, bit 3 a colour cycle (<code>GFX n 11</code>) is armed. Unassigned bits read 0. During a clip's open and prefill the hook still runs and bit 0 reads 1 (the tilemap is untouched then); from the moment the clip is armed until its teardown has restored the screen the hook does not run at all. A hook that must not write during a clip can still test bit 0; the interpreter no longer relies on it doing so. Bit 2 is only ever observable from the hook; bit 3 reads the same from either context. Bit 0 is kept for compatibility (see the hook rules for when it reads 1)</td>
-<td>yes</td>
-</tr>
-<tr>
-<td>13</td>
-<td><code>SVC_PALREAD</code></td>
-<td>IX = 512-byte buffer, A = bank select: 0 the bank the display shows, 1 the other bank (the staged palette while <code>GFX 0 4</code> buffer mode is open)</td>
-<td>256 entries of two bytes: RRRGGGBB, then a second byte masked to <code>%11000001</code> (bits 7-6 the priority field, bit 0 the blue LSB); IX ends at buffer+512</td>
-<td>no</td>
-</tr>
-<tr>
-<td>14</td>
-<td><code>SVC_WINDOW</code></td>
-<td>A = window number 0-7</td>
-<td>A = the previously selected window, after selecting window A through the interpreter's own machinery; CF set and no change for A &gt; 7. Selecting flushes the pending word of the window being left and may raise the More prompt there</td>
-<td>no</td>
-</tr>
-<tr>
-<td>15</td>
-<td><code>SVC_PAIR</code></td>
-<td>B = paper, C = ink, each a 0-255 colour as <code>INK</code>/<code>PAPER</code> take it</td>
-<td>A = the tilemap attribute byte for that (paper, ink) pair, allocated by the interpreter's own pair allocator, so it behaves exactly as text printed in those colours (227 works). A pair only keeps its colours while some on-screen cell uses it: resolve it where you use it, never cache it across a period when your cells are off screen (a <code>GFX n 18</code> width switch blanks every cell). Call it BEFORE <code>SVC_GETMSG</code> when one function needs both, because the staging buffer dies at the next service call</td>
-<td>no</td>
-</tr>
-<tr>
-<td>16</td>
-<td><code>SVC_GETLINE</code></td>
-<td>-</td>
-<td>HL = ASCIIZ line the player last typed (resident, read-only), BC = length. CF set = the prompt that just ran ended in a timeout or an empty <code>ENTER</code>: HL then holds whatever the recall buffer already held (the partial line after a timeout). CF clear covers a typed submit, an order taken after a conjunction, and an injected turn - HL is always the last line actually typed, never injected text. A <code>SAVE</code>/<code>LOAD</code> filename never reaches this buffer - the prompt stashes and restores the line around it</td>
-<td>no</td>
-</tr>
-<tr>
-<td>17</td>
-<td><code>SVC_GETPENDING</code></td>
-<td>-</td>
-<td>HL = ASCIIZ orders after a conjunction not yet consumed (empty when none), BC = length</td>
-<td>no</td>
-</tr>
-<tr>
-<td>18</td>
-<td><code>SVC_INJECT</code></td>
-<td>HL = ASCIIZ text (your own bank is fine), A = options: bit 0 = echo it as typed</td>
-<td>CF set + A = <code>$FF</code> on refusal (over 127 characters, or a line already parked); nothing is written on refusal</td>
-<td>no</td>
-</tr>
-<tr>
-<td>19</td>
-<td><code>SVC_VOCFIND</code></td>
-<td>HL = ASCIIZ word (any case, first five characters count)</td>
-<td>D = word id, E = type, CF clear; CF set = not in the vocabulary</td>
-<td>no</td>
-</tr>
-<tr>
-<td>20</td>
-<td><code>SVC_FITWORD</code></td>
-<td>A = the length of the word you are about to print (0 = flush only)</td>
-<td>Flushes any word the printer is holding, then starts a new line if a word that long would not fit the rest of the current window's line but fits the window - the printer's own word wrap, with scrolling and More paging. Returns A = the current window's width. Print the word's letters with a one-character <code>SVC_PUTS</code> each and it lands exactly where <code>MES</code> would put it; a word as wide as the window or wider goes in chunks of that width, <code>SVC_FITWORD</code> before each. The ticker's fn 39 is the worked use</td>
-<td>no</td>
-</tr>
-</tbody>
-</table>
+to each row, so you call them by name. The
+<a href="reference/xbn-format.html#service-table">service table</a> lists every row:
+what goes in, what comes out, what it corrupts, and whether the <code>#int</code>
+hook may call it. The notes below say how to use them.</p>
 <p>Call a service exactly like any other subroutine - <code>call SVC_PUTCHAR</code>
 and so on. Every row preserves your XBN bank's own mapping across the
 call: whatever a service does internally, your code resumes exactly
@@ -651,8 +413,8 @@ registers a row's Out column names carry a result.</p>
   <code>SVC_FOPEN</code> is the raw esxDOS open mode byte; the error convention
   throughout is esxDOS style - carry flag set, A holds the error code.
   A bare filename opens in the game's <code>DATA\</code> folder, beside <code>GAME.DDB</code>,
-  where save games go too (in an older flat-layout game with no
-  <code>DATA\</code>, beside the launched file).
+  where save games go too (for a game in an older kit's layout, see
+  <a href="updating.html#older-kits">Older kits</a>).
   Like the underlying wrappers, every file service may clobber AF, BC,
   DE, HL, IX and IY; only the columns the table above lists are
   meaningful on return.</li>
@@ -692,8 +454,9 @@ registers a row's Out column names carry a result.</p>
   picture, bit 3 a colour cycle (<code>GFX n 11</code>) is armed. Bit 0 is kept
   for compatibility: the hook runs (and can see it set) during a clip's
   open and prefill, then is suspended from the clip's arm point to its
-  teardown. Bit 2 is only ever observable from the hook; bit 3 reads
-  the same from either context.</li>
+  teardown. Bits 0 and 2 are only ever observable from the hook, because
+  video playback and picture draws run in the foreground; bits 1 and 3
+  read the same from either context.</li>
 <li><strong><code>SVC_PALREAD</code> copies a Layer 2 palette bank into your buffer</strong>, 256
   two-byte entries, exactly as the hardware holds them. A = 0 reads the
   bank the display is showing; A = 1 reads the other bank, which is
@@ -715,7 +478,21 @@ registers a row's Out column names carry a result.</p>
 <li><strong><code>SVC_PAIR</code> is API version 3.</strong> It resolves a (paper, ink) pair to a
   tilemap attribute the same way the interpreter's own print path does,
   so an extern's own screen writes match <code>INK</code>/<code>PAPER</code> text exactly. The
-  ticker module's arm call shows the version-gated use.</li>
+  ticker module's arm call shows the version-gated use. Text in
+  colour 227 works as it does for <code>PAPER 227</code>. A pair only keeps its
+  colours while some on-screen cell uses it: resolve it where you use it,
+  and never cache it across a time when your cells are off screen (a
+  <code>GFX n 18</code> width switch blanks every cell). Call it before
+  <code>SVC_GETMSG</code> when one function needs both, because the message buffer
+  dies at the next service call.</li>
+<li><strong><code>SVC_FITWORD</code> places a word the way <code>MES</code> would.</strong> It flushes any
+  word the printer is holding, then starts a new line if a word of the
+  length in A would not fit the rest of the current window's line but
+  fits the window - with scrolling and More paging - and returns the
+  window's width. Print the word's letters with a one-character
+  <code>SVC_PUTS</code> each and it lands exactly where <code>MES</code> would put it; a word
+  as wide as the window or wider goes in chunks of that width,
+  <code>SVC_FITWORD</code> before each. The ticker's fn 39 is the worked use.</li>
 <li><strong><code>SVC_FWRITE</code> reports what it actually wrote.</strong> BC on return is the
   number of bytes written - documented from API version 3, though the
   row always returned it. A short count with the carry flag still
@@ -769,7 +546,7 @@ registers a row's Out column names carry a result.</p>
   using.</li>
 </ul>
 <h3 id="versioning">Versioning</h3>
-<p><code>SVC_VERSION</code> returns <code>4</code> on this release. The service table is
+<p><code>SVC_VERSION</code> returns <code>4</code>. The service table is
 append-only and its address is frozen: existing rows never move and
 never change signature, so code written against an older <code>xbn.inc</code>
 keeps calling the same rows on every later NextDAAD release. What CAN
@@ -779,8 +556,8 @@ against the current one to pick up the new
 <a href="reference/xbn-format.html#header">header</a>. New services arrive as new
 rows at the end with a version bump. An extern that needs a row its
 <code>xbn.inc</code> did not ship with checks the version first and fails
-gracefully instead of jumping into whatever used to live there - the
-hints module's preflight is the idiom:</p>
+gracefully instead of jumping into whatever an older interpreter keeps
+at that address - the hints module's preflight is the idiom:</p>
 <pre><code>MIN_API equ 2
 preflight:
     call SVC_VERSION
@@ -794,12 +571,13 @@ preflight:
 <p>The format version (the header's byte 3) stays <code>2</code> unless your XBN
 declares a line or output hook, which needs format <code>3</code> (see
 <a href="reference/xbn-format.html#header">XBN format</a>) - a stricter cliff than
-the API version: a format 3 header needs this release's loader, and an
+the API version: a format 3 header needs a loader that reads format 3, and an
 interpreter that predates it rejects the header outright and the game
 plays with externs off, where an old <code>xbn.inc</code> simply never calls the
 rows it does not know about. Rows 15 to 19 - <code>SVC_PAIR</code> through
 <code>SVC_VOCFIND</code> - are all API version 3, whichever header format you use;
-<code>SVC_PAIR</code> raised the API version to 3, and it is 4 on this release. They are separate
+<code>SVC_PAIR</code> raised the API version to 3; the
+current version is 4. They are separate
 contracts: the loader enforces the format version, your code checks the
 API version.</p>
 <p>API version 4 means the interpreter requires core 3.03.03. <code>xbn.inc</code>
@@ -824,7 +602,8 @@ no service in between - the interpreter simply exposes the memory.</p>
   count, the last object referenced, and so on. Reading one is fine;
   writing one changes engine behaviour, not just your own bookkeeping,
   so treat that range as read-mostly unless you specifically mean to
-  affect the parser. Flags 64-255 are yours to use freely.</li>
+  affect the parser. Flags 64-255 are yours to use freely; the
+  <a href="reference/flags.html#flag-map">flag map</a> shows every owner.</li>
 <li><strong>The object table</strong> sits at <code>XBN_OBJTABLE</code> (<code>$A300</code>, also frozen),
   one six-byte entry per object: location at offset 0, weight and
   container/wearable attribute bits at offset 1, two bytes of extended
@@ -841,10 +620,11 @@ no service in between - the interpreter simply exposes the memory.</p>
   <code>(+3)</code>. The toolkit's object queries (fns 78-81) are the worked
   readers.</li>
 </ul>
+<p>Every frozen address, and the layout of an object entry, is listed in
+<a href="reference/xbn-format.html#frozen-data-anchors">XBN format</a>.</p>
 <h2 id="save-and-load">Save and load</h2>
 <p>The extern bank itself is never part of a save game. <code>SAVE</code>, <code>LOAD</code>,
-<code>RAMSAVE</code> and <code>RAMLOAD</code> persist flags and object state exactly as they
-always did - nothing about your XBN's own code or data changes because
+<code>RAMSAVE</code> and <code>RAMLOAD</code> persist flags and object state, as in any DAAD game - nothing about your XBN's own code or data changes because
 of them. Practically, that means:</p>
 <ul>
 <li><strong>Anything that must agree with the flags after a <code>LOAD</code> belongs in
@@ -885,8 +665,8 @@ wrong after loading an old save belongs in the state area.</p>
 collection's own modules claim fixed offsets through <code>xbnmod.inc</code>'s
 <code>XBN_STATE_FREE</code> chain instead. The toolkit claims the first ten bytes
 (the picker's pool size and used bitmap, the print target window) -
-fn 76's picker and fn 84's print target are now restored by <code>LOAD</code> and
-<code>RAMLOAD</code>, where they used to go stale. Later collection claims come
+fn 76's picker and fn 84's print target are restored by <code>LOAD</code> and
+<code>RAMLOAD</code>. Later collection claims come
 from the top of the area instead: playername holds the last 17 bytes
 (offsets 111-127, the player's name). Modules of your own claim from
 offset 10 up to 110, so their offsets stay put when the collection gains
@@ -894,132 +674,7 @@ state.</p>
 <p>One edge case worth knowing: a cross-part <code>LOAD</code> whose target part
 fails to load leaves the state area restored to the save's values while
 the flags are not.</p>
-<h2 id="the-extern-collection">The extern collection</h2>
-<p>The kit ships a collection of ready-made externs under <code>externs\</code>, one
-folder each: the assembly source, a prebuilt <code>GAME.XBN</code> you can copy
-straight to the card, a <code>README.md</code> with the DSF lines that drive it,
-and a rebuild script. The ticker and fade worked examples above are two
-of them; the other seven are libraries to use as they come, no assembler
-needed.</p>
-<table>
-<thead>
-<tr>
-<th>Extern</th>
-<th>What it does</th>
-<th>fn codes</th>
-<th>Flags used</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>playername/</code></td>
-<td>Asks for the player's name and keeps it with the game: captures the typed line, prints it back, and tests it against a message. Kept in the extern state area, so <code>SAVE</code> and <code>LOAD</code> carry it. Needs API 3</td>
-<td>20 capture the last typed line, 21 print, 22 no name yet, 23 name equals message p</td>
-<td>-</td>
-</tr>
-<tr>
-<td><code>ticker/</code></td>
-<td>Types or scrolls a database message in a field you place, size and colour - typewriter, marquee once or looping marquee</td>
-<td>30 arm, 31 stop (p = 1 clears), 32 row, 33 column, 34 width, 35 ink, 36 paper, 37 mode, 38 speed, 39 type message at cursor</td>
-<td>-</td>
-</tr>
-<tr>
-<td><code>fade/</code></td>
-<td>Fades the Layer 2 picture to any RRRGGGBB colour and back - fade to black for a scene change, change the picture, fade up again. Transparent regions stay transparent; a completed fade-in restores the palette bit for bit</td>
-<td>40 fade out, 41 fade in, 42 re-snapshot after a picture change, 43 wait for the fade</td>
-<td>240 done, 241 speed</td>
-</tr>
-<tr>
-<td><code>hints/</code></td>
-<td>Prints hint text served from an SD card file (<code>GAME.HNT</code>), so a game can ship a large hint book without spending DAAD message slots or interpreter RAM</td>
-<td>50 print hint, 51 level count, 52 preflight, 53 clear progress</td>
-<td>242 level override, 243 level count</td>
-</tr>
-<tr>
-<td><code>clock/</code></td>
-<td>An in-game clock advanced from the frame hook, with hour carry and an author-driven advance for sleeping or travelling</td>
-<td>60 arm and start, 61 stop, 62 advance p minutes</td>
-<td>224 hours, 225 minutes, 226 running, 227/228 rate, 244 days</td>
-</tr>
-<tr>
-<td><code>timer/</code></td>
-<td>Three independent countdown timers, counting real seconds or in-game minutes, that expire into a flag your process table can test</td>
-<td>63 arm, 64 stop all three, 65 arm slot p as an in-game-minute deadline</td>
-<td>229-234 remaining (3 pairs), 235-237 state; an armed in-game-minute slot also READS the clock's 224, 225 and 244</td>
-</tr>
-<tr>
-<td><code>realtime/</code></td>
-<td>Reads the Next's real-time clock: date and time fields for the game to print or test, and day stamps kept in <code>GAME.HST</code> beside the database so a game can tell how long it has been since the last visit</td>
-<td>66 refresh, 67 field, 68 stamp, 69 days since</td>
-<td>238 result, 239 available</td>
-</tr>
-<tr>
-<td><code>toolkit/</code></td>
-<td>Decimal printing, 16-bit flag-pair arithmetic, object queries, a random-without-repeat picker and time formatting. No hook - every function runs to completion inside the EXTERN that calls it; fns 76 and 84 keep their state in the extern state area, restored by LOAD</td>
-<td>70-84: 70 print flag as decimal, 71 print pair as decimal, 72-75 16-bit arithmetic, 76/77 picker, 78-81 object queries, 82 HH:MM, 83 MM:SS, 84 print target window</td>
-<td>248 width, 249 operand, 250 fn 79's high byte, 251 result</td>
-</tr>
-<tr>
-<td><code>transcript/</code></td>
-<td>Records every typed line, and optionally everything printed, to <code>TRANS.TXT</code> beside the database - a walkthrough recorder, or a bug report that writes itself. Needs a v0.10.1 interpreter (format 3 header, line and output hooks) - an older interpreter loads the game with the module off. NOT in <code>externs\all\GAME.XBN</code> - see below</td>
-<td>90 start recording (mode bitmask), 91 stop, 92 condition, 93 write message n as a label line, 94 restrict to window w</td>
-<td>-</td>
-</tr>
-</tbody>
-</table>
-<p>Function codes and flags are disjoint across the whole collection, so
-any subset coexists in one binary. Flags 224-251 are the collection's
-reserved band: a game using any collection module should treat that
-range as spoken for. Function codes 66-69 (realtime), 76-81 and 84
-(toolkit's object queries, picker and print target) joined that
-allocation in an earlier release; function codes 90-94 (transcript)
-and 20-23 (playername), neither of which claims flags, joined it in
-this one.</p>
-<h3 id="one-binary-any-subset">One binary, any subset</h3>
-<p>A game loads ONE <code>GAME.XBN</code>, and you never merge sources by hand:</p>
-<ul>
-<li><code>externs\all\GAME.XBN</code> ships every module in this collection EXCEPT
-  transcript, in one prebuilt binary. Copy it into your game folder and use
-  whichever functions you want. With no hooked module in it, this
-  binary carries a plain format 2 header - the loader never arms the
-  output tap for it, so every printed character costs nothing extra.
-  Playername's <code>SVC_GETLINE</code> and ticker's <code>SVC_PAIR</code>/<code>SVC_FITWORD</code> need
-  API 3, each module checking the version itself.</li>
-<li><code>externs\transcript\GAME.XBN</code> ships that module alone, or fold it
-  into a subset build below. The loader arms the output tap for ANY
-  binary whose header names one, whether or not the module is
-  recording, so include it only in a game that means to record.</li>
-<li><code>EXTERNS.BAT ticker fade</code> from the kit root builds a binary holding
-  only the modules you name, your own included, and writes it as
-  <code>GAME.XBN</code> into the folder of the game <code>GAME</code> selects (this route
-  needs sjasmplus - see <code>externs\README.md</code> for where it looks).</li>
-</ul>
-<p>An unused module costs nothing at run time. This is the collection's
-dormancy rule: every module stays inert until the game invokes it - an
-arming call for the modules that have one (<code>EXTERN 0 60</code> for the clock,
-<code>EXTERN 0 63</code> for the timer, <code>EXTERN n 30</code> for the ticker), or simply
-never being called for the rest. Until then a module's share of the
-frame hook is a single load-and-test and its flags are untouched, so a
-game shipping <code>all/GAME.XBN</code> and using only the fade pays for only the
-fade. Arming is bank state: it survives <code>RESTART</code>, a part switch and a
-<code>LOAD</code>, but not a fresh boot, so arming calls belong in your start
-process, the way classic DAAD games initialised externs from <code>PRO 6</code>.</p>
-<p>Two toolkit functions used to go stale across a <code>LOAD</code>: the picker
-(fn 76) and the print target (fn 84). Both now keep their state in the
-<a href="#the-extern-state-area">extern state area</a>, so a <code>LOAD</code> or a
-<code>RAMLOAD</code> restores the picker's pool size and used mask and the print
-target's window exactly as they stood when the game was saved - no
-re-arming needed on that path. The start process still covers a fresh
-boot, which the state area's own zero-at-boot rule does not.</p>
-<p><code>CALL</code> targets in collection binaries are SLOTS in a fixed jump table
-at <code>$C00E</code> - slot n at <code>$C00E + 3n</code>, so slot 0 is <code>CALL 14 192</code> -
-never routine addresses, which move whenever any module is edited. An
-unowned slot jumps to a bare <code>RET</code> and does nothing.</p>
-<p>Collection modules get that table from <code>xbnmod.inc</code>'s <code>XBN_BEGIN</code> (or
-<code>XBN_BEGIN3</code>, its format 3 twin, for a module with a line or output
-hook), used in place of <code>XBN_HEADER</code>/<code>XBN_HEADER3</code>; the module shape is
-under <a href="#your-own-modules-in-a-subset">Your own modules in a subset</a>.</p>
-<h3 id="your-own-modules-in-a-subset">Your own modules in a subset</h3>
+<h2 id="your-own-modules-in-a-subset">Your own modules in a subset</h2>
 <p><code>EXTERNS.BAT</code> combines your own modules with the collection's. Name a
 collection module by its name and your own by its folder:</p>
 <pre><code>EXTERNS.BAT fade ..\mymods\doors toolkit
@@ -1090,184 +745,50 @@ xbn_end:
 claim state. Adding, removing or reordering them moves it, and a save
 made with the old binary then restores those bytes into the wrong
 module. Settle the module list before you release.</p>
-<p>Pick fn codes 16 and up, clear of the codes in the collection table
-above, and keep off flags 224-251, the collection's reserved band.</p>
+<p>Pick fn codes 16 and up, clear of the codes in the
+<a href="extern-collection.html#the-modules">collection table</a>, and keep off flags 224-251, the collection's reserved band.</p>
 <p>The closing <code>IFNDEF</code> block builds your module on its own with sjasmplus
 (<code>-I</code> the kit root); <code>XBN_CLAIMS</code> places its claims there.
 <code>EXTERNS.BAT</code> with just your folder builds the same module without the
 assembler command line.</p>
-<h3 id="hints-a-hint-book-on-the-card">hints - a hint book on the card</h3>
-<p>Author <code>HINTS.TXT</code> beside your game source; <code>BUILD.BAT</code> packs it into
-<code>RELEASE\&lt;GAME&gt;\DATA\GAME.HNT</code> (up to 256 topics, 255 levels per topic, 64KB of
-text - see <a href="reference/limits.html">Limits</a>). The extern prints a topic's
-next unread hint and remembers per-topic progress in <code>GAME.HPR</code>, which
-it writes in the game's <code>DATA\</code> folder on the card,
-costing you no flags and surviving <code>LOAD</code> and <code>RESTART</code>:</p>
-<pre><code>EXTERN 0 52    ; CONDITION: fails the entry when the hint book is
-               ; missing or unreadable - check it once at startup
-EXTERN 3 50    ; CONDITION: prints topic 3's next unread hint and
-               ; advances; fails when there is no further hint to give
-EXTERN 3 51    ; ACTION: level count for topic 3 into flag 243
-EXTERN 0 53    ; CONDITION: resets every topic's progress; fails if
-               ; the reset did not take
-</code></pre>
-<p>Flag 242 nonzero pins every topic to that level (1 = the first hint)
-instead of advancing. There are no status codes: each function's carry
-is its one verdict, and flag 243 is only fn 51's count. A hint that
-printed but whose progress could not be saved still counts as success -
-the player got the hint; it may print again next time. The module's
-README has the authoring rules for hint text.</p>
-<h3 id="clock-and-timer-in-game-time-and-deadlines">clock and timer - in-game time and deadlines</h3>
-<p>The clock keeps hours, minutes and days in flags 224/225/244, advanced
-by the frame hook at flag 227/228's rate (frames per in-game minute:
-50 = one in-game minute per real second, 3000 = true 1:1). Both
-modules keep time from <code>SVC_FRAMES</code> deltas, so frames the hook missed
-during a long draw or a video clip are still counted. Setting the
-time is a plain <code>LET</code>; an event at 14:37 is an ordinary process entry:</p>
-<pre><code>LET 227 50     ; rate, then arm from your start process:
-EXTERN 0 60    ; arm and start (first call only; no-op once armed)
-...
-&gt; _  _    EQ  224 14
-          EQ  225 37
-          ; the guard returns
-</code></pre>
-<p>The timer module runs three independent countdowns that expire into
-state flags (235-237: 0 idle, 1 real seconds, 2 in-game minutes,
-3 expired), each with a 16-bit pair (229/230, 231/232, 233/234, low
-byte first). A real-seconds timer is armed with plain <code>LET</code>s; an
-in-game-minute deadline needs <code>EXTERN d 65</code> to convert a duration into
-a deadline against the clock. <code>EXTERN d 65</code> refuses a duration of 32768
-or more - it fails the entry (carry set) and, because it quiesces the
-slot before checking, also stops any countdown that slot was running.
-Each module's README covers the arithmetic and the save/load
-behaviour.</p>
-<h3 id="realtime-the-wall-clock-and-day-stamps">realtime - the wall clock and day stamps</h3>
-<p>The realtime module reads the Next's own clock, when the machine has
-one. It takes the date and time as a single snapshot and then serves
-that snapshot a field at a time into flag 238, so an ordinary DSF
-condition can test the hour, the weekday or the month - and the hour
-and the minute you test in the same turn cannot come from either side
-of a tick. There is no frame hook and no arming call:</p>
-<pre><code>EXTERN 0 66    ; CONDITION: refresh the snapshot from the clock; fails
-               ; the entry when there is no RTC. Flag 239 = 1 when one
-               ; answered, 0 when none did
-EXTERN 2 67    ; ACTION: field 2, the hour, into flag 238. The fields
-               ; are 0 second, 1 minute, 2 hour, 3 day of the month,
-               ; 4 month, 5 year as a 2000-2099 offset (2026 reads 26),
-               ; 6 weekday with 0 = Sunday
-EXTERN 0 68    ; CONDITION: stamp today into GAME.HST beside the
-               ; database; fails with no clock, or if the write failed
-EXTERN 0 69    ; CONDITION: days since that stamp into flag 238; fails
-               ; when there is no stamp yet, reads 0 if the clock has
-               ; gone backwards, and caps at 255
-</code></pre>
-<p>fns 68 and 69 read the clock for themselves, so neither needs an
-<code>EXTERN 0 66</code> first; the snapshot serves fn 67 only.</p>
-<p>A machine with no working clock is the normal case to write for, not an
-error: <code>EXTERN 0 66</code> fails its entry and sets flag 239 = 0, and
-<code>EXTERN f 67</code> then writes flag 238 = 0 for every field. fns 68 and 69
-fail the same way. Hang the date-dependent path off a successful fn 66,
-or off a test of flag 239, and the game plays normally without one.</p>
-<p>A flag changing while the player sits at the prompt is invisible until
-a turn runs, so a clock event on its own only fires when the player
-happens to type. DAAD's input timeout is the other half of real time:
-flag 48 arms it, in seconds, and flag 49 bit 7 reports that it fired.
-With flag 48 armed, a turn happens on a timer and your process table
-runs - and your clock events fire - while the player is still
-thinking. Without it, "real time" quietly is not.</p>
-<p>The module's README has the full field table, the invalid-reading case
-and what fn 67 writes for a field above 6.</p>
-<h3 id="toolkit-printing-and-16-bit-arithmetic">toolkit - printing and 16-bit arithmetic</h3>
-<p>Fifteen functions with no frame hook of their own: each one runs to
-completion inside the <code>EXTERN</code> that calls it. Most take the <code>EXTERN</code>
-parameter as a FLAG NUMBER and read or write through that flag. The
-exceptions take it as a plain value: the object queries (fns 78-81),
-the picker's pool size (fn 76) and the print target's window number
-(fn 84).</p>
-<pre><code>LET 248 5          ; field width 5, space-padded (133 = zero-padded)
-EXTERN 100 71      ; print the 16-bit pair at flags 100/101
-EXTERN 224 82      ; print the clock's flags 224/225 as HH:MM
-LET 249 102
-EXTERN 100 74      ; compare pair [100] with pair [102] into flag 251
-</code></pre>
-<p>Fns 70/71 print a byte and a 16-bit pair as decimal, padded to flag
-248's field width; fns 72/73/75 add and subtract 16-bit pairs, leaving
-1 in flag 251 when the result wrapped and 0 when it did not; fn 74
-compares two pairs and writes 0 less, 1 equal, 2 greater into flag 251,
-changing neither pair; fns 82/83 format HH:MM and MM:SS. All of these
-are ACTIONS - an overflow reports in a flag rather than failing the
-entry, because wrapping and carrying on is often what a game wants.
-Four of the printing functions are also reachable through <code>CALL</code> slots
-0-3 with the flag number in flag 249.</p>
-<p>Printing goes through the current DAAD window by default. <code>EXTERN 2 84</code>
-sets a print target once, and from then on fns 70, 71, 82, 83 and the
-four <code>CALL</code> slots bracket their own output - select the target, print,
-restore what was current - so you write no <code>WINDOW</code> bracket around them
-and never leave a bare number buffered. A DAAD <code>MES</code> is unaffected: it
-still prints wherever the game's own <code>WINDOW</code> points.</p>
-<p>Entering the target flushes the CURRENT window's pending word first,
-the same as any window switch (see <a href="#services"><code>SVC_WINDOW</code></a>), so a
-<code>MES "Score "</code> issued just before an <code>EXTERN 100 71</code> puts "Score" in
-the game window and the number in the status window rather than side by
-side. Clear the target with <code>EXTERN 0 84</code> before a print that mixes
-<code>MES</code> text and a number inline. The target positions and clears
-nothing, so its prints APPEND after whatever was painted there last,
-until the status process repaints with its own <code>WINDOW 2</code> and <code>CLS</code>.</p>
-<p>The other six read the interpreter's live object table, or the module's
-own picker, and all but one are CONDITIONS - they fail the entry when
-there is nothing to report, exactly like a failed <code>AT</code>:</p>
-<pre><code>EXTERN loc 78    ; CONDITION: count the objects at location loc into
-                 ; flag 251; fails when there are none
-EXTERN noun 80   ; CONDITION: lowest-numbered object with that noun
-                 ; into flag 251; fails when nothing matches
-EXTERN bit 81    ; CONDITION: count objects with extended attribute
-                 ; bit set, into flag 251; fails at none, and a bit
-                 ; above 15 is refused the same way
-EXTERN 0 79      ; ACTION: total carried and worn weight as a 16-bit
-                 ; pair - LOW byte in flag 251, HIGH byte in flag 250
-EXTERN 6 76      ; CONDITION: arm the picker with a pool of 6; refuses
-                 ; a pool of 0, or above 64, and leaves the old one
-EXTERN 0 77      ; CONDITION: pick an index not yet used into flag
-                 ; 251; fails once the pool is exhausted
-</code></pre>
-<p>Fn 80's failure is the discriminator, not its flag: object 0 is a
-legitimate answer, so a bare <code>EQ 251 0</code> cannot tell "found object 0"
-from "found nothing". Fn 79's pair is HIGH-then-low across 250/251,
-which is not fn 71's low-first order, so copy it into a pair of your
-own before printing it. An exhausted picker does not re-arm itself: a
-second <code>EXTERN 6 76</code> starts the cycle again, one visible line rather
-than a silent reset. The module's README has the full worked status
-line and the container rules fn 79 follows.</p>
-<p>A number printed as the last thing in an entry stays in the word
-wrapper's buffer until a space, a newline, a window switch or a full
-window width flushes it - which is what the print target's own bracket
-does for you.</p>
-<h3 id="playername-the-players-name">playername - the player's name</h3>
-<p>DAAD cannot keep free text, so read the name as an ordinary line with
-<code>PARSE 0</code> and let the module copy it out of the interpreter's recall
-buffer. Blanks are trimmed, the name is cut to 16 characters and its
-first letter is capitalised. It lives in the
-<a href="#the-extern-state-area">extern state area</a>, so <code>SAVE</code>, <code>LOAD</code>,
-<code>RAMSAVE</code> and <code>RAMLOAD</code> keep it with the game:</p>
-<pre><code>$askName
-&gt; _ _   MESSAGE &quot;What is your first name?&quot;
-&gt; _ _   PARSE   0           ; the next entry runs either way
-&gt; _ _   EXTERN  0 20        ; fails only when nothing was typed
-        SKIP    $named
-&gt; _ _   SKIP    $askName
-$named
-&gt; _ _   EXTERN  40 23       ; fails when the name is message 40 (&quot;SKIP&quot;)
-        SKIP    $greet
-&gt; _ _   PROCESS proNEWGAME  ; the player typed SKIP
-        DONE
-$greet
-&gt; _ _   MES     &quot;May luck be with you, &quot;
-        EXTERN  0 21        ; prints the name
-</code></pre>
-<p><code>EXTERN 0 22</code> passes while no name is stored. The module needs an
-interpreter with API 3; on an older one, or with no <code>GAME.XBN</code>, no name
-is kept and every condition passes. Its README has the full function
-table.</p>
+<p>Collection modules get that table from <code>xbnmod.inc</code>'s <code>XBN_BEGIN</code> (or
+<code>XBN_BEGIN3</code>, its format 3 twin, for a module with a line or output
+hook), used in place of <code>XBN_HEADER</code>/<code>XBN_HEADER3</code>; the module shape is
+under <a href="#your-own-modules-in-a-subset">Your own modules in a subset</a>.</p>
+<h2 id="worked-examples">Worked examples</h2>
+<p>Two modules of the <a href="extern-collection.html">collection</a> are written to be
+read: the ticker and the fade.</p>
+<h3 id="the-ticker-example">The ticker example</h3>
+<p>The authoring kit's <code>externs\ticker\</code> folder is a complete, working
+XBN worth reading start to finish before you write your own: a
+foreground <code>EXTERN</code> call fetches a database message with <code>SVC_GETMSG</code>,
+copies it into the extern's own memory, and a <code>#int</code> hook ticks it out
+in a field the game places with fns 32-34, in the colours of fns 35-36,
+typed or scrolled (fn 37) at the speed of fn 38 - in either text width,
+asking <code>xbn_width</code> every frame while armed so a <code>GFX n 18</code> switch
+mid-message just carries on at the new width, and checking <code>SVC_BUSY</code>
+first so it stays silent while a video clip owns the tilemap window. Its
+arm call (fn 30)
+is a condition: an unavailable message number fails the entry instead
+of arming nothing, and it resolves its colours through <code>SVC_PAIR</code>
+before it fetches the message - the reason is in the source. It ships
+with a prebuilt <code>GAME.XBN</code> beside the source, so you can try it on a
+card without assembling anything. Its own <code>README.md</code> covers how to
+build it and wire it into a DSF; the source comments walk through every
+decision, including the one mistake it is built to guard you away from
+- see <a href="#services">SVC_GETMSG's staging semantics</a> below. It is the same
+code this chapter's examples are drawn from.</p>
+<h3 id="the-fade-example">The fade example</h3>
+<p>The kit's second worked example, <code>externs/fade</code>, fades the Layer 2
+picture to any RRRGGGBB colour and back for narrative beats. Beyond the
+ticker example's XBN mechanics, it demonstrates reading the palette
+back through <code>SVC_PALREAD</code>, the palette interlock a hook must hold
+before it writes, a frame-gated wait on <code>SVC_FRAMES</code>, the
+register-select save/restore bracket around shared indexed registers,
+and foreground precompute feeding a cheap interrupt hook. It ships with
+a prebuilt <code>GAME.XBN</code> beside the source, so you can try it on a card
+without assembling anything, and its own <code>README.md</code> covers building it
+and wiring it into a DSF.</p>
 <h2 id="contributing-your-extern">Contributing your extern</h2>
 <p>Written an extern other games could use? The collection above takes
 community submissions - each ships as source plus a

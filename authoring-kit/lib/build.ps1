@@ -78,6 +78,8 @@ $t = Resolve-KitTools $cfg $kitRoot
 $drTarget = 'nextdaad'
 $compress = cfg 'COMPRESS'
 $cols = cfg 'COLS'
+$daadVerArg = Get-DaadVerArg (cfg 'DAADVER')
+if ($null -eq $daadVerArg) { Fail "ERROR: DAADVER=$(cfg 'DAADVER') - use 2 or 3 (blank = 3)" }
 $nexFile = $t.NEXFILE
 
 # ---- preflight ----
@@ -251,7 +253,9 @@ function Invoke-Ddb([string]$DsfPath, [string]$DdbOut, [string]$XmbDir, [string]
     Remove-Quiet (Join-Path $XmbDir '0.XMB')
     # $ndrcArgs, not $args: $args is PowerShell's automatic variable.
     # -nxtext: text format 2 with the text region; implies -auto-tokens.
-    $ndrcArgs = @($drTarget, 'EN', $DsfPath, $DdbOut, '-v3', '-auto-tokens', '-nxtext')
+    $ndrcArgs = @($drTarget, 'EN', $DsfPath, $DdbOut)
+    if ($daadVerArg) { $ndrcArgs += $daadVerArg }
+    $ndrcArgs += @('-auto-tokens', '-nxtext')
     if ($cols) { $ndrcArgs += "-cols=$cols" }
     # The map's file paths are relative to its folder, the source root; the DDB is unchanged.
     if ($SrcMap) { $ndrcArgs += "-srcmap=$(Join-Path $src $MapName)" }

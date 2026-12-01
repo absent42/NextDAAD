@@ -1,5 +1,38 @@
 # Limits
 
+## At a glance
+
+| Limit | Value | What happens past it | Explained in |
+|---|---|---|---|
+| Game logic (DDB part A) | 65535 bytes | The compiler stops with its own message | [DDB size](#ddb-size-two-64k-budgets) |
+| Text region | 65535 bytes | The compiler stops with its own message | [DDB size](#ddb-size-two-64k-budgets) |
+| Whole `GAME.DDB` | 131070 bytes (a format 1 game: 65535) | The build stops; a format 1 file over 64K stops the game with E2 | [DDB size](#ddb-size-two-64k-budgets) |
+| Texts per table | 255 objects, messages, system messages and locations each | The compiler stops | [DDB size](#ddb-size-two-64k-budgets) |
+| `0.XMB` external text | 64K compiled, for the whole game; no per-call limit | The compiler stops | [XMESSAGE / XMES](#xmessage-xmes) |
+| Parts | Part 1 plus `PART2\` to `PART9\` | A switch to a missing part does nothing | [Multi-part games](../multi-part-games.md) |
+| Location picture | 320 wide up to 256 rows, or 256 wide up to 192 rows; 255 colours (index 255 is transparent) | The build stops | [Pictures](../pictures.md#what-the-art-must-be) |
+| Live ink/paper combinations | 128 on screen at once | The oldest is reclaimed and its text changes colour | [Porting](../porting.md#only-128-inkpaper-combinations-can-be-on-screen-at-once) |
+| `FONT.CHR` | Exactly 2048 bytes (a `.ch8` source: 768); fonts 0-9 | The built-in font plays | [Fonts](../fonts.md) |
+| `POINTER.SPR` | Exactly 256 bytes; shapes 0-9 | The default arrow plays | [Mouse](../mouse.md#the-format) |
+| Sprite sets running at once | 8; set numbers 0-254 | A further start is ignored | [Animated sprites](../sprites.md#budgets) |
+| Sprite cells, all running sets | 63 8-bit or 126 4-bit cells; 127 hardware sprites; 16 palette blocks less the pointer's | The start is ignored | [Animated sprites](../sprites.md#budgets) |
+| One sprite set | Frames 16 to 128 pixels in steps of 16; 1 to 255 frames; frame table 1024 bytes | The build refuses it | [Animated sprites](../sprites.md#budgets) |
+| Song slot (`GAME.AKY`, `NNN.AKY`) | 10208 bytes, three PSGs | The build stops; stream it as `STREAM_NNN.aks` | [Audio](../audio.md#music) |
+| Effects bank (`<GAME>_FX.aks`) | 2048 bytes | The build warns and leaves the bank out | [Audio](../audio.md#ay-sound-effects) |
+| Sample (`NNN.WAV`) | 8-bit unsigned PCM, mono or stereo, 3500 to 20000 Hz; any length | The sample does not play | [Audio](../audio.md#digital-samples) |
+| Sample held in memory | 24K per channel; larger samples stream from the card | - | [Audio](../audio.md#length-and-streaming) |
+| File pieces on the card | 8, for a sample or a cutscene read as it plays | It is refused; defragment the card | [Audio](../audio.md#length-and-streaming), [Video](../video.md#if-it-will-not-play) |
+| Video file | 256 MB (268,431,360 bytes) and 65535 frames | The encoder refuses it | [Video](../video.md#clip-length-limit) |
+| Video sound | 3072 bytes a frame, so stereo needs 10.17 fps or more | The encoder refuses it | [Video](../video.md#frame-rate-and-matching-your-source) |
+| Video frame rate | 25 frames a second tested | Encoded with a warning | [Video](../video.md#frame-rate-and-matching-your-source) |
+| Video memory | A 2MB Next; 80K more while a clip plays | The clip is skipped | [Video](../video.md#memory) |
+| `GAME.XBN` | 16384 bytes, header included; one per game | Externs are off | [GAME.XBN](#gamexbn) |
+| `SVC_GETMSG` result | 256 bytes | Truncated | [GAME.XBN](#gamexbn) |
+| Extern state area | 128 bytes | - | [Externs](../externs.md#the-extern-state-area) |
+| Hint file (`GAME.HNT`) | 256 topics, 255 levels per topic, 64KB of text | The build stops | [Hint files](#hint-files-gamehnt) |
+| Loader intro | 64 slides; 224 `LINE`s per scroll; 255 `TEXT` and `LINE` items; 3500 bytes of caption text; 128 ink/paper combinations | The build stops | [Loader intro](../intro.md#limits) |
+| Intro music | AKY 16K, STREAM 384K, NDR 64K | The build stops | [Loader intro](../intro.md#music) |
+
 ## DDB size: two 64K budgets
 
 The kit compiles every game with NextDAAD text format 2 (NDRC's
@@ -36,13 +69,11 @@ A file over 64K takes up to four extra 16K memory banks while it runs;
 a multi-part game switches between parts of any size - see
 [Multi-part games](../multi-part-games.md).
 
-**This used to be 31744 bytes.** Databases for the classic ZX targets
-carry pointers counted from $8400, the address a Spectrum loads them at,
-which leaves only the 31744 bytes between there and the top of a 64K
-address space. NextDAAD compiles for its own target instead, whose
-pointers are plain offsets into the file, so the whole 64K is usable.
-See [Getting started](../getting-started.md) for what that means for
-which tools you install.
+Databases for the classic ZX targets carry pointers counted from $8400,
+the address a Spectrum loads them at, which leaves only 31744 bytes
+below the top of a 64K address space. NextDAAD compiles for its own
+target, whose pointers are plain offsets into the file, so the whole
+64K is usable.
 
 The relief valve is XMESSAGE, below: moving text out of the DDB and into
 `0.XMB` frees the same bytes inside the text region (inside the one 64K
@@ -98,7 +129,7 @@ returned length always matches what actually landed in the buffer. See
 
 ## Hint files (GAME.HNT)
 
-The [hints extern](../externs.md)'s packed hint file holds up to **256
+The [hints extern](../extern-collection.md#hints-a-hint-book-on-the-card)'s packed hint file holds up to **256
 topics** (numbered 0-255), up to **255 levels per topic**, and up to
 **64KB of hint text** in total across the whole file - `hintpack.ps1`
 enforces all three at build time. The progress file `GAME.HPR` is a

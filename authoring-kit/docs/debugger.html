@@ -24,7 +24,7 @@ you stop the game at the spot and read the answer.</p>
 <ul>
 <li><strong>CSpect 4.0 or later</strong> (4.5.9.0 or later for the game itself to run
   correctly), installed as described in
-  <a href="getting-started.html#what-you-need">Getting started</a>. Older CSpect
+  <a href="installing.html#what-you-need">Installing the kit</a>. Older CSpect
   builds cannot run the debugger; below 4.5.9.0 the game misbehaves.</li>
 <li><strong><code>EMULATOR=cspect</code></strong>, which is what you get when <code>EMULATOR</code> is blank.
   The debugger does not run in jNext. If <code>CONFIG.local.BAT</code> sets
@@ -390,7 +390,7 @@ game built with <code>#debug</code> plays correctly here. Other DAAD interpreter
 do not know the marker. They read it as <code>NEWTEXT</code>, which throws away the
 rest of a multi-command order. Remove <code>#debug</code> before you release a game
 that anyone might play anywhere else. See also
-<a href="platform-notes.html#debug-builds">Platform notes</a>.</p>
+<a href="porting.html#debug-builds">Porting</a>.</p>
 <h2 id="multi-part-games">Multi-part games</h2>
 <p><code>DEBUG.BAT</code> writes a source map for every part: <code>GAME.DSM</code> for the main
 game and <code>GAME2.DSM</code> to <code>GAME9.DSM</code> for parts 2 to 9, all in the game's
@@ -508,7 +508,7 @@ is running and <code>waiting for NextDAAD</code> before the game starts, and the
   <code>inc/rooms.dsf</code> is not one on <code>inc/ROOMS.DSF</code>. The Linux build already
   insists that every <code>#include</code> matches the file's case.</li>
 <li>It needs <code>pwsh</code> and mono, as <code>run.sh</code> does. See
-  <a href="getting-started.html#linux-setup">Getting started</a>.</li>
+  <a href="installing.html#linux-setup">Installing the kit</a>.</li>
 </ul>
 <h2 id="when-debugbat-stops">When DEBUG.BAT stops</h2>
 <p><code>DEBUG.BAT</code> stops with a message beginning <code>ERROR:</code> and, on Windows,
@@ -523,7 +523,7 @@ waits for a key before closing the window so you can read it.</p>
 <tbody>
 <tr>
 <td>(the game could not be chosen)</td>
-<td>Same cause and fix as for <code>BUILD.BAT</code>: see <a href="getting-started.html#choosing-the-game">Choosing the game</a>.</td>
+<td>Same cause and fix as for <code>BUILD.BAT</code>: see <a href="first-game.html#choosing-the-game">Choosing the game</a>.</td>
 </tr>
 <tr>
 <td><code>ERROR: the debugger runs in CSpect - set EMULATOR=cspect in CONFIG.local.BAT (RUN.BAT still runs jNext)</code></td>
@@ -538,7 +538,7 @@ waits for a key before closing the window so you can read it.</p>
 <td>CSpect is not installed there. Install it in <code>tools\CSpect\</code>, or set <code>CSPECTDIR</code> in <code>CONFIG.local.BAT</code> to the folder you have it in.</td>
 </tr>
 <tr>
-<td><code>ERROR: &lt;program&gt; not found - CSpect needs mono on Linux (sudo apt install mono-devel), or set CSPECTCMD in CONFIG.BAT</code></td>
+<td><code>ERROR: &lt;program&gt; not found - CSpect needs mono on Linux (sudo apt install mono-devel), or set CSPECTCMD in CONFIG.local.BAT</code></td>
 <td>Linux only: mono is missing.</td>
 </tr>
 <tr>
@@ -566,12 +566,12 @@ waits for a key before closing the window so you can read it.</p>
 <td><code>NEXTDAAD.SYM</code> or <code>lib\NextDAADDebug.dll</code> is missing from the kit folder. Unzip the kit again over the folder.</td>
 </tr>
 <tr>
-<td><code>ERROR: pwsh (PowerShell 7) not found - see docs/getting-started.html, Linux setup</code></td>
-<td>Linux only, printed by <code>./debug.sh</code> itself: install PowerShell 7 as described in <a href="getting-started.html#linux-setup">Getting started</a>.</td>
+<td><code>ERROR: pwsh (PowerShell 7) not found - see docs/installing.html, Linux setup</code></td>
+<td>Linux only, printed by <code>./debug.sh</code> itself: install PowerShell 7 as described in <a href="installing.html#linux-setup">Installing the kit</a>.</td>
 </tr>
 <tr>
 <td>any build error</td>
-<td>Same as for <code>BUILD.BAT</code>: see <a href="getting-started.html#when-the-build-fails">Getting started</a>.</td>
+<td>Same as for <code>BUILD.BAT</code>: see <a href="reference/messages.html#while-building">Messages and errors</a>.</td>
 </tr>
 <tr>
 <td><code>ERROR: could not copy NEXTDAAD.SYM into &lt;folder&gt;</code></td>

@@ -5159,23 +5159,23 @@ def t11_direct_routes():
     expect(set(refused) <= set(RAW_TARGET_ROUTES), f"REFUSED_TARGETS names a non-target: {sorted(refused)}")
     expect({k: (w, h, f) for k, (_s, w, h, f, _fm) in routes.items()} == want,
            f"direct routes {sorted(routes.items())}, the preset rule gives {sorted(want.items())}")
-    # section 4's CONFIG.BAT lines name exactly the presets' direct routes
+    # The presets and the uncompressed route: their CONFIG.BAT lines name exactly the presets' direct routes
     doc = (ROOT / "manual" / "video.md").read_text(encoding="utf-8")
-    sec4 = doc[doc.index("## 4. The presets"):doc.index("## 5. ")]
+    sec4 = doc[doc.index("\n## The presets\n"):doc.index("\n## Frame rate")]
     quoted = set()
     for line in _re.findall(r"^SET VIDOPTS_\d{3}=(.*--direct(?![\w-]).*)$", sec4, _re.M):
         shape = _re.search(r"--shape (\S+)", line).group(1)
         fps = _re.search(r"--fps (\S+)", line)
         quoted.add((shape, float(fps.group(1)) if fps else kit_fps))
     expect(quoted == {(s, f) for s, _w, _h, f, _fm in routes.values()},
-           f"manual/video.md section 4 quotes {sorted(quoted)}, presets ship "
+           f"manual/video.md The presets quotes {sorted(quoted)}, presets ship "
            f"{sorted((s, f) for s, _w, _h, f, _fm in routes.values())}")
     for opt in ("--direct-sound stereo", "--direct-sound mono", "--direct-transport-factor",
                 "--stall-budget measured"):
         expect(opt in doc, f"manual/video.md never states {opt}")
     for (w, h, f) in refused:
-        expect(f"{w}x{h}" in sec4, f"manual/video.md section 4 never names refused {w}x{h}")
-    # section 6's card-space table: the same shapes, bytes per frame (sound in the form the
+        expect(f"{w}x{h}" in sec4, f"manual/video.md The presets / uncompressed route never names refused {w}x{h}")
+    # the Space on the card table: the same shapes, bytes per frame (sound in the form the
     # route encodes, as the manual states it + pixel sectors; palette sectors not counted) and MB/s
     forms = {(w, h, f): fm for _s, w, h, f, fm in routes.values()}
     rows = _re.findall(r"^\| \d \| (\d+)x(\d+) at ([\d.]+) fps \| ([\d,]+) bytes \| "
@@ -5217,23 +5217,8 @@ def _raw_limit_figures(doc):
            f"manual/video.md 25 fps limits table {rows}")
     expect("At 16.67 or 12.5 fps every shape up to the full 320x256 plays." in flat(doc),
            "manual/video.md no longer says every shape plays at 16.67 and 12.5 fps")
-    fmt = flat((ROOT / "manual" / "reference" / "video-format.md").read_text(encoding="utf-8"))
-    m = _re.search(r"At 25 fps the tallest pictures are (\d+)x(\d+), (\d+)x(\d+) and (\d+)x(\d+) "
-                   r"with stereo sound and (\d+)x(\d+), (\d+)x(\d+) and (\d+)x(\d+) with mono; "
-                   r"at 16\.67 and 12\.5 fps every shape up to 320x256 passes", fmt)
-    expect(m, "reference/video-format.md: the 25 fps limits sentence is missing or reworded")
-    v = list(map(int, m.groups()))
-    for i, form in enumerate(("stereo",) * 3 + ("mono",) * 3):
-        w, h = v[2 * i], v[2 * i + 1]
-        expect(h == tall(w, form), f"reference/video-format.md: {w}x{h} {form}, gate {tall(w, form)}")
-    dlv = flat((ROOT / "manual" / "reference" / "video-delivery.md").read_text(encoding="utf-8"))
-    m = _re.search(r"at 25 fps the tallest pictures are (\d+)x(\d+), (\d+)x(\d+) and (\d+)x(\d+) "
-                   r"with stereo sound \((\d+)x(\d+), (\d+)x(\d+) and (\d+)x(\d+) with mono\), "
-                   r"and at 16\.67 fps every shape up to 320x256 plays", dlv)
-    expect(m, "reference/video-delivery.md: the 25 fps limits sentence is missing or reworded")
-    v = list(map(int, m.groups()))
-    for (w, h), form in zip(zip(v[::2], v[1::2]), ("stereo",) * 3 + ("mono",) * 3):
-        expect(h == tall(w, form), f"reference/video-delivery.md: {w}x{h} {form}, gate {tall(w, form)}")
+    # video-format.md and the retired video-delivery.md no longer restate these figures;
+    # video.md's table above is their one home.
     # the --direct help quotes the all-full rates, not the raw gate's
     help_text = flat(_quiet_help(vv))
     m = _re.search(r"\(320x256: ([\d.]+) stereo, ([\d.]+) mono; 320x192 and smaller at 25\)", help_text)

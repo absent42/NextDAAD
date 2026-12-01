@@ -350,14 +350,14 @@ bytes raw.
 
 ## 10. Verifying your output
 
-`authoring-kit/lib/palcheck.ps1` audits a converted file's transparency.
+`lib\palcheck.ps1`, in the kit, audits a converted file's transparency.
 It warns about a palette entry that collides with the reserved colour,
 naming the index, and it reports how many pixels use index 255 - a count
 rather than a warning, since deliberate transparency is legitimate:
 
 ```
-powershell -File authoring-kit\lib\palcheck.ps1 path\to\001.NX2
-powershell -File authoring-kit\lib\palcheck.ps1 path\to\012.NX3
+powershell -File lib\palcheck.ps1 path\to\001.NX2
+powershell -File lib\palcheck.ps1 path\to\012.NX3
 ```
 
 For an NX3 file it reads past the header and also counts pixels that use

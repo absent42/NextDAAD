@@ -17,8 +17,13 @@ SET RUN=1
 REM Text columns your game is authored for: blank = 80 (the default), or 40
 REM for the double-width 40-column mode. Sets the compiler's COLS symbol
 REM (ndrc -cols). The interpreter still boots at 80: a 40-column game must
-REM issue GFX 1 18 in its init process - see docs\graphics.html.
+REM issue GFX 1 18 in its init process - see docs\screen-and-text.html.
 SET COLS=
+
+REM DAAD database version: blank = 3 (the default), or 2 to compile a
+REM version 2 database. Applies to the main game and every PART<n>\ - see
+REM docs\daad-v3.html.
+SET DAADVER=
 
 REM Location of the toolchain (gfx2next, Arkos tools, CSpect). Install the
 REM tools into this folder - see tools\README.txt.
@@ -59,9 +64,9 @@ SET CSPECTDIR=
 REM Linux only: the program that runs CSpect.exe (default mono). Ignored on Windows.
 SET CSPECTCMD=
 
-REM The emulator RUN launches: cspect (the default) or jnext. jNext plays
-REM video cutscenes and long streamed sounds, which CSpect cannot - see
-REM docs\getting-started.html "Running in jNext".
+REM The emulator RUN launches: cspect (the default) or jnext. No jNext
+REM release runs a core 3.03.03 game yet - see docs\testing.html
+REM "Running in jNext".
 SET EMULATOR=
 
 REM jNext - folder holding jnext.exe (Windows). Linux: blank finds jnext on PATH.
@@ -148,5 +153,5 @@ REM the shape, whichever of --shape/--width/--aspect you set. The encode
 REM pass echoes each VIDOPTS_NNN it applies. Set them in <GAME>\<GAME>.CFG;
 REM vidtune saves its per-video overrides there, which wins over this file
 REM (STARTER\STARTER.CFG holds worked examples for the demo clips).
-REM How clips play and what memory they take:
-REM docs\reference\video-delivery.html.
+REM How clips play and what memory they take: docs\video.html
+REM "How a clip plays" and "Memory".

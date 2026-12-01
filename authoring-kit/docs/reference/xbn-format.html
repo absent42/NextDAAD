@@ -69,13 +69,13 @@ just gives the four bytes format 2 reserved a meaning. <code>xbn.inc</code>'s
 <code>XBN_HEADER3</code> emits the format 3 layout from four. Collection modules
 use <code>xbnmod.inc</code>'s <code>XBN_BEGIN</code> or <code>XBN_BEGIN3</code> instead, which emit the
 same header followed by the <code>CALL</code> slot table at <code>$C00E</code> (see
-<a href="../externs.html#one-binary-any-subset">Externs</a>). You never build either
+<a href="../extern-collection.html#which-gamexbn-to-ship">Ready-made externs</a>). You never build either
 header by hand.</p>
 <p>A version 1 binary (ten-byte header, version byte <code>1</code>) is rejected by
 this interpreter and the game plays with externs off: rebuild it against
 the current <code>xbn.inc</code>. The other direction is equally closed - an
 interpreter that predates format 2 rejects a version 2 file, and one
-that predates format 3 (this release) rejects a version 3 file the same
+that predates format 3 rejects a version 3 file the same
 way, whatever its lineEntry and outEntry declare.</p>
 <h2 id="validation">Validation</h2>
 <p>The loader checks a <code>GAME.XBN</code> it finds at boot, in this order, and
@@ -110,15 +110,8 @@ loads without complaint - it simply never gets called, by anything.</p>
 <p>Absent file (no <code>GAME.XBN</code> next to <code>GAME.DDB</code> at all) is not a rejection
 in the sense above - it is the ordinary "feature off" case, indistinguishable
 from a game that never used externs.</p>
-<h3 id="the-size-4000-edge-case">The size-$4000 edge case</h3>
-<p>A binary whose <code>size</code> field is exactly <code>$4000</code> - the maximum - loads
-with its usable range clamped to end at <code>$FFFF</code> rather than wrapping.
-<code>$C000 + $4000</code> is <code>$10000</code>, one past the top of addressable memory;
-the interpreter treats the window as ending at <code>$FFFF</code> inclusive in
-that case. The one byte this affects is the very last byte of a
-maximum-size binary: it is loaded and present, but it is not a valid
-<code>CALL</code> target or entry-point address in its own right, since nothing
-can address a location past <code>$FFFF</code> to call into.</p>
+<p>A binary of exactly <code>$4000</code> bytes, the maximum, loads; its very last
+byte, at <code>$FFFF</code>, is not a valid <code>CALL</code> target or entry point.</p>
 <h2 id="service-table">Service table</h2>
 <p>A fixed jump table of twenty-one three-byte <code>JP</code> instructions at <code>XBN_API</code>
 (<code>$BEC8</code>), frozen from the first shipping release. The address never
@@ -147,7 +140,7 @@ tables.</p>
 <td>0</td>
 <td><code>SVC_VERSION</code></td>
 <td>-</td>
-<td>A = API version (<code>4</code> on this release)</td>
+<td>A = API version (<code>4</code>)</td>
 <td>AF</td>
 <td>yes</td>
 </tr>
@@ -315,8 +308,8 @@ tables.</p>
 </table>
 <p>A bare filename given to <code>SVC_FOPEN</code> opens in the game's <code>DATA\</code> folder,
 beside <code>GAME.DDB</code> - the folder the interpreter reads its own files from
-and writes save games to. A game in the flat layout of kits before
-v0.12.0, with no <code>DATA\</code> folder, opens it beside the launched file.</p>
+and writes save games to. For a game in an older kit's layout, see
+<a href="../updating.html#older-kits">Older kits</a>.</p>
 <p>Error convention throughout is esxDOS style: carry flag set, error code
 in A. A row's Corrupts column is its contract; only the registers its
 Out column names carry a result. Every service preserves the caller's
@@ -384,21 +377,13 @@ releases:</p>
 </tr>
 </tbody>
 </table>
-<p><code>XBN_API</code> grew to fifteen rows in format 2, to sixteen at API version 3
-(<code>SVC_PAIR</code>), to twenty at format 3 (rows 16-19), and to twenty-one with
-<code>SVC_FITWORD</code> (row 20); rows 0-9 kept their addresses and signatures
-throughout.</p>
+<p>Rows 0-14 date from API version 2 and rows 15-20 from API version 3;
+API version 4 added no row, only the core 3.03.03 requirement. No row
+has ever moved or changed its signature.</p>
 <h2 id="limits">Limits</h2>
-<ul>
-<li><strong>16384 bytes (<code>$4000</code>) maximum</strong>, header included, for the whole
-  <code>GAME.XBN</code> file.</li>
-<li><strong>256 bytes maximum</strong> for a single <code>SVC_GETMSG</code> result; longer
-  messages are truncated, not rejected.</li>
-<li><strong>One <code>GAME.XBN</code> per game.</strong> There is no per-part extern file - the
-  same binary stays loaded across every part switch.</li>
-</ul>
-<p>See <a href="limits.html">Limits</a> for these alongside the interpreter's other
-size ceilings.</p>
+<p>The file size (16384 bytes), one <code>GAME.XBN</code> per game and the 256-byte
+<code>SVC_GETMSG</code> result are listed with every other ceiling in
+<a href="limits.html#at-a-glance">Limits</a>.</p>
 </main>
 </body>
 </html>

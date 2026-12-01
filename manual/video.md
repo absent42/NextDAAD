@@ -12,8 +12,8 @@ the same numeric naming (`VIDEO\001.mkv`).
 Your game plays one with `GFX n 13` (play once) or `GFX n 14` (loop
 until any key), where `n` is the video number - `GFX 3 13` plays
 `003.VID`. The classic DOS DAAD symbols `SFX n 9` (`PLAYFLI`) and
-`SFX n 10` (`PLAYFLIL`) do the same thing - see the
-[SFX sub-commands](audio.md#sfx-sub-commands) table in Audio.
+`SFX n 10` (`PLAYFLIL`) do the same thing - see
+[Condacts on the Next](reference/condacts.md#sfx).
 
 In a [multi-part game](multi-part-games.md), `PART<n>\NNN.VID` shadows
 the root copy for that part only.
@@ -24,13 +24,16 @@ banks, and while a clip plays it takes 80K more for a third screen (see
 
 **Video needs real hardware to judge.** The player reads the card
 directly and paces itself off a hardware timer, so check every
-cutscene, and how it moves, on a real Next. The rest of your game tests
+cutscene, and how it moves, on a real Next - see
+[Testing your game](testing.md#emulators-and-real-hardware). The rest of your game tests
 in an emulator as usual.
 
 The kit can encode the same footage two different ways, and that
 choice decides more about how a cutscene looks than any other setting.
 By default the build chooses for you, clip by clip, and tells you what
-it chose; sections 1 and 2 explain the choice so you can read its notes
+it chose; [The two routes](#the-two-routes) and
+[How the build chooses](#how-the-build-chooses-and-when-to-choose-yourself)
+explain the choice so you can read its notes
 and overrule it when you want to.
 
 ## Shapes
@@ -50,8 +53,7 @@ pixels. Five preset shapes ship:
 Every clip plays on the 320-wide screen. A picture narrower or shorter
 than 320x256 is centred, with black around it; the black costs no file
 bytes and no playing time. The 256-wide shapes sit exactly where the
-classic 256-wide frame would put them, so they look the same as they
-always have. Pixels are slightly wider than tall (16:15) at every width,
+classic 256-wide frame would put them. Pixels are slightly wider than tall (16:15) at every width,
 so a 256-wide shape is a little wider than its pixel count suggests:
 `classic` is not 4:3 and `classic-wide` is not 16:9. For an exact
 ratio at 256 wide, use `--width 256 --aspect` (below). Shapes are
@@ -98,7 +100,7 @@ displayed ratio, and the encoder says what it worked out:
 In the build, where `VIDASPECT` (or a `--shape` or `--aspect` in
 `VIDOPTS`) sets a shape for every clip, a clip's bare `--width` takes
 its height from that shape's ratio instead, and the build says so
-(section 3). A source too tall for the width is limited to 192 lines at
+([Where the settings go](#where-the-settings-go)). A source too tall for the width is limited to 192 lines at
 width 256 and 256 lines at any other width, with a note that the
 picture is then not at the source's ratio (a 4:3 source at 256 wide
 would need 205 lines, so it gets 192); so a bare `--width 256` is
@@ -123,7 +125,7 @@ stops the build.
 by itself, and bars baked into the source are read from the card like
 any other pixels.
 
-## 1. The two routes
+## The two routes
 
 **Compressed** stores a whole picture at each scene change and after
 that only the pixels that changed. It plays the full 320x256 screen at
@@ -163,15 +165,14 @@ encoder refuses and names the rates the shape does reach and the
 tallest picture at your width that keeps your rate.
 
 Both routes play tear-free: the player draws each picture on a screen
-you cannot see and shows it only when it is complete. In playback tests
-on a Next (KS3, core 3.03.03) no tearing was seen on either route.
+you cannot see and shows it only when it is complete.
 
 Neither route is better. Compressed keeps the big picture and the full
 rate where it can, at the cost of uneven motion where it cannot;
 uncompressed keeps the motion even, at the cost of rate, picture size
 and card space.
 
-## 2. How the build chooses, and when to choose yourself
+## How the build chooses, and when to choose yourself
 
 With no route given, the build encodes a clip compressed and compares
 the result with what uncompressed would give at the same shape. It
@@ -241,14 +242,14 @@ out:
 - `--direct` makes a clip uncompressed, at `--fps` if you give one or
   at the fastest steady rate if you do not.
 
-Put either in the clip's `VIDOPTS_NNN` line (section 3), or pick a
-preset in the tuner that sets it (section 4). To choose one route for
-every clip of a game, put it in `VIDOPTS` instead (section 3).
+Put either in the clip's `VIDOPTS_NNN` line ([Where the settings go](#where-the-settings-go)), or pick a
+preset in the tuner that sets it ([The presets](#the-presets)). To choose one route for
+every clip of a game, put it in `VIDOPTS` instead ([Where the settings go](#where-the-settings-go)).
 
 **When to choose yourself:**
 
 - **The clip is long.** Uncompressed costs well over a megabyte for
-  every second (section 6). Past about 15 seconds it is spending more
+  every second ([Space on the card](#space-on-the-card-and-how-long-a-clip-can-be)). Past about 15 seconds it is spending more
   card than most games want to give one scene; set `--compressed`
   (Preset 5).
 - **You prefer the uneven full-rate picture.** The build's rule is a
@@ -280,188 +281,7 @@ every clip of a game, put it in `VIDOPTS` instead (section 3).
 5. **A calmer source**: a shorter or steadier shot, `--prefilter` on a
    grainy one (Preset 4).
 
-## 3. Where these settings go
-
-Three ways to apply them, all equivalent.
-
-**Per video, with `VIDOPTS_NNN`.** Set it for the video number, and the
-next build re-encodes that clip:
-
-```
-SET VIDOPTS_001=--direct --shape 320x240 --fps 16.67
-```
-
-This is the normal place for anything in this document, because these
-are per-clip decisions - one cutscene may want one route and the next
-another. `VIDASPECT`, `VIDFPS` and `VIDOPTS` apply to
-*every* clip in the game, so use those only for something you
-genuinely want everywhere.
-
-**A clip's own setting wins over a global one.** Where `VIDOPTS_NNN`
-and a global setting disagree, the clip's line decides for that clip.
-That includes the route: if `VIDOPTS` chooses one route
-for the game (`--compressed`, say) and a clip's `VIDOPTS_NNN` chooses
-the other (`--direct`, or an uncompressed preset from the tuner), that
-clip is encoded the way its own line says. The one exception: a clip
-cannot be compressed at a 256-wide shape of 192 lines or fewer, so
-`--compressed` in a clip's line with such a shape from `VIDASPECT` or
-`VIDOPTS` stops the build with an error naming where each came from;
-give the clip its own 320-wide `--shape`, or drop one of the two.
-
-Every global value a clip's own line replaces is named in the build
-output, on a line for that clip just before it encodes:
-
-```
-  001: its own --fps 25 replaces VIDFPS=16.67
-  001: its own --shape 16:9 replaces VIDASPECT=scope
-  002: its own --direct replaces the global --compressed
-  003: its own --width 256 takes its height from the ratio of VIDASPECT=scope
-```
-
-Put `VIDOPTS_NNN` lines, and any `VIDASPECT`, `VIDFPS` or `VIDOPTS`
-line, in your game's own settings file, `<GAME>\<GAME>.CFG`.
-Each game then keeps its own: video 001 in one game never shares
-settings with video 001 in another. A line in `CONFIG.local.BAT` would
-also work, but that file is read last and applies to every game you
-build, so it masks the same line in every game's `.CFG`. Do not put
-them in `CONFIG.BAT`, which a kit update replaces. See
-[Getting started](getting-started.md#configuration) for how the three
-files combine.
-
-**By hand**, for a one-off encode or to cut a clip from a longer source:
-
-```
-tools\vidtools\videnc.exe source.mp4 VIDEO\001.vid --direct --shape 320x240 --fps 16.67 --start 00:01:12 --duration 8
-```
-
-Keep the source file outside `VIDEO\` when you do this. A
-`VIDEO\001.mp4` (or `1.mp4`) next to your hand-made `VIDEO\001.vid`
-gives clip 001 two sources, and the build stops rather than encode
-over your file. A `.vid` with no `.mp4` beside it is used exactly as
-you made it.
-
-**In the tuner.** `VIDTUNE.BAT` puts the same settings behind a preview
-window and works on the game `GAME` selects. When you accept an encode
-it saves the matching `VIDOPTS_NNN` line into that game's
-`<GAME>.CFG` (creating the file if it is not there yet, as Encode
-Stale + Edited also does when it saves a clip) and never edits
-`CONFIG.BAT`, so the settings survive a kit update. Resetting a clip
-removes its line, or writes an empty `SET VIDOPTS_NNN=` when a
-`CONFIG.BAT` line needs clearing. Accepting a clip on the kit defaults
-(Auto, no options) writes `SET VIDAUTO_NNN=accepted` instead, a note
-for the tuner that the build never reads; a `SET VIDROUTE_NNN=` line
-left by a tuner from the v0.14.0 betas means the same and is replaced
-the next time the clip is saved.
-
-The tuner refuses to save in two cases, and says why:
-
-- **The game is the shipped `STARTER\`.** A kit update would replace
-  the file and lose your tuning. Copy the starter to your own game
-  folder and tune the copy - see
-  [Starting a new game](getting-started.md#starting-a-new-game).
-- **`CONFIG.local.BAT` already sets that `VIDOPTS_NNN`.** That file is
-  read last, so its line would hide what the tuner saved. Move the line
-  from `CONFIG.local.BAT` into `<GAME>.CFG`, then accept again.
-
-A game still in the flat layout of kits before v0.12.0, with its
-`.DSF` loose in the kit folder, has no `.CFG`; there the tuner saves in
-`CONFIG.local.BAT` instead.
-
-**Before you drop your own footage into `VIDEO\001.mp4` or `002.mp4`,
-read the `VIDOPTS_NNN` lines already in your `<GAME>.CFG`.** A game
-copied from the starter keeps the lines written for the starter's demo
-clips. Options that suited a cartoon will not suit your footage, and
-they apply silently to whatever file you put in that slot. Delete them
-from your `.CFG`, or reset the clip in the tuner.
-
-### The build's own encode settings
-
-| Setting | Meaning |
-|---------|---------|
-| `VIDASPECT` | Shape for every encode: a preset name, `WIDTHxHEIGHT`, or a bare aspect number (`2.35`, a free height at 320 wide). Blank = `full`. |
-| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate; a clip kept compressed gets a warning only where it would have gone uncompressed had no rate been set (section 2). A `--direct` clip whose shape cannot keep it is refused. |
-| `VIDOPTS` | Extra encoder options for every encode (`--dither 0.3`, say). |
-| `VIDOPTS_NNN` | Extra options for video `NNN` only (3-digit number), appended after `VIDOPTS`. |
-| `VIDPROFILE` | An older way of naming the shape (`n0` to `n4`), read only when `VIDASPECT` is blank. Use `VIDASPECT` instead. Beside a `VIDASPECT` it is set aside with a note: `note: VIDPROFILE=n1 is set aside: VIDASPECT=16:9 sets the shape; remove VIDPROFILE (deprecated)`. |
-
-**Option names are typed in full.** The encoder does not accept a
-shortened option: `--dith 0.3` stops the encode with `error:
-unrecognized arguments: --dith 0.3`. Write `--dither 0.3`.
-
-**Warnings about the settings themselves.** Before it encodes anything,
-the build reads the video lines of `CONFIG.BAT`, your `<GAME>.CFG` and
-`CONFIG.local.BAT`, and warns about any it would otherwise pass over
-without a word. Each warning names the line and the file:
-
-| Warning | What it means |
-|---|---|
-| `warning: VIDFPS_001 (in MYGAME.CFG) is not a video setting the build reads; it is ignored - options for one clip go in VIDOPTS_NNN, NNN its three-digit number` | A `VID` name the build does not know, here a misspelling. Per-clip options all go in `VIDOPTS_NNN` (`SET VIDOPTS_001=--fps 20`). |
-| `warning: VIDOPTS_007 (in MYGAME.CFG) is for clip 007, but VIDEO has no 007.mp4 or .mkv; it is ignored` | A clip's line with no source to encode. Check the number, or remove the line. |
-| `warning: MYGAME.CFG line 8 is not read: 'SET VIDOPTS_001 =--direct' - write it as SET NAME=value, with no space before the =` | A line the build cannot read, so it has no effect. |
-| `warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'` | The same name twice in one file. Only the last one counts; remove the other. |
-| `warning: VIDOPTS in MYGAME.CFG uses %VIDOPTS%, which the build does not expand - it is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line` | The build reads each value as written and does not expand a `%NAME%` in it, so `SET VIDOPTS=%VIDOPTS% --prefilter` does not add to an earlier `VIDOPTS`. Put all the options on one line. |
-| `ERROR: clip 001 has more than one source in VIDEO (001.mkv and 001.mp4) - keep one of them` | Two files in `VIDEO` give the same clip number, so the build stops rather than pick one. Keep one and move or delete the other. |
-| `ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 001.vid) - keep one of them` | A `.vid` you made (one the build did not encode) shares its number with a source, or two `.vid` files do (`001.vid` and `1.vid`). Either would land on the card as `001.VID`, so the build stops rather than replace or drop one. Keep one and move or delete the other. |
-
-A clip whose options give neither `--compressed` nor `--direct` takes
-the build's rule in section 2. To keep every clip compressed with no
-fallback, put `--compressed` in `VIDOPTS`; to make every clip
-uncompressed, put `--direct` there. Either way, a clip whose own
-`VIDOPTS_NNN` chooses the other route is encoded that way, except
-`--compressed` against a 256-wide global shape (above).
-
-For most repeated options the encoder takes the last occurrence, so
-`VIDOPTS_NNN` wins over `VIDOPTS`. Shape is guaranteed rather than left
-to order: a `VIDOPTS_NNN` that sets its own `--shape` or `--aspect`
-always wins, because the build leaves `VIDASPECT` out for that video. A
-bare `--width` in `VIDOPTS_NNN` keeps the global shape's ratio and takes
-its height from it.
-
-Two global settings that disagree, and an option given twice in one
-line, are named as well. `VIDOPTS` comes after `VIDASPECT` and `VIDFPS`,
-so its `--fps` or `--shape` is the one used, except that an `--aspect`
-always wins over a `--shape`; within one line the last of a repeated
-option is used. The build prints a line for each, once per build for the
-global settings and per clip for a clip's own line:
-
-```
-  note: --fps 25 in VIDOPTS replaces VIDFPS=20
-  note: --shape scope in VIDOPTS replaces VIDASPECT=16:9
-  note: VIDASPECT=2.35 replaces --shape scope in VIDOPTS
-  note: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS
-  001: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS_001
-```
-
-The tuner shows the same lines: the global ones above the clip list, a
-clip's own in its notes.
-
-The `.vid` beside the source is an encode cache. A clip re-encodes by
-itself when:
-
-- its options changed - the effective `VIDASPECT`, `VIDFPS`, `VIDOPTS`
-  and `VIDOPTS_NNN` for that video,
-- the kit's encoder changed what it writes,
-- the source is newer than the `.vid`, or
-- the source's size changed (so a replaced source re-encodes even when
-  the new file is older).
-
-There is nothing to delete by hand. What the cache recorded is kept in
-a sidecar, `VIDEO\NNN.vid.args`, which keeps the source's size but not
-its date, so copying a game folder elsewhere does not make its clips
-encode again as long as each `.vid` is no older than its source.
-
-**Options from earlier kits.** `--tile-slack`, `--stream-budget`,
-`--budget-target`, `--byte-cap`, `--kf-cadence` and `--no-merge`
-belonged to the compressed format of earlier kits. The build drops
-them from `VIDOPTS` and `VIDOPTS_NNN` with a notice naming each one,
-and the encoder refuses them on the compressed route; take them out of
-your `.CFG`.
-
-**Encode time.** The encoder is deliberately slow, and an automatic
-route choice that falls back encodes the clip both ways. Expect minutes
-per clip, once per source or settings change.
-
-## 4. The presets
+## The presets
 
 Each one is a complete answer for a class of footage, and each is an
 entry in the tuner's route menu. Copy the line into your `<GAME>.CFG`,
@@ -473,7 +293,7 @@ adjust the video number, build.
 SET VIDOPTS_001=
 ```
 
-Nothing at all: the build chooses the route as section 2 describes,
+Nothing at all: the build chooses the route as [How the build chooses](#how-the-build-chooses-and-when-to-choose-yourself) describes,
 full 320x256 at up to 25 frames a second. The tuner calls this
 **Auto (kit default)**. Start here, read the note the build prints,
 and look at the result.
@@ -537,7 +357,7 @@ second instead of 25. Each picture is held for the same time, so the
 motion steps evenly, but it is noticeably less smooth; look at it
 before committing. Without `--fps 16.67` the same shapes play at their
 fastest steady rate instead (19.96 at 320x240, 25 mono at 256x240), at
-the cost of slightly unequal picture times (section 5).
+the cost of slightly unequal picture times ([Frame rate](#frame-rate-and-matching-your-source)).
 
 ### Preset 3 - Action at full rate
 
@@ -570,6 +390,61 @@ sound is mono, because stereo keeps 280x224 up only to 24.49 frames a
 second. There is no full-screen version of this preset: uncompressed,
 320x256 plays at 18.92.
 
+
+
+### Preset 4 - Grainy or noisy source
+
+**For:** film grain, sensor noise, heavy source compression, or any
+footage that looks busy even where nothing is moving. Grain is change
+as far as the compressed route is concerned, and it is paid for on
+every frame.
+
+Add `--prefilter` to whichever preset you are already using - it is an
+extra option, not a route of its own:
+
+```
+SET VIDOPTS_001=--compressed --prefilter
+```
+
+`--prefilter` runs a light temporal denoise before encoding. It can be
+given an explicit ffmpeg filter string if you want to control it, but
+the bare form is deliberately conservative and is the one to try first.
+
+**You get:** on the compressed route, fewer changed pixels a frame, so
+more frames on time. On the uncompressed route a picture costs the same
+whatever is in it, so denoising there only changes how it looks.
+
+**You pay:** a little fine texture. On clean sources it takes away more
+than it gives, so this is not a default.
+
+### Preset 5 - Long cutscene
+
+**For:** a long scene mixing still and busy shots, too big to store
+uncompressed ([Space on the card](#space-on-the-card-and-how-long-a-clip-can-be)).
+
+```
+SET VIDOPTS_001=--compressed --dither 0 --direct-sound mono
+```
+
+**You get:** the whole screen, at a fraction of the uncompressed card
+space, with no dither and mono sound so that as many frames as possible
+arrive on time.
+
+**You pay:** busy whole-screen movement still drops below 25 frames a
+second and moves unevenly; gradients may show steps. A smaller shape
+(`--shape 16:9`) helps both.
+
+If a long sequence really needs even full motion, consider cutting it
+into separate numbered clips played one after another, and send only
+the busy ones uncompressed. Each play is its own load, so expect a beat
+between them - this works for a sequence with natural cuts, not for one
+continuous shot.
+
+## The uncompressed route
+
+What decides an uncompressed clip's sound, rate and height, and how
+your own card moves the limits.
+
 ### Mono sound
 
 Mono sound - one channel, played from both speakers - takes the player
@@ -583,7 +458,7 @@ picture.
   stereo's own fastest steady rate, and with `--fps` only where stereo
   keeps that rate (the encoder refuses otherwise). `--direct-sound mono`
   gives mono everywhere, which raises the fastest steady rate of the
-  larger shapes (the table in section 1).
+  larger shapes (the table in [The two routes](#the-two-routes)).
 - **Compressed**, with the sound left on `auto`, a clip is stereo when
   9 in 10 or more of its frames arrive on time with stereo, and mono
   otherwise, with a message giving the stereo figure. `--direct-sound
@@ -637,58 +512,10 @@ encoder allow, on every frame, for the longest such pause measured on
 the bench card. That pause was a single short wait, so the option moves
 the limits by less than a line; it is off by default.
 
-### Preset 4 - Grainy or noisy source
-
-**For:** film grain, sensor noise, heavy source compression, or any
-footage that looks busy even where nothing is moving. Grain is change
-as far as the compressed route is concerned, and it is paid for on
-every frame.
-
-Add `--prefilter` to whichever preset you are already using - it is an
-extra option, not a route of its own:
-
-```
-SET VIDOPTS_001=--compressed --prefilter
-```
-
-`--prefilter` runs a light temporal denoise before encoding. It can be
-given an explicit ffmpeg filter string if you want to control it, but
-the bare form is deliberately conservative and is the one to try first.
-
-**You get:** on the compressed route, fewer changed pixels a frame, so
-more frames on time. On the uncompressed route a picture costs the same
-whatever is in it, so denoising there only changes how it looks.
-
-**You pay:** a little fine texture. On clean sources it takes away more
-than it gives, so this is not a default.
-
-### Preset 5 - Long cutscene
-
-**For:** a long scene mixing still and busy shots, too big to store
-uncompressed (section 6).
-
-```
-SET VIDOPTS_001=--compressed --dither 0 --direct-sound mono
-```
-
-**You get:** the whole screen, at a fraction of the uncompressed card
-space, with no dither and mono sound so that as many frames as possible
-arrive on time.
-
-**You pay:** busy whole-screen movement still drops below 25 frames a
-second and moves unevenly; gradients may show steps. A smaller shape
-(`--shape 16:9`) helps both.
-
-If a long sequence really needs even full motion, consider cutting it
-into separate numbered clips played one after another, and send only
-the busy ones uncompressed. Each play is its own load, so expect a beat
-between them - this works for a sequence with natural cuts, not for one
-continuous shot.
-
-## 5. Frame rate, and matching your source
+## Frame rate, and matching your source
 
 **25 frames a second is the most a clip plays.** Compressed clips aim
-at 25 and show fewer where pictures are late or left out (section 1).
+at 25 and show fewer where pictures are late or left out ([The two routes](#the-two-routes)).
 Uncompressed clips play at a steady rate of 25 or less. A higher
 `--fps` is encoded as given, with a warning, because it has not been
 tested on the Next:
@@ -741,7 +568,7 @@ in-between frames included, so if you can see the blend you will see it
 clearly. On a slow uncompressed shot try `--retime mci`; on a fast cut
 one try `--retime drop`.
 
-## 6. Space on the card, and how long a clip can be
+## Space on the card, and how long a clip can be
 
 **Uncompressed costs 1 to 1.6 MB for every second of screen time -
 roughly 60 to 100 MB a minute** at the preset shapes. A smaller shape or
@@ -789,165 +616,173 @@ names the longest clip your shape and frame rate can reach. Nothing it
 writes is too big to play. With no route given, a clip too long to go
 uncompressed simply stays compressed, and the note says why.
 
-## 7. If it does not look right
+## Where the settings go
 
-**Uneven motion - hitches, jumps, stretches that look slower.** On a
-compressed clip, pictures are arriving late or being left out: check
-the build's "on time" figure, then work through "A clip that looks
-uneven" in section 2. On an uncompressed clip at a rate other than 25,
-16.67 or 12.5, see section 5.
+Settings go in a clip's `VIDOPTS_NNN` line, as below; the
+[tuner](#the-tuner) writes the same lines for you, and
+[Encoding by hand](#encoding-by-hand) takes the same options.
 
-**Juddery or stuttering motion, at a regular beat.** The source frame
-rate is being resampled badly. Check section 5 - if you have set
-`--retime drop`, remove it, and if you have not set anything, try
-`--retime mci` on slow material.
-
-**Motion that steps rather than flows, but at a steady even cadence.** A
-16.67 or 12.5 fps encode looks like this and is meant to - Preset 2
-trades motion for picture size on purpose. If you did not ask for a
-lower `--fps`, check that no `VIDFPS` or `VIDOPTS` line in your `<GAME>.CFG` or
-`CONFIG.local.BAT` is setting it for every clip.
-
-**The whole clip runs slow, with the audio popping.** That is a 60Hz
-display, not the encode. Playback is designed for a 50Hz display; on a
-60Hz one, expect slower playback and audio popping. No setting fixes it.
-
-**A pause, or a frame that holds, in the middle of an uncompressed
-clip.** A single held frame at a quick pair of cuts is the scene-cut
-rule in section 4 at work. A longer pause usually means the card cannot
-keep up: defragment it, or copy the file onto a freshly formatted one,
-and try again. If it survives that, the clip is sitting at the top of
-what your card can deliver: use a smaller shape or a lower rate, or
-see [Uncompressed limits and your card](#uncompressed-limits-and-your-card).
-
-**Gradients step visibly - skies, fades, soft lighting.** Raise the
-dither with `--dither 0.8`. If instead what you are seeing is the dither
-pattern itself, as a fine speckle over flat areas, lower it with
-`--dither 0.3`. The default is 0.5 and suits most footage. On the
-compressed route, lower dither also keeps more frames on time.
-
-**Colours shimmer in still parts of a compressed picture.** Try
-`--sparse-hold previous` (the tuner's colour hold, "previous frame").
-
-**Everything looks worse than it did, across every clip.** Check
-`VIDOPTS` and `VIDASPECT` in your `<GAME>.CFG` and in
-`CONFIG.local.BAT` - those apply to every video in the game. Per-clip
-settings belong in `VIDOPTS_NNN`.
-
-## 8. If it will not play
-
-A cutscene that cannot start is skipped without a message, and the game
-carries on as if it had played. The causes, most likely first:
-
-| Cause | What to do |
-| ----- | ---------- |
-| No `NNN.VID` for that video number | Check the number in your `GFX n 13`, and check the file reached `RELEASE\<GAME>\DATA\` and then the card. |
-| Not enough free memory | A clip needs a 2MB Next. When memory is short the player first empties the game's picture cache and tries again (see [Memory](#memory)); a clip that still cannot get its memory is skipped. Play it at a quieter moment, with fewer pictures or effects loaded around it. |
-| The file is scattered across the card, or past the 256 MB limit | Defragment the card, or copy the file onto a freshly formatted one. A file over 256 MB cannot be played however it is laid out (section 6). |
-| The file is not one this interpreter can read | A damaged copy, or a file made by a newer kit than the interpreter on the card. Re-encode it with this kit (a build does it by itself when the `.mp4` is there) and re-copy it. |
-
-If the encoder itself refuses to make the file, it says why and names
-the remedies in the same breath - it will not produce a video that
-cannot play. The ones you are most likely to meet are a frame rate below
-the sound floor (raise `--fps`) and an uncompressed shape that will not
-keep up at the rate you gave:
+**Per video, with `VIDOPTS_NNN`.** Set it for the video number, and the
+next build re-encodes that clip:
 
 ```
-error: the uncompressed route cannot keep 320x256 on time at 25 fps with stereo or mono sound. 320x256 plays at up to 18.92 fps stereo, 20.27 fps mono; the tallest picture 320 wide at 25 fps is 320x192 stereo, 320x203 mono. Use a lower --fps or a smaller shape, or leave --fps out for the fastest steady rate.
+SET VIDOPTS_001=--direct --shape 320x240 --fps 16.67
 ```
 
-Take one of those, or leave `--fps` out and let the encoder pick the
-fastest steady rate (18.92 here). The rates and heights the message
-names keep the same 1 percent margin as the fastest steady rate. A rate
-you type with `--fps` is accepted up to the measured limit itself (about
-19.10 for 320x256 with stereo sound), with no margin in hand: on a
-slower card a clip right at that limit may show late frames.
+This is the normal place for anything in this document, because these
+are per-clip decisions - one cutscene may want one route and the next
+another. `VIDASPECT`, `VIDFPS` and `VIDOPTS` apply to
+*every* clip in the game, so use those only for something you
+genuinely want everywhere.
 
-## Memory
+**A clip's own setting wins over a global one.** Where `VIDOPTS_NNN`
+and a global setting disagree, the clip's line decides for that clip.
+That includes the route: if `VIDOPTS` chooses one route
+for the game (`--compressed`, say) and a clip's `VIDOPTS_NNN` chooses
+the other (`--direct`, or an uncompressed preset from the tuner), that
+clip is encoded the way its own line says. The one exception: a clip
+cannot be compressed at a 256-wide shape of 192 lines or fewer, so
+`--compressed` in a clip's line with such a shape from `VIDASPECT` or
+`VIDOPTS` stops the build with an error naming where each came from;
+give the clip its own 320-wide `--shape`, or drop one of the two.
 
-Video needs a 2MB Next. While a clip plays it holds a set of RAM banks
-for reading ahead, a copy of the picture that was on screen (put back
-when the clip ends), and, for every clip this kit encodes, 80K for a
-third screen, which is what makes playback tear-free.
-
-If memory is short when a clip starts, the player empties the game's
-picture cache and tries again. Nothing is lost: each picture loads
-again from the card the next time it is shown, including a picture you
-had loaded to fade in around the clip. A clip that still cannot get the
-memory is skipped (section 8).
-
-## Clips from earlier kits
-
-Clips this kit has encoded from a `VIDEO\NNN.mp4` re-encode by
-themselves on the next build: the encoder's version is part of the
-cache key. Pre-encoded `.vid` files with no source beside them are used
-as they are - compressed and uncompressed clips made by earlier kits
-still play, with the playback of the kit that made them. To get
-tear-free three-screen playback for one of those, encode it again from
-its source with this kit.
-
-## 9. Encoding tools
-
-The build's encode pass needs an encoder and ffmpeg, both resolved from
-`TOOLSDIR` (see [Getting started](getting-started.md)):
-
-- **`videnc.exe`** (`tools\vidtools\videnc.exe`) - the standalone encoder,
-  which ships with the kit. No Python needed, nothing to download, and
-  it is preferred automatically. It shares `tools\vidtools\` with
-  `vidtune.exe` and runs from that folder's `_internal\`, so keep the
-  folder whole.
-- **`lib\videnc.py`** - the same encoder as a script, the fallback if
-  `videnc.exe` is ever missing. Needs Python 3, Pillow and numpy
-  (`pip install Pillow numpy`).
-- **ffmpeg** (`tools\ffmpeg\bin\ffmpeg.exe`) - required either way, for
-  reading the source video. `tools\README.txt` has the download.
-
-None of this is needed for pre-encoded `.vid` files - a kit with only
-`.vid` sources, or with no `VIDEO\` at all, builds with no encoder
-present.
-
-Run the encoder by hand for per-file control or to cut a clip from a
-longer source:
+Every global value a clip's own line replaces is named in the build
+output, on a line for that clip just before it encodes:
 
 ```
-videnc.exe INPUT.mp4 VIDEO\001.vid --shape 16:9 --start 00:00:03 --duration 4
+  001: its own --fps 25 replaces VIDFPS=16.67
+  001: its own --shape 16:9 replaces VIDASPECT=scope
+  002: its own --direct replaces the global --compressed
+  003: its own --width 256 takes its height from the ratio of VIDASPECT=scope
 ```
 
-`python lib\videnc.py ...` takes the same options. The ones this
-document uses:
+Put `VIDOPTS_NNN` lines, and any `VIDASPECT`, `VIDFPS` or `VIDOPTS`
+line, in your game's own settings file, `<GAME>\<GAME>.CFG`.
+Each game then keeps its own: video 001 in one game never shares
+settings with video 001 in another. A line in `CONFIG.local.BAT` would
+also work, but that file is read last and applies to every game you
+build, so it masks the same line in every game's `.CFG`. Do not put
+them in `CONFIG.BAT`, which a kit update replaces. See
+[Configuration](configuration.md) for how the three
+files combine.
 
-| Option | What it does |
+**Before you drop your own footage into `VIDEO\001.mp4` or `002.mp4`,
+read the `VIDOPTS_NNN` lines already in your `<GAME>.CFG`.** A game
+copied from the starter keeps the lines written for the starter's demo
+clips. Options that suited a cartoon will not suit your footage, and
+they apply silently to whatever file you put in that slot. Delete them
+from your `.CFG`, or reset the clip in the tuner.
+
+### The build's own encode settings
+
+| Setting | Meaning |
+|---------|---------|
+| `VIDASPECT` | Shape for every encode: a preset name, `WIDTHxHEIGHT`, or a bare aspect number (`2.35`, a free height at 320 wide). Blank = `full`. |
+| `VIDFPS` | Frames per second for every encode. Blank = 25 compressed, and the encoder may choose a lower steady rate for a clip it makes uncompressed. Set, the rate is never changed: a clip with no route stays compressed at it, or goes uncompressed only where its shape keeps that rate; a clip kept compressed gets a warning only where it would have gone uncompressed had no rate been set ([How the build chooses](#how-the-build-chooses-and-when-to-choose-yourself)). A `--direct` clip whose shape cannot keep it is refused. |
+| `VIDOPTS` | Extra encoder options for every encode (`--dither 0.3`, say). |
+| `VIDOPTS_NNN` | Extra options for video `NNN` only (3-digit number), appended after `VIDOPTS`. |
+| `VIDPROFILE` | An older way of naming the shape (`n0` to `n4`), read only when `VIDASPECT` is blank. Use `VIDASPECT` instead. Beside a `VIDASPECT` it is set aside with a note: `note: VIDPROFILE=n1 is set aside: VIDASPECT=16:9 sets the shape; remove VIDPROFILE (deprecated)`. |
+
+**Option names are typed in full.** The encoder does not accept a
+shortened option: `--dith 0.3` stops the encode with `error:
+unrecognized arguments: --dith 0.3`. Write `--dither 0.3`.
+
+**Warnings about the settings themselves.** Before it encodes anything,
+the build reads the video lines of `CONFIG.BAT`, your `<GAME>.CFG` and
+`CONFIG.local.BAT`, and warns about any it would otherwise pass over
+without a word. Each warning names the line and the file:
+
+| Warning | What it means |
 |---|---|
-| `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`: the source centre-cropped to 4:3. |
-| `--aspect A` | Derive a free height from a displayed aspect ratio instead: a number (`2.35`), or a preset or `WIDTHxHEIGHT` for that shape's ratio. Pairs with `--width` (default 320) and wins over `--shape`, with a note. |
-| `--width W` | Picture width, 4 to 320 in steps of 4. With `--aspect`, the height follows that ratio; on its own, the source's displayed ratio (a note names the shape worked out). Set aside, with a note, beside `--shape`. |
-| `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning only where it would have gone uncompressed had no rate been given. Above 25, a warning that the rate is untested. |
-| `--compressed` | The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second, or where fewer than 10 in 100 pictures are on time. |
-| `--direct` | The uncompressed route (Presets 2 and 3). |
-| `--direct-sound M` | `auto` (default), `stereo` or `mono`, on either route. See [Mono sound](#mono-sound). |
-| `--sparse-hold M` | Compressed only: what colours are kept steady against, `hidden` (default, fewer changed pixels) or `previous` (try it if still areas shimmer). Giving it also chooses the compressed route. |
-| `--retime M` | How a source at another rate is resampled: `blend` (default), `drop` or `mci`. |
-| `--dither AMP` | Blue-noise dither amplitude, 0.0 to 1.0. Default 0.5: 0 is no dither and hard steps on gradients, 1 is the smoothest gradients and the most visible pattern noise. Lower keeps more compressed frames on time. |
-| `--prefilter` | Light temporal denoise before encoding (Preset 4). Takes an ffmpeg filter string if you want to name your own. |
-| `--direct-transport-factor F` | Moves the uncompressed limits for a card slower or faster than the one they were measured on. Default 1.00. With `--direct`, or with no route given (the uncompressed fallback uses it). |
-| `--stall-budget M` | `off` (default) or `measured`: allow for the bench card's longest pause on every uncompressed frame. With `--direct`, or with no route given. |
-| `--start HH:MM:SS`, `--duration S` | Cut a clip out of a longer source. A `--duration` that runs past the end of the source gives a shorter clip, with a note: `note: --duration 20 runs past the end of the source; the clip is 12.40 seconds long`. |
+| `warning: VIDFPS_001 (in MYGAME.CFG) is not a video setting the build reads; it is ignored - options for one clip go in VIDOPTS_NNN, NNN its three-digit number` | A `VID` name the build does not know, here a misspelling. Per-clip options all go in `VIDOPTS_NNN` (`SET VIDOPTS_001=--fps 20`). |
+| `warning: VIDOPTS_007 (in MYGAME.CFG) is for clip 007, but VIDEO has no 007.mp4 or .mkv; it is ignored` | A clip's line with no source to encode. Check the number, or remove the line. |
+| `warning: MYGAME.CFG line 8 is not read: 'SET VIDOPTS_001 =--direct' - write it as SET NAME=value, with no space before the =` | A line the build cannot read, so it has no effect. |
+| `warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'` | The same name twice in one file. Only the last one counts; remove the other. |
+| `warning: VIDOPTS in MYGAME.CFG uses %VIDOPTS%, which the build does not expand - it is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line` | The build reads each value as written and does not expand a `%NAME%` in it, so `SET VIDOPTS=%VIDOPTS% --prefilter` does not add to an earlier `VIDOPTS`. Put all the options on one line. |
+| `ERROR: clip 001 has more than one source in VIDEO (001.mkv and 001.mp4) - keep one of them` | Two files in `VIDEO` give the same clip number, so the build stops rather than pick one. Keep one and move or delete the other. |
+| `ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 001.vid) - keep one of them` | A `.vid` you made (one the build did not encode) shares its number with a source, or two `.vid` files do (`001.vid` and `1.vid`). Either would land on the card as `001.VID`, so the build stops rather than replace or drop one. Keep one and move or delete the other. |
 
-Type every option name in full; a shortened one is refused.
+A clip whose options give neither `--compressed` nor `--direct` takes
+the build's rule in [How the build chooses](#how-the-build-chooses-and-when-to-choose-yourself). To keep every clip compressed with no
+fallback, put `--compressed` in `VIDOPTS`; to make every clip
+uncompressed, put `--direct` there. Either way, a clip whose own
+`VIDOPTS_NNN` chooses the other route is encoded that way, except
+`--compressed` against a 256-wide global shape (above).
 
-[Video format](reference/video-format.md) lists the full set, and
-documents every option and the NXV file layout;
-[Video delivery](reference/video-delivery.md) covers how a clip is
-loaded and played, and what happens to the screen and to game audio
-around it.
+For most repeated options the encoder takes the last occurrence, so
+`VIDOPTS_NNN` wins over `VIDOPTS`. Shape is guaranteed rather than left
+to order: a `VIDOPTS_NNN` that sets its own `--shape` or `--aspect`
+always wins, because the build leaves `VIDASPECT` out for that video. A
+bare `--width` in `VIDOPTS_NNN` keeps the global shape's ratio and takes
+its height from it.
 
-### The tuner
+Two global settings that disagree, and an option given twice in one
+line, are named as well. `VIDOPTS` comes after `VIDASPECT` and `VIDFPS`,
+so its `--fps` or `--shape` is the one used, except that an `--aspect`
+always wins over a `--shape`; within one line the last of a repeated
+option is used. The build prints a line for each, once per build for the
+global settings and per clip for a clip's own line:
 
-Per-clip tuning has a window too: run `VIDTUNE.BAT` (vidtune 0.13).
+```
+  note: --fps 25 in VIDOPTS replaces VIDFPS=20
+  note: --shape scope in VIDOPTS replaces VIDASPECT=16:9
+  note: VIDASPECT=2.35 replaces --shape scope in VIDOPTS
+  note: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS
+  001: --dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS_001
+```
+
+The tuner shows the same lines: the global ones above the clip list, a
+clip's own in its notes.
+
+The `.vid` beside the source is an encode cache. A clip re-encodes by
+itself when:
+
+- its options changed - the effective `VIDASPECT`, `VIDFPS`, `VIDOPTS`
+  and `VIDOPTS_NNN` for that video,
+- the kit's encoder changed what it writes,
+- the source is newer than the `.vid`, or
+- the source's size changed (so a replaced source re-encodes even when
+  the new file is older).
+
+There is nothing to delete by hand. What the cache recorded is kept in
+a sidecar, `VIDEO\NNN.vid.args`, which keeps the source's size but not
+its date, so copying a game folder elsewhere does not make its clips
+encode again as long as each `.vid` is no older than its source.
+
+**Encode time.** The encoder is deliberately slow, and an automatic
+route choice that falls back encodes the clip both ways. Expect minutes
+per clip, once per source or settings change.
+
+## The tuner
+
+Per-clip tuning has a window: run `VIDTUNE.BAT`.
 Pick a clip, preview a segment, adjust shape, frame rate, sound, dither
 and the other settings above, encode and accept - the settings land in
 `VIDOPTS_NNN` in your game's `<GAME>.CFG`, so the next build reproduces
 the same encode.
+
+The tuner works on the game `GAME` selects. When you accept an encode
+it saves the matching `VIDOPTS_NNN` line into that game's
+`<GAME>.CFG` (creating the file if it is not there yet, as Encode
+Stale + Edited also does when it saves a clip) and never edits
+`CONFIG.BAT`, so the settings survive a kit update. Resetting a clip
+removes its line, or writes an empty `SET VIDOPTS_NNN=` when a
+`CONFIG.BAT` line needs clearing. Accepting a clip on the kit defaults
+(Auto, no options) writes `SET VIDAUTO_NNN=accepted` instead, a note
+for the tuner that the build never reads.
+
+The tuner refuses to save in two cases, and says why:
+
+- **The game is the shipped `STARTER\`.** A kit update would replace
+  the file and lose your tuning. Copy the starter to your own game
+  folder and tune the copy - see
+  [Starting a new game](first-game.md#starting-a-new-game).
+- **`CONFIG.local.BAT` already sets that `VIDOPTS_NNN`.** That file is
+  read last, so its line would hide what the tuner saved. Move the line
+  from `CONFIG.local.BAT` into `<GAME>.CFG`, then accept again.
+
+For a game in an older kit's layout, see
+[Older kits](updating.md#older-kits).
 
 **Auto.** A clip with no settings of its own opens on **Auto (kit
 default)**, which encodes exactly as the build will, route choice
@@ -957,7 +792,7 @@ came out on - compressed with its average frame rate, or uncompressed
 with its rate and sound - and the encoder's route notes and warnings
 show in amber in the status bar.
 
-**The route menu** lists Auto first, then the presets of section 4 and
+**The route menu** lists Auto first, then the [presets](#the-presets) and
 their variants: Action at full rate (wide, tall), Full-screen action
 (16:9 source, narrower), Quiet scene (continuous motion) and Long
 cutscene. Each entry shows what it will change, and what an
@@ -985,7 +820,7 @@ VIDOPTS_001 names two routes, --direct and --compressed: the build refuses it. T
 ```
 
 The build's warnings about the video lines of your settings files
-(section 3) show in amber above the clip list.
+([Where the settings go](#where-the-settings-go)) show in amber above the clip list.
 
 **Every control shows what the build will use.** A setting in the
 clip's own line shows in its control even when it matches a default:
@@ -1052,6 +887,206 @@ in the clip list. Revert throws those changes away and goes back to
 the saved settings. Encode Stale + Edited encodes every stale or edited
 clip with the settings you gave it, and saves them to `<GAME>.CFG`
 the same way Accept does.
+
+## Encoding by hand
+
+The build's encode pass needs an encoder and ffmpeg, both resolved from
+`TOOLSDIR` (see [Configuration](configuration.md)):
+
+- **`videnc.exe`** (`tools\vidtools\videnc.exe`) - the standalone encoder,
+  which ships with the kit. No Python needed, nothing to download, and
+  it is preferred automatically. It shares `tools\vidtools\` with
+  `vidtune.exe` and runs from that folder's `_internal\`, so keep the
+  folder whole.
+- **`lib\videnc.py`** - the same encoder as a script, the fallback if
+  `videnc.exe` is ever missing. Needs Python 3, Pillow and numpy
+  (`pip install Pillow numpy`).
+- **ffmpeg** (`tools\ffmpeg\bin\ffmpeg.exe`) - required either way, for
+  reading the source video. `tools\README.txt` has the download.
+
+None of this is needed for pre-encoded `.vid` files - a kit with only
+`.vid` sources, or with no `VIDEO\` at all, builds with no encoder
+present.
+
+Run the encoder by hand for per-file control or to cut a clip from a
+longer source:
+
+```
+videnc.exe INPUT.mp4 VIDEO\001.vid --shape 16:9 --start 00:00:03 --duration 4
+```
+
+`python lib\videnc.py ...` takes the same options. The ones this
+document uses:
+
+| Option | What it does |
+|---|---|
+| `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`: the source centre-cropped to 4:3. |
+| `--aspect A` | Derive a free height from a displayed aspect ratio instead: a number (`2.35`), or a preset or `WIDTHxHEIGHT` for that shape's ratio. Pairs with `--width` (default 320) and wins over `--shape`, with a note. |
+| `--width W` | Picture width, 4 to 320 in steps of 4. With `--aspect`, the height follows that ratio; on its own, the source's displayed ratio (a note names the shape worked out). Set aside, with a note, beside `--shape`. |
+| `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning only where it would have gone uncompressed had no rate been given. Above 25, a warning that the rate is untested. |
+| `--compressed` | The compressed route, with no fallback to uncompressed; warns where uncompressed would play more frames a second, or where fewer than 10 in 100 pictures are on time. |
+| `--direct` | The uncompressed route (Presets 2 and 3). |
+| `--direct-sound M` | `auto` (default), `stereo` or `mono`, on either route. See [Mono sound](#mono-sound). |
+| `--sparse-hold M` | Compressed only: what colours are kept steady against, `hidden` (default, fewer changed pixels) or `previous` (try it if still areas shimmer). Giving it also chooses the compressed route. |
+| `--retime M` | How a source at another rate is resampled: `blend` (default), `drop` or `mci`. |
+| `--dither AMP` | Blue-noise dither amplitude, 0.0 to 1.0. Default 0.5: 0 is no dither and hard steps on gradients, 1 is the smoothest gradients and the most visible pattern noise. Lower keeps more compressed frames on time. |
+| `--prefilter` | Light temporal denoise before encoding (Preset 4). Takes an ffmpeg filter string if you want to name your own. |
+| `--direct-transport-factor F` | Moves the uncompressed limits for a card slower or faster than the one they were measured on. Default 1.00. With `--direct`, or with no route given (the uncompressed fallback uses it). |
+| `--stall-budget M` | `off` (default) or `measured`: allow for the bench card's longest pause on every uncompressed frame. With `--direct`, or with no route given. |
+| `--start HH:MM:SS`, `--duration S` | Cut a clip out of a longer source. A `--duration` that runs past the end of the source gives a shorter clip, with a note: `note: --duration 20 runs past the end of the source; the clip is 12.40 seconds long`. |
+
+Type every option name in full; a shortened one is refused.
+
+[Video format](reference/video-format.md) lists the full set, and
+documents every option and the NXV file layout;
+[How a clip plays](#how-a-clip-plays) covers what happens to the screen
+and to game audio around it.
+
+For a one-off encode, or to cut a clip from a longer source, run the
+encoder yourself:
+
+```
+tools\vidtools\videnc.exe source.mp4 VIDEO\001.vid --direct --shape 320x240 --fps 16.67 --start 00:01:12 --duration 8
+```
+
+Keep the source file outside `VIDEO\` when you do this. A
+`VIDEO\001.mp4` (or `1.mp4`) next to your hand-made `VIDEO\001.vid`
+gives clip 001 two sources, and the build stops rather than encode
+over your file. A `.vid` with no `.mp4` beside it is used exactly as
+you made it.
+
+## If it does not look right
+
+**Uneven motion - hitches, jumps, stretches that look slower.** On a
+compressed clip, pictures are arriving late or being left out: check
+the build's "on time" figure, then work through "A clip that looks
+uneven" in [How the build chooses](#how-the-build-chooses-and-when-to-choose-yourself). On an uncompressed clip at a rate other than 25,
+16.67 or 12.5, see [Frame rate](#frame-rate-and-matching-your-source).
+
+**Juddery or stuttering motion, at a regular beat.** The source frame
+rate is being resampled badly. Check [Frame rate](#frame-rate-and-matching-your-source) - if you have set
+`--retime drop`, remove it, and if you have not set anything, try
+`--retime mci` on slow material.
+
+**Motion that steps rather than flows, but at a steady even cadence.** A
+16.67 or 12.5 fps encode looks like this and is meant to - Preset 2
+trades motion for picture size on purpose. If you did not ask for a
+lower `--fps`, check that no `VIDFPS` or `VIDOPTS` line in your `<GAME>.CFG` or
+`CONFIG.local.BAT` is setting it for every clip.
+
+**The whole clip runs slow, with the audio popping.** That is a 60Hz
+display, not the encode: playback is designed for a 50 Hz display, and
+no setting fixes it. See
+[Testing your game](testing.md#50-hz-and-60-hz-displays).
+
+**A pause, or a frame that holds, in the middle of an uncompressed
+clip.** A single held frame at a quick pair of cuts is the scene-cut
+rule in [The presets](#the-presets) at work. A longer pause usually means the card cannot
+keep up: defragment it, or copy the file onto a freshly formatted one,
+and try again. If it survives that, the clip is sitting at the top of
+what your card can deliver: use a smaller shape or a lower rate, or
+see [Uncompressed limits and your card](#uncompressed-limits-and-your-card).
+
+**Gradients step visibly - skies, fades, soft lighting.** Raise the
+dither with `--dither 0.8`. If instead what you are seeing is the dither
+pattern itself, as a fine speckle over flat areas, lower it with
+`--dither 0.3`. The default is 0.5 and suits most footage. On the
+compressed route, lower dither also keeps more frames on time.
+
+**Colours shimmer in still parts of a compressed picture.** Try
+`--sparse-hold previous` (the tuner's colour hold, "previous frame").
+
+**Everything looks worse than it did, across every clip.** Check
+`VIDOPTS` and `VIDASPECT` in your `<GAME>.CFG` and in
+`CONFIG.local.BAT` - those apply to every video in the game. Per-clip
+settings belong in `VIDOPTS_NNN`.
+
+## If it will not play
+
+A cutscene that cannot start is skipped without a message, and the game
+carries on as if it had played. The causes, most likely first:
+
+| Cause | What to do |
+| ----- | ---------- |
+| No `NNN.VID` for that video number | Check the number in your `GFX n 13`, and check the file reached `RELEASE\<GAME>\DATA\` and then the card. |
+| Not enough free memory | A clip needs a 2MB Next. When memory is short the player first empties the game's picture cache and tries again (see [Memory](#memory)); a clip that still cannot get its memory is skipped. Play it at a quieter moment, with fewer pictures or effects loaded around it. |
+| The file is scattered across the card, or past the 256 MB limit | Defragment the card, or copy the file onto a freshly formatted one. A file over 256 MB cannot be played however it is laid out ([Space on the card](#space-on-the-card-and-how-long-a-clip-can-be)). |
+| The file is not one this interpreter can read | A damaged copy, or a file made by a newer kit than the interpreter on the card. Re-encode it with this kit (a build does it by itself when the `.mp4` is there) and re-copy it. |
+
+If the encoder itself refuses to make the file, it says why and names
+the remedies in the same breath - it will not produce a video that
+cannot play. The ones you are most likely to meet are a frame rate below
+the sound floor (raise `--fps`) and an uncompressed shape that will not
+keep up at the rate you gave:
+
+```
+error: the uncompressed route cannot keep 320x256 on time at 25 fps with stereo or mono sound. 320x256 plays at up to 18.92 fps stereo, 20.27 fps mono; the tallest picture 320 wide at 25 fps is 320x192 stereo, 320x203 mono. Use a lower --fps or a smaller shape, or leave --fps out for the fastest steady rate.
+```
+
+Take one of those, or leave `--fps` out and let the encoder pick the
+fastest steady rate (18.92 here). The rates and heights the message
+names keep the same 1 percent margin as the fastest steady rate. A rate
+you type with `--fps` is accepted up to the measured limit itself (about
+19.10 for 320x256 with stereo sound), with no margin in hand: on a
+slower card a clip right at that limit may show late frames.
+
+## How a clip plays
+
+Every clip this kit encodes, compressed or uncompressed, is read
+straight from the card as it plays, a section at a time, while its
+sound plays from a ring in RAM. The sound sets the clock: each section
+is due when the sound before it has played, and the sound never waits
+for a picture.
+
+The player paints each picture on one of three Layer 2 screens that is
+not showing, then switches the display to it at a raster point it
+chooses, so no picture is ever seen half drawn. A compressed picture is
+painted over the screen that showed the picture three before it and
+changes only what differs from that one. A picture that is not ready
+by its due point is shown late, when it is ready; one the encoder knew
+would be very late is left out of the file altogether, and the screen
+before it stays up while its sound plays.
+
+**Game audio.** A cutscene owns the sound hardware while it plays, and
+puts music and looping effects back when it ends - see
+[Audio](audio.md#two-sample-channels).
+
+**Automatic picture restore.** When a cutscene ends, the player puts
+the screen back by itself: the visible picture surface AND its palette
+are snapshotted before the video starts and restored before the screen
+is re-shown - no post-video redraw is needed (the starter's MOVIE verb
+is just the play). Details worth knowing: the hidden back surface is
+NOT preserved (its contents are undefined after a video - only matters
+if a game draws there directly), the snapshot reserves a few memory
+banks per session (see [Memory](#memory): the picture cache is emptied
+first if the pool is short; a 1MB machine is outside video support
+entirely), and a text-only game with the picture layer hidden pays nothing. A full
+redescribe (`CLS` then `RESTART`, the starter's REEL verb) remains a
+scene-change choice when the story moves on - a choice, not a
+necessity.
+
+**Contiguity.** Videos are read from the SD card at a rate that assumes
+the file is reasonably contiguous. A heavily fragmented file refuses
+to play: the ceiling is 8 fragments for a clip read off the card live,
+which includes every clip this kit encodes.
+Defragment the card (or re-copy the file to a freshly formatted card)
+if a video will not start or stutters.
+
+## Memory
+
+Video needs a 2MB Next. While a clip plays it holds a set of RAM banks
+for reading ahead, a copy of the picture that was on screen (put back
+when the clip ends), and, for every clip this kit encodes, 80K for a
+third screen, which is what makes playback tear-free.
+
+If memory is short when a clip starts, the player empties the game's
+picture cache and tries again. Nothing is lost: each picture loads
+again from the card the next time it is shown, including a picture you
+had loaded to fade in around the clip. A clip that still cannot get the
+memory is skipped ([If it will not play](#if-it-will-not-play)).
+
+Clips encoded by earlier kits are covered in
+[Older kits](updating.md#video-from-earlier-kits).
 
 ## The starter game's demo clips
 

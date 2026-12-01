@@ -13,6 +13,24 @@
 game behaves, how it builds, or what the kit gives you, it is here.</p>
 <h2 id="unreleased">Unreleased</h2>
 <ul>
+<li><strong>The manual is reorganised.</strong> Each fact now has one home, and new
+  reference pages gather what was spread across many:
+  <a href="reference/condacts.html">Condacts on the Next</a> (every <code>GFX</code>, <code>SFX</code>,
+  <code>MOUSE</code> and <code>EXTERN</code> value), <a href="reference/flags.html">Flags</a>,
+  <a href="reference/persistence.html">What survives what</a>,
+  <a href="reference/messages.html">Messages and errors</a> and an at-a-glance table
+  in <a href="reference/limits.html">Limits</a>. Getting started is split into
+  Installing, Your first game, Configuration, Testing and Updating;
+  Graphics into Pictures, Screen and text, and Picture effects; Externs
+  into Ready-made externs and Writing your own extern. Platform notes and
+  Known differences are one page, <a href="porting.html">Porting</a>, and Video
+  delivery is part of <a href="video.html">Video</a>. Every old page address still
+  opens, with links to where its contents now live.</li>
+<li><strong><code>DAADVER</code> setting.</strong> <code>SET DAADVER=2</code> in your game's <code>&lt;GAME&gt;.CFG</code>
+  compiles a version 2 database, for the main game and every part.
+  Blank, or <code>3</code>, is the default version 3. It replaces editing
+  <code>lib\build.ps1</code>, which a kit update undid. See
+  <a href="daad-v3.html#compiling-version-2-instead">DAAD V3</a>.</li>
 <li><strong>NextDAAD needs core 3.03.03 or later.</strong> An older core stops at start
   with <code>NextDAAD needs core 3.03.03 or later</code>. Update the core on
   real hardware (launched from the Browser or a <code>.nexload</code>, NextZXOS's loader
@@ -20,7 +38,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   older one. No jNext release supports core 3.03.03 yet, so jNext shows the
   core message or misbehaves and the run launcher warns; until that changes, video
   cutscenes play on real hardware only. See
-  <a href="getting-started.html#what-you-need">Getting started</a>.</li>
+  <a href="installing.html#what-you-need">Getting started</a>.</li>
 <li><strong>Extern API version 4.</strong> <code>SVC_VERSION</code> returns 4, meaning the
   interpreter requires core 3.03.03. <code>xbn.inc</code> gains an <code>NRGET n</code> macro that
   reads Next register <code>n</code> (it needs core 3.03.03); an extern that uses it
@@ -61,7 +79,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   <code>--compressed</code> in a clip's line cannot override a 256-wide shape of
   192 lines or fewer set for the whole game (the build stops and says
   where each came from). See
-  <a href="video.html#2-how-the-build-chooses-and-when-to-choose-yourself">Video</a>.</li>
+  <a href="video.html#how-the-build-chooses-and-when-to-choose-yourself">Video</a>.</li>
 <li><strong>Your clips re-encode by themselves.</strong> The next build re-encodes
   every clip with an <code>.mp4</code> beside it. Options of the old compressed
   format (<code>--tile-slack</code>, <code>--stream-budget</code> and the like) are dropped
@@ -258,7 +276,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   details in flags 54-59 - so <code>_</code> in a message and <code>HASAT</code> inside the
   loop refer to it. A game that read the object from flag 50 should
   read flag 51. See
-  <a href="known-differences.html#flag-50-holds-the-doall-location-not-the-object">Known differences</a>.</li>
+  <a href="porting.html#flag-50-holds-the-doall-location-not-the-object">Known differences</a>.</li>
 <li><strong>Streamed music keeps all its voices.</strong> After a sound effect, a
   <code>BEEP</code>, a stopped effect or a video, <code>.AYS</code> music now carries on as
   written. Before, some voices could stay silent or play a wrong note
@@ -295,7 +313,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   If your game relied on a switch to go back to white on black, issue
   <code>INK 7</code>, <code>PAPER 0</code> and <code>MODE 0</code> in each window you styled before the
   switch - the screen then clears black. See
-  <a href="graphics.html#40-column-games">40-column games</a>.</li>
+  <a href="screen-and-text.html#40-column-games">40-column games</a>.</li>
 <li><strong>No version stamp at boot.</strong> The interpreter no longer prints its
   version number and pauses for a second before the game starts; boot
   goes straight to the title, intro or first location.</li>
@@ -305,11 +323,11 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   hundred pictures rebuilds in a couple of seconds instead of over a
   minute. Removing a source still removes its file from <code>RELEASE\</code>.
   <code>CLEAN.BAT</code> forces everything to convert again. See
-  <a href="getting-started.html#build-and-run">Getting started</a>.</li>
+  <a href="first-game.html#build-and-run">Getting started</a>.</li>
 <li><strong>New extern: playername.</strong> Asks for the player's name, keeps it with
   saved games and prints it back, and can test it against a message -
   for example a word that skips the introduction. Part of
-  <code>externs\all\</code>. See <a href="externs.html#playername-the-players-name">Externs</a>.</li>
+  <code>externs\all\</code>. See <a href="extern-collection.html#playername-the-players-name">Externs</a>.</li>
 <li><strong>Your own externs in EXTERNS.BAT.</strong> <code>EXTERNS.BAT fade ..\mymods\doors</code>
   builds one <code>GAME.XBN</code> from shipped modules and your own; name your
   module by its folder. The builder wires in its hooks and places its
@@ -318,7 +336,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
 <li><strong>Parser cursor.</strong> <code>GFX n 22</code> to <code>26</code> choose the cursor's glyph,
   blink and colours; the default inverse block is unchanged. Typing
   past what the input window can hold is now ignored instead of
-  moving the line's start off the window. See <a href="graphics.html#parser-cursor">Graphics</a>.</li>
+  moving the line's start off the window. See <a href="screen-and-text.html#parser-cursor">Graphics</a>.</li>
 <li><strong>Process tables above 127.</strong> <code>PROCESS n</code> and <code>REDO</code> now reach tables
   128 to 254. Before, a table number above 127 silently ran table
   n minus 128.</li>
@@ -361,7 +379,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   settings you gave it and saves them to <code>CONFIG.BAT</code> as Accept does.
   A clip with unsaved changes shows as <code>edited</code> in the clip list, and
   a new Revert button puts the open clip back to its saved settings.
-  See <a href="video.html#9-encoding-tools">Video</a>.</li>
+  See <a href="video.html#encoding-by-hand">Video</a>.</li>
 <li><strong>Externs can read and drive the parser.</strong> Four new services let your
   extern see the line the player typed this turn, read text still
   queued after "and", inject a line as if the player had typed it, and
@@ -386,13 +404,13 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   <code>externs\all\</code>: an output hook costs every game that loads it on every
   printed character, recording or not, so ship it standalone or in an
   <code>EXTERNS.BAT</code> subset instead. See
-  <a href="externs.html#the-extern-collection">the extern collection</a>.</li>
+  <a href="extern-collection.html#the-modules">the extern collection</a>.</li>
 <li><strong>videnc and vidtune share one folder.</strong> Both now live in
   <code>tools\vidtools\</code> and run from its <code>_internal\</code>, which halves the
   kit's download. <code>CONFIG.BAT</code>'s <code>VIDENCDIR</code> and <code>VIDTUNEDIR</code> become one
   setting, <code>VIDTOOLSDIR</code>. The old <code>tools\videnc\</code> and <code>tools\vidtune\</code>
   folders are no longer used and can be deleted. See
-  <a href="video.html#9-encoding-tools">Video</a>.</li>
+  <a href="video.html#encoding-by-hand">Video</a>.</li>
 <li><strong>Typed messages.</strong> The ticker extern's new <code>EXTERN n 39</code> types
   message n at the cursor a letter at a time, wrapping words exactly as
   <code>MES</code> does. A new extern service, <code>SVC_FITWORD</code>, makes that possible
@@ -418,7 +436,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   run of Layer 2 palette entries on the frame interrupt, PC/DOS style,
   and <code>GFX n 9</code> and <code>10</code> set and read one entry through flags. A cycle
   survives <code>RESTART</code> and video playback, stops on <code>LOAD</code>/<code>RAMLOAD</code>. See
-  <a href="graphics.html#colour-cycling-and-palette-entries">Colour cycling and palette
+  <a href="picture-effects.html#colour-cycling-and-palette-entries">Colour cycling and palette
   entries</a>.</li>
 <li><strong>The <code>#int</code> hook is suspended from a clip's arm point to its
   teardown.</strong> Hook code no longer needs to poll <code>SVC_BUSY</code> bit 0 to
@@ -466,18 +484,18 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   writes. The ticker stays silent while a video clip owns the
   tilemap window and follows a <code>GFX n 18</code> width switch mid-message.
   <code>CALL</code> slots in a collection binary moved to <code>$C00E</code>. See
-  <a href="externs.html#the-extern-collection">The extern collection</a>.</li>
+  <a href="extern-collection.html#the-modules">The extern collection</a>.</li>
 <li><strong>New: the <code>realtime</code> module.</strong> Fns 66-69 and flags 238-239 read
   the Next's own clock for date and time fields, and keep a day
   stamp in <code>GAME.HST</code> beside the database so a game can tell how
   long it has been since the last visit. See
-  <a href="externs.html#realtime-the-wall-clock-and-day-stamps">realtime - the wall clock and day stamps</a>.</li>
+  <a href="extern-collection.html#realtime-the-wall-clock-and-day-stamps">realtime - the wall clock and day stamps</a>.</li>
 <li><strong>Toolkit grew fns 76-81 and 84.</strong> A random-without-repeat picker,
   object queries by location, noun and extended attribute, total
   carried and worn weight as a 16-bit pair, and a print-target
   window that brackets its own output, so a status line no longer
   needs a <code>WINDOW</code> switch wrapped around it. See
-  <a href="externs.html#toolkit-printing-and-16-bit-arithmetic">toolkit - printing and 16-bit arithmetic</a>.</li>
+  <a href="extern-collection.html#toolkit-printing-and-16-bit-arithmetic">toolkit - printing and 16-bit arithmetic</a>.</li>
 <li><strong>An agent skill for writing externs.</strong> The kit ships one at
   <code>.agent\skills\xbn-extern-authoring\</code> for any AI coding assistant
   to load before writing an extern.</li>
@@ -500,8 +518,8 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   144 in both widths, because graphics remain available at either
   width. The whole authoring pattern, including the Layer 2
   hole-cutting arithmetic at the new width, is in
-  <a href="graphics.html#40-column-games">40-column games</a>; the sub-command is
-  in the <a href="graphics.html#gfx-sub-commands">GFX reference</a>. <code>MOUSE 3</code>
+  <a href="screen-and-text.html#40-column-games">40-column games</a>; the sub-command is
+  in the <a href="screen-and-text.html#layer-order-and-text-width">GFX reference</a>. <code>MOUSE 3</code>
   (<code>GETMS</code>)'s reported column clamps to 0-39 in 40-column mode instead
   of 0-79 - see <a href="mouse.html#mouse-sub-commands">Mouse</a>.</li>
 <li><strong>NDRC v0.2.1<code>-cols=40</code> or <code>-cols=80</code></strong> sets the compiler's exported
@@ -555,8 +573,8 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   in the order you chose. <code>BORDER 227</code> stays an ordinary magenta - the
   border is final output and has no transparency to trigger. The whole
   recipe, including keeping text readable over busy art, is in
-  <a href="graphics.html#text-over-a-picture">Text over a picture</a>; the
-  sub-command is in the <a href="graphics.html#gfx-sub-commands">GFX reference</a>.</li>
+  <a href="screen-and-text.html#text-over-a-picture">Text over a picture</a>; the
+  sub-command is in the <a href="screen-and-text.html#layer-order-and-text-width">GFX reference</a>.</li>
 <li><strong><code>PAPER 11</code> and <code>INK 11</code> render bright magenta now, instead of
   punching holes.</strong> Classic colour 11's hardware value happens to be
   the reserved transparency colour, so until now <code>PAPER 11</code> opened a
@@ -641,7 +659,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   picture cannot leave drawing stuck in the buffer. <code>EXTERN 0 43</code>
   blocks until the running fade finishes, replacing a flag-poll loop.
   The exact sequence is in the fade example's README and the
-  <a href="graphics.html#gfx-sub-commands">GFX reference</a>. The example's prebuilt
+  <a href="screen-and-text.html#layer-order-and-text-width">GFX reference</a>. The example's prebuilt
   <code>GAME.XBN</code> is rebuilt again - copy it over yours.</li>
 <li><strong>Fixed: the fade example did not put a picture's colours back
   exactly.</strong> Fading out and back left a slight colour cast - on a
@@ -693,7 +711,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   after the condact), the binary's memory is not saved into save games
   (keep durable state in flags), and <code>SFX</code> remains the interpreter's
   own audio system. The full list is in
-  <a href="known-differences.html">Known differences</a>.</li>
+  <a href="porting.html">Known differences</a>.</li>
 </ul>
 <h2 id="060-13-august-2026">0.6.0 - 13 August 2026</h2>
 <ul>
@@ -740,7 +758,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   not just 0 to 15. 0 to 15 are the classic Spectrum colours, unchanged;
   16 to 255 are the standard Next colour of that number, the same
   <code>RRRGGGBB</code> convention used for Layer 2 artwork. See
-  <a href="colours.html">Colours</a> for the arithmetic and worked examples.</li>
+  <a href="screen-and-text.html#colours">Colours</a> for the arithmetic and worked examples.</li>
 <li><code>PAPER 8-15</code> now renders bright rather than folding to the dim hue,
   matching the Spectrum's own <code>BRIGHT</code> semantics more closely. A game
   that used those values expecting the old dim fold will look different.</li>
@@ -813,12 +831,12 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   contents are spread across the pages that own each subject:
   <code>SETUP.md</code> across <a href="getting-started.html">Getting started</a>,
   <a href="graphics.html">Graphics</a>, <a href="audio.html">Audio</a>, <a href="video.html">Video</a>,
-  <a href="fonts.html">Fonts</a>, <a href="mouse.html">Mouse</a>, <a href="colours.html">Colours</a>,
+  <a href="fonts.html">Fonts</a>, <a href="mouse.html">Mouse</a>, <a href="screen-and-text.html#colours">Colours</a>,
   <a href="multi-part-games.html">Multi-part games</a>,
   <a href="daad-v3.html">DAAD V3</a>, <a href="reference/limits.html">Limits</a> and
   <a href="reference/video-delivery.html">Video delivery</a>; <code>DIVERGENCES.md</code> across
-  <a href="platform-notes.html">Platform notes</a>,
-  <a href="known-differences.html">Known differences</a> and
+  <a href="porting.html">Platform notes</a>,
+  <a href="porting.html">Known differences</a> and
   <a href="daad-v3.html">DAAD V3</a>; <code>VIDEO-PRESETS.md</code> into
   <a href="video.html">Video</a>; <code>NX2-FORMAT.md</code> into
   <a href="reference/picture-format.html">Picture format</a>; and the encoder's own
@@ -869,7 +887,7 @@ option; nothing replaces it.</p>
 <li>Substituting a name into a message removes only a leading "a ",
   "an ", "some " or "the ", and keeps any other first word, so "rusty
   sword" stays "rusty sword". A substituted name is also truncated at
-  the first ".". See <a href="platform-notes.html">Platform notes</a>.</li>
+  the first ".". See <a href="porting.html">Platform notes</a>.</li>
 <li>An object text with no space in it used to print nothing at all. It
   now prints.</li>
 <li>Abandoning a name part-way through no longer leaves the text that
@@ -926,7 +944,7 @@ option; nothing replaces it.</p>
 <h3 id="parser-and-input">Parser and input</h3>
 <ul>
 <li><code>PARSE 1</code> re-parses the quoted section of the last order, so
-  <code>SAY "..."</code> commands work - see <a href="platform-notes.html">Platform notes</a>.</li>
+  <code>SAY "..."</code> commands work - see <a href="porting.html">Platform notes</a>.</li>
 <li><code>INPUT stream options</code> switches the active window for the input and
   restores it afterwards.</li>
 <li><code>QUIT</code> and <code>END</code> read a whole line at the confirmation prompt, echoed

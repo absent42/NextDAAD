@@ -4,8 +4,7 @@ A custom font is a `FONT.CHR` file dropped into your game folder - not in
 `IMAGES\` - staged to the release untouched and installed in place of
 the built-in font at boot. Up to nine further numbered variants can sit
 beside it and be switched from your source while the game runs. The
-build stages them into the game's `DATA\` folder. (A game still in the
-flat layout of kits before v0.12.0 keeps them loose in the kit folder.)
+build stages them into the game's `DATA\` folder.
 
 Custom fonts are optional. With no `FONT.CHR` the built-in font plays.
 
@@ -17,8 +16,8 @@ ecosystem emits, so output from CH82CHR, jDAADFontMaker, GCS and similar
 font editors works directly, unmodified.
 
 A file of any other size is rejected at boot and the built-in font plays
-instead. Nothing about your game changes; the text simply looks as it
-always did.
+instead. Nothing about your game changes; the text
+simply keeps the built-in font.
 
 ## Classic 768-byte charsets
 
@@ -56,7 +55,7 @@ this only applies when you run `fontconv.ps1` yourself. Any other input
 size is an error naming both shapes it accepts.
 
 Put the resulting `FONT.CHR` (or `FONT1.CHR` to `FONT9.CHR`) in your game
-folder (in the old flat layout, the kit folder) to ship it.
+folder to ship it.
 
 ## Other font formats
 
@@ -147,7 +146,7 @@ checked, so check that one yourself if you have edited glyph 32.
 ## Numbered fonts and switching at runtime
 
 `FONT.CHR` is font 0, the base. Nine more can sit beside it in the game
-folder (in the old flat layout, the kit folder): `FONT1.CHR` to
+folder: `FONT1.CHR` to
 `FONT9.CHR` (ready-made, or converted from `FONT1.ch8` to `FONT9.ch8` as
 above). Nothing on disk selects one - `GFX n 16` in your source installs font `n` while the game runs. `GFX 3 16` switches to
 `FONT3.CHR`; `GFX 0 16` returns to the base. A missing or wrong-size
@@ -168,17 +167,10 @@ own font, falling back to the root file of the same number if the part
 ships none. It is staged with the rest of that part's assets - there is
 nothing to configure.
 
-A part switch reinstalls the base font: it re-probes for `FONT.CHR`
-(per-part, then root) the moment the new part loads. A game that wants a
-numbered font after a part switch re-selects it with `GFX n 16`.
-
-That re-probe is not quite the same guarantee `GFX 0 16` gives, and the
-difference is worth knowing plainly. `GFX 0 16` lays the interpreter's
-embedded glyph table down FIRST and only then looks for `FONT.CHR`, so
-it always ends up somewhere known - `FONT.CHR` if one exists, the
-embedded table if not. A part switch skips that first step and only
-looks for `FONT.CHR`. If neither the new part nor the root ships one,
-nothing reverts: the glyph table stays exactly what it was before the
-switch, which may be a numbered font selected earlier in the previous
-part. "0 is the base" reads the same in both places; only `GFX 0 16` is
-guaranteed to reach a known font.
+A part switch reinstalls the base font: it looks for `FONT.CHR` (in the
+part's folder, then the game's) without first restoring the built-in
+font, so if neither ships one the font in use stays - which may be a
+numbered font from the previous part. Only `GFX 0 16` is guaranteed to
+reach a known font; a game that wants a numbered font after a part
+switch re-selects it with `GFX n 16`. See
+[What survives what](reference/persistence.md#the-table).

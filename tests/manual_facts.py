@@ -166,19 +166,21 @@ def main():
                 f"manual describes a reserved index but L2_TRANSP_INDEX "
                 f"is {index}")
 
-    # --- GFX 9-12 rows (graphics.md) ----------------------------------
-    graphics = (MANUAL / "graphics.md").read_text(encoding="utf-8")
+    # --- GFX rows (reference/condacts.md, its GFX section only) ------
+    condacts = (MANUAL / "reference" / "condacts.md").read_text(encoding="utf-8")
+    m = re.search(r"(?ms)^## GFX\s*$(.*?)(?=^## )", condacts)
+    gfx_table = m.group(1) if m else ""
     for sub in ("9", "10", "11", "12", "22", "23", "24", "25", "26"):
-        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", graphics):
+        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", gfx_table):
             failures.append(
-                f"graphics.md: the GFX sub-command table has no row for sub {sub}")
+                f"reference/condacts.md: the GFX table has no row for sub {sub}")
 
-    # --- text-over-picture reservation (colours.md) ----------------
+    # --- text-over-picture reservation (screen-and-text.md) ----------------
     # TXT_TRANSP_COLOUR does not carry its own hex literal - it resolves
     # through L2_TRANSP_COLOUR - so follow the chain rather than
     # hardcoding 227. The point of this guard is that the manual
     # follows the source, not a number typed into the checker.
-    custom_doc = MANUAL / "colours.md"
+    custom_doc = MANUAL / "screen-and-text.md"
     custom_text = custom_doc.read_text(encoding="utf-8")
     txt_transp_ref = parse("src/nextdaad.inc",
                            r"(?m)^\s*TXT_TRANSP_COLOUR\s+equ\s+(\w+)",
@@ -195,14 +197,14 @@ def main():
                 rf"\b{transp_decimal}\b.{{0,60}}transparent",
                 custom_text, re.IGNORECASE | re.DOTALL):
             failures.append(
-                f"colours.md never states {transp_decimal} "
+                f"screen-and-text.md never states {transp_decimal} "
                 f"(TXT_TRANSP_COLOUR, via L2_TRANSP_COLOUR = ${colour}) "
                 f"next to the word 'transparent'")
 
     if not re.search(r"previews\s+colour\s+`?n`?\s+at\s+index\s+`?n`?",
                      custom_text, re.IGNORECASE):
         failures.append(
-            "colours.md: the 'previews colour n at index n' "
+            "screen-and-text.md: the 'previews colour n at index n' "
             "sentence is gone - if it was reworded, update this checker "
             "to match")
     elif not re.search(
@@ -210,7 +212,7 @@ def main():
             r"BORDER\s+227",
             custom_text, re.IGNORECASE | re.DOTALL):
         failures.append(
-            "colours.md: the previews-colour-n-at-index-n promise "
+            "screen-and-text.md: the previews-colour-n-at-index-n promise "
             "has lost its 227 carve-out (PAPER 227 transparent paper, "
             "INK 227 transparent glyphs, BORDER 227 stays magenta, "
             "colour 11 shift) - a paint tool does not preview 227 "
@@ -221,7 +223,6 @@ def main():
     # come from nextdaad.inc, not from a number typed in here: renumber a
     # sub and the manual has to move with it.
     sprites_text = (MANUAL / "sprites.md").read_text(encoding="utf-8")
-    graphics_text = (MANUAL / "graphics.md").read_text(encoding="utf-8")
     ani_text = (MANUAL / "reference" / "ani-format.md").read_text(
         encoding="utf-8")
 
@@ -234,9 +235,9 @@ def main():
             failures.append(
                 f"sprites.md never writes `GFX n {sub}` - {sym} is {sub} "
                 f"({what})")
-        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", graphics_text):
+        if not re.search(rf"(?m)^\|\s*{sub}\s*\|", gfx_table):
             failures.append(
-                f"graphics.md's GFX table has no row for sub {sub} - "
+                f"reference/condacts.md's GFX table has no row for sub {sub} - "
                 f"{sym} is {sub} ({what})")
 
     # SPR_CHANS is how many sets run at once, and the manual says it in

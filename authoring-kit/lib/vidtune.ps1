@@ -65,7 +65,7 @@ if ($OnWindows) {
     Write-Host '       The packages are installed but Qt needs system libraries. On Debian/Ubuntu:'
     Write-Host '         sudo apt install libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0'
 } else {
-    Write-Host '       Set up the venv from docs/getting-started.html (Linux setup), then install them:'
+    Write-Host '       Set up the venv from docs/installing.html (Linux setup), then install them:'
     Write-Host '         ~/nextdaad-venv/bin/pip install -r lib/requirements-vidtune.txt'
 }
 exit 1

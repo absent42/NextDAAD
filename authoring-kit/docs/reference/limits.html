@@ -9,6 +9,187 @@
 <body>
 <main>
 <h1 id="limits">Limits</h1>
+<h2 id="at-a-glance">At a glance</h2>
+<table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>Value</th>
+<th>What happens past it</th>
+<th>Explained in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Game logic (DDB part A)</td>
+<td>65535 bytes</td>
+<td>The compiler stops with its own message</td>
+<td><a href="#ddb-size-two-64k-budgets">DDB size</a></td>
+</tr>
+<tr>
+<td>Text region</td>
+<td>65535 bytes</td>
+<td>The compiler stops with its own message</td>
+<td><a href="#ddb-size-two-64k-budgets">DDB size</a></td>
+</tr>
+<tr>
+<td>Whole <code>GAME.DDB</code></td>
+<td>131070 bytes (a format 1 game: 65535)</td>
+<td>The build stops; a format 1 file over 64K stops the game with E2</td>
+<td><a href="#ddb-size-two-64k-budgets">DDB size</a></td>
+</tr>
+<tr>
+<td>Texts per table</td>
+<td>255 objects, messages, system messages and locations each</td>
+<td>The compiler stops</td>
+<td><a href="#ddb-size-two-64k-budgets">DDB size</a></td>
+</tr>
+<tr>
+<td><code>0.XMB</code> external text</td>
+<td>64K compiled, for the whole game; no per-call limit</td>
+<td>The compiler stops</td>
+<td><a href="#xmessage-xmes">XMESSAGE / XMES</a></td>
+</tr>
+<tr>
+<td>Parts</td>
+<td>Part 1 plus <code>PART2\</code> to <code>PART9\</code></td>
+<td>A switch to a missing part does nothing</td>
+<td><a href="../multi-part-games.html">Multi-part games</a></td>
+</tr>
+<tr>
+<td>Location picture</td>
+<td>320 wide up to 256 rows, or 256 wide up to 192 rows; 255 colours (index 255 is transparent)</td>
+<td>The build stops</td>
+<td><a href="../pictures.html#what-the-art-must-be">Pictures</a></td>
+</tr>
+<tr>
+<td>Live ink/paper combinations</td>
+<td>128 on screen at once</td>
+<td>The oldest is reclaimed and its text changes colour</td>
+<td><a href="../porting.html#only-128-inkpaper-combinations-can-be-on-screen-at-once">Porting</a></td>
+</tr>
+<tr>
+<td><code>FONT.CHR</code></td>
+<td>Exactly 2048 bytes (a <code>.ch8</code> source: 768); fonts 0-9</td>
+<td>The built-in font plays</td>
+<td><a href="../fonts.html">Fonts</a></td>
+</tr>
+<tr>
+<td><code>POINTER.SPR</code></td>
+<td>Exactly 256 bytes; shapes 0-9</td>
+<td>The default arrow plays</td>
+<td><a href="../mouse.html#the-format">Mouse</a></td>
+</tr>
+<tr>
+<td>Sprite sets running at once</td>
+<td>8; set numbers 0-254</td>
+<td>A further start is ignored</td>
+<td><a href="../sprites.html#budgets">Animated sprites</a></td>
+</tr>
+<tr>
+<td>Sprite cells, all running sets</td>
+<td>63 8-bit or 126 4-bit cells; 127 hardware sprites; 16 palette blocks less the pointer's</td>
+<td>The start is ignored</td>
+<td><a href="../sprites.html#budgets">Animated sprites</a></td>
+</tr>
+<tr>
+<td>One sprite set</td>
+<td>Frames 16 to 128 pixels in steps of 16; 1 to 255 frames; frame table 1024 bytes</td>
+<td>The build refuses it</td>
+<td><a href="../sprites.html#budgets">Animated sprites</a></td>
+</tr>
+<tr>
+<td>Song slot (<code>GAME.AKY</code>, <code>NNN.AKY</code>)</td>
+<td>10208 bytes, three PSGs</td>
+<td>The build stops; stream it as <code>STREAM_NNN.aks</code></td>
+<td><a href="../audio.html#music">Audio</a></td>
+</tr>
+<tr>
+<td>Effects bank (<code>&lt;GAME&gt;_FX.aks</code>)</td>
+<td>2048 bytes</td>
+<td>The build warns and leaves the bank out</td>
+<td><a href="../audio.html#ay-sound-effects">Audio</a></td>
+</tr>
+<tr>
+<td>Sample (<code>NNN.WAV</code>)</td>
+<td>8-bit unsigned PCM, mono or stereo, 3500 to 20000 Hz; any length</td>
+<td>The sample does not play</td>
+<td><a href="../audio.html#digital-samples">Audio</a></td>
+</tr>
+<tr>
+<td>Sample held in memory</td>
+<td>24K per channel; larger samples stream from the card</td>
+<td>-</td>
+<td><a href="../audio.html#length-and-streaming">Audio</a></td>
+</tr>
+<tr>
+<td>File pieces on the card</td>
+<td>8, for a sample or a cutscene read as it plays</td>
+<td>It is refused; defragment the card</td>
+<td><a href="../audio.html#length-and-streaming">Audio</a>, <a href="../video.html#if-it-will-not-play">Video</a></td>
+</tr>
+<tr>
+<td>Video file</td>
+<td>256 MB (268,431,360 bytes) and 65535 frames</td>
+<td>The encoder refuses it</td>
+<td><a href="../video.html#clip-length-limit">Video</a></td>
+</tr>
+<tr>
+<td>Video sound</td>
+<td>3072 bytes a frame, so stereo needs 10.17 fps or more</td>
+<td>The encoder refuses it</td>
+<td><a href="../video.html#frame-rate-and-matching-your-source">Video</a></td>
+</tr>
+<tr>
+<td>Video frame rate</td>
+<td>25 frames a second tested</td>
+<td>Encoded with a warning</td>
+<td><a href="../video.html#frame-rate-and-matching-your-source">Video</a></td>
+</tr>
+<tr>
+<td>Video memory</td>
+<td>A 2MB Next; 80K more while a clip plays</td>
+<td>The clip is skipped</td>
+<td><a href="../video.html#memory">Video</a></td>
+</tr>
+<tr>
+<td><code>GAME.XBN</code></td>
+<td>16384 bytes, header included; one per game</td>
+<td>Externs are off</td>
+<td><a href="#gamexbn">GAME.XBN</a></td>
+</tr>
+<tr>
+<td><code>SVC_GETMSG</code> result</td>
+<td>256 bytes</td>
+<td>Truncated</td>
+<td><a href="#gamexbn">GAME.XBN</a></td>
+</tr>
+<tr>
+<td>Extern state area</td>
+<td>128 bytes</td>
+<td>-</td>
+<td><a href="../externs.html#the-extern-state-area">Externs</a></td>
+</tr>
+<tr>
+<td>Hint file (<code>GAME.HNT</code>)</td>
+<td>256 topics, 255 levels per topic, 64KB of text</td>
+<td>The build stops</td>
+<td><a href="#hint-files-gamehnt">Hint files</a></td>
+</tr>
+<tr>
+<td>Loader intro</td>
+<td>64 slides; 224 <code>LINE</code>s per scroll; 255 <code>TEXT</code> and <code>LINE</code> items; 3500 bytes of caption text; 128 ink/paper combinations</td>
+<td>The build stops</td>
+<td><a href="../intro.html#limits">Loader intro</a></td>
+</tr>
+<tr>
+<td>Intro music</td>
+<td>AKY 16K, STREAM 384K, NDR 64K</td>
+<td>The build stops</td>
+<td><a href="../intro.html#music">Loader intro</a></td>
+</tr>
+</tbody>
+</table>
 <h2 id="ddb-size-two-64k-budgets">DDB size: two 64K budgets</h2>
 <p>The kit compiles every game with NextDAAD text format 2 (NDRC's
 <code>-nxtext</code>). A format 2 <code>GAME.DDB</code> is two parts, each with its own
@@ -63,13 +244,11 @@ own.</p>
 <p>A file over 64K takes up to four extra 16K memory banks while it runs;
 a multi-part game switches between parts of any size - see
 <a href="../multi-part-games.html">Multi-part games</a>.</p>
-<p><strong>This used to be 31744 bytes.</strong> Databases for the classic ZX targets
-carry pointers counted from $8400, the address a Spectrum loads them at,
-which leaves only the 31744 bytes between there and the top of a 64K
-address space. NextDAAD compiles for its own target instead, whose
-pointers are plain offsets into the file, so the whole 64K is usable.
-See <a href="../getting-started.html">Getting started</a> for what that means for
-which tools you install.</p>
+<p>Databases for the classic ZX targets carry pointers counted from $8400,
+the address a Spectrum loads them at, which leaves only 31744 bytes
+below the top of a 64K address space. NextDAAD compiles for its own
+target, whose pointers are plain offsets into the file, so the whole
+64K is usable.</p>
 <p>The relief valve is XMESSAGE, below: moving text out of the DDB and into
 <code>0.XMB</code> frees the same bytes inside the text region (inside the one 64K
 image, for a format 1 game), at the cost of the separate external-text
@@ -118,7 +297,7 @@ bytes</strong>; a longer database message is truncated, not rejected, and the
 returned length always matches what actually landed in the buffer. See
 <a href="xbn-format.html">XBN format</a> for the full header and validation rules.</p>
 <h2 id="hint-files-gamehnt">Hint files (GAME.HNT)</h2>
-<p>The <a href="../externs.html">hints extern</a>'s packed hint file holds up to <strong>256
+<p>The <a href="../extern-collection.html#hints-a-hint-book-on-the-card">hints extern</a>'s packed hint file holds up to <strong>256
 topics</strong> (numbered 0-255), up to <strong>255 levels per topic</strong>, and up to
 <strong>64KB of hint text</strong> in total across the whole file - <code>hintpack.ps1</code>
 enforces all three at build time. The progress file <code>GAME.HPR</code> is a

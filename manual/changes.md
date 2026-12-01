@@ -5,6 +5,24 @@ game behaves, how it builds, or what the kit gives you, it is here.
 
 ## Unreleased
 
+- **The manual is reorganised.** Each fact now has one home, and new
+  reference pages gather what was spread across many:
+  [Condacts on the Next](reference/condacts.md) (every `GFX`, `SFX`,
+  `MOUSE` and `EXTERN` value), [Flags](reference/flags.md),
+  [What survives what](reference/persistence.md),
+  [Messages and errors](reference/messages.md) and an at-a-glance table
+  in [Limits](reference/limits.md). Getting started is split into
+  Installing, Your first game, Configuration, Testing and Updating;
+  Graphics into Pictures, Screen and text, and Picture effects; Externs
+  into Ready-made externs and Writing your own extern. Platform notes and
+  Known differences are one page, [Porting](porting.md), and Video
+  delivery is part of [Video](video.md). Every old page address still
+  opens, with links to where its contents now live.
+- **`DAADVER` setting.** `SET DAADVER=2` in your game's `<GAME>.CFG`
+  compiles a version 2 database, for the main game and every part.
+  Blank, or `3`, is the default version 3. It replaces editing
+  `lib\build.ps1`, which a kit update undid. See
+  [DAAD V3](daad-v3.md#compiling-version-2-instead).
 - **NextDAAD needs core 3.03.03 or later.** An older core stops at start
   with `NextDAAD needs core 3.03.03 or later`. Update the core on
   real hardware (launched from the Browser or a `.nexload`, NextZXOS's loader
@@ -12,7 +30,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   older one. No jNext release supports core 3.03.03 yet, so jNext shows the
   core message or misbehaves and the run launcher warns; until that changes, video
   cutscenes play on real hardware only. See
-  [Getting started](getting-started.md#what-you-need).
+  [Getting started](installing.md#what-you-need).
 - **Extern API version 4.** `SVC_VERSION` returns 4, meaning the
   interpreter requires core 3.03.03. `xbn.inc` gains an `NRGET n` macro that
   reads Next register `n` (it needs core 3.03.03); an extern that uses it
@@ -53,7 +71,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   `--compressed` in a clip's line cannot override a 256-wide shape of
   192 lines or fewer set for the whole game (the build stops and says
   where each came from). See
-  [Video](video.md#2-how-the-build-chooses-and-when-to-choose-yourself).
+  [Video](video.md#how-the-build-chooses-and-when-to-choose-yourself).
 - **Your clips re-encode by themselves.** The next build re-encodes
   every clip with an `.mp4` beside it. Options of the old compressed
   format (`--tile-slack`, `--stream-budget` and the like) are dropped
@@ -250,7 +268,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   details in flags 54-59 - so `_` in a message and `HASAT` inside the
   loop refer to it. A game that read the object from flag 50 should
   read flag 51. See
-  [Known differences](known-differences.md#flag-50-holds-the-doall-location-not-the-object).
+  [Known differences](porting.md#flag-50-holds-the-doall-location-not-the-object).
 - **Streamed music keeps all its voices.** After a sound effect, a
   `BEEP`, a stopped effect or a video, `.AYS` music now carries on as
   written. Before, some voices could stay silent or play a wrong note
@@ -287,7 +305,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   If your game relied on a switch to go back to white on black, issue
   `INK 7`, `PAPER 0` and `MODE 0` in each window you styled before the
   switch - the screen then clears black. See
-  [40-column games](graphics.md#40-column-games).
+  [40-column games](screen-and-text.md#40-column-games).
 - **No version stamp at boot.** The interpreter no longer prints its
   version number and pauses for a second before the game starts; boot
   goes straight to the title, intro or first location.
@@ -297,11 +315,11 @@ game behaves, how it builds, or what the kit gives you, it is here.
   hundred pictures rebuilds in a couple of seconds instead of over a
   minute. Removing a source still removes its file from `RELEASE\`.
   `CLEAN.BAT` forces everything to convert again. See
-  [Getting started](getting-started.md#build-and-run).
+  [Getting started](first-game.md#build-and-run).
 - **New extern: playername.** Asks for the player's name, keeps it with
   saved games and prints it back, and can test it against a message -
   for example a word that skips the introduction. Part of
-  `externs\all\`. See [Externs](externs.md#playername-the-players-name).
+  `externs\all\`. See [Externs](extern-collection.md#playername-the-players-name).
 - **Your own externs in EXTERNS.BAT.** `EXTERNS.BAT fade ..\mymods\doors`
   builds one `GAME.XBN` from shipped modules and your own; name your
   module by its folder. The builder wires in its hooks and places its
@@ -310,7 +328,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
 - **Parser cursor.** `GFX n 22` to `26` choose the cursor's glyph,
   blink and colours; the default inverse block is unchanged. Typing
   past what the input window can hold is now ignored instead of
-  moving the line's start off the window. See [Graphics](graphics.md#parser-cursor).
+  moving the line's start off the window. See [Graphics](screen-and-text.md#parser-cursor).
 - **Process tables above 127.** `PROCESS n` and `REDO` now reach tables
   128 to 254. Before, a table number above 127 silently ran table
   n minus 128.
@@ -353,7 +371,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   settings you gave it and saves them to `CONFIG.BAT` as Accept does.
   A clip with unsaved changes shows as `edited` in the clip list, and
   a new Revert button puts the open clip back to its saved settings.
-  See [Video](video.md#9-encoding-tools).
+  See [Video](video.md#encoding-by-hand).
 - **Externs can read and drive the parser.** Four new services let your
   extern see the line the player typed this turn, read text still
   queued after "and", inject a line as if the player had typed it, and
@@ -378,13 +396,13 @@ game behaves, how it builds, or what the kit gives you, it is here.
   `externs\all\`: an output hook costs every game that loads it on every
   printed character, recording or not, so ship it standalone or in an
   `EXTERNS.BAT` subset instead. See
-  [the extern collection](externs.md#the-extern-collection).
+  [the extern collection](extern-collection.md#the-modules).
 - **videnc and vidtune share one folder.** Both now live in
   `tools\vidtools\` and run from its `_internal\`, which halves the
   kit's download. `CONFIG.BAT`'s `VIDENCDIR` and `VIDTUNEDIR` become one
   setting, `VIDTOOLSDIR`. The old `tools\videnc\` and `tools\vidtune\`
   folders are no longer used and can be deleted. See
-  [Video](video.md#9-encoding-tools).
+  [Video](video.md#encoding-by-hand).
 - **Typed messages.** The ticker extern's new `EXTERN n 39` types
   message n at the cursor a letter at a time, wrapping words exactly as
   `MES` does. A new extern service, `SVC_FITWORD`, makes that possible
@@ -411,7 +429,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   and `GFX n 9` and `10` set and read one entry through flags. A cycle
   survives `RESTART` and video playback, stops on `LOAD`/`RAMLOAD`. See
   [Colour cycling and palette
-  entries](graphics.md#colour-cycling-and-palette-entries).
+  entries](picture-effects.md#colour-cycling-and-palette-entries).
 - **The `#int` hook is suspended from a clip's arm point to its
   teardown.** Hook code no longer needs to poll `SVC_BUSY` bit 0 to
   keep a clip safe; a clip's own palette streaming is now protected by
@@ -458,18 +476,18 @@ game behaves, how it builds, or what the kit gives you, it is here.
   writes. The ticker stays silent while a video clip owns the
   tilemap window and follows a `GFX n 18` width switch mid-message.
   `CALL` slots in a collection binary moved to `$C00E`. See
-  [The extern collection](externs.md#the-extern-collection).
+  [The extern collection](extern-collection.md#the-modules).
 - **New: the `realtime` module.** Fns 66-69 and flags 238-239 read
   the Next's own clock for date and time fields, and keep a day
   stamp in `GAME.HST` beside the database so a game can tell how
   long it has been since the last visit. See
-  [realtime - the wall clock and day stamps](externs.md#realtime-the-wall-clock-and-day-stamps).
+  [realtime - the wall clock and day stamps](extern-collection.md#realtime-the-wall-clock-and-day-stamps).
 - **Toolkit grew fns 76-81 and 84.** A random-without-repeat picker,
   object queries by location, noun and extended attribute, total
   carried and worn weight as a 16-bit pair, and a print-target
   window that brackets its own output, so a status line no longer
   needs a `WINDOW` switch wrapped around it. See
-  [toolkit - printing and 16-bit arithmetic](externs.md#toolkit-printing-and-16-bit-arithmetic).
+  [toolkit - printing and 16-bit arithmetic](extern-collection.md#toolkit-printing-and-16-bit-arithmetic).
 - **An agent skill for writing externs.** The kit ships one at
   `.agent\skills\xbn-extern-authoring\` for any AI coding assistant
   to load before writing an extern.
@@ -492,8 +510,8 @@ game behaves, how it builds, or what the kit gives you, it is here.
   144 in both widths, because graphics remain available at either
   width. The whole authoring pattern, including the Layer 2
   hole-cutting arithmetic at the new width, is in
-  [40-column games](graphics.md#40-column-games); the sub-command is
-  in the [GFX reference](graphics.md#gfx-sub-commands). `MOUSE 3`
+  [40-column games](screen-and-text.md#40-column-games); the sub-command is
+  in the [GFX reference](screen-and-text.md#layer-order-and-text-width). `MOUSE 3`
   (`GETMS`)'s reported column clamps to 0-39 in 40-column mode instead
   of 0-79 - see [Mouse](mouse.md#mouse-sub-commands).
 - **NDRC v0.2.1`-cols=40` or `-cols=80`** sets the compiler's exported
@@ -547,8 +565,8 @@ game behaves, how it builds, or what the kit gives you, it is here.
   in the order you chose. `BORDER 227` stays an ordinary magenta - the
   border is final output and has no transparency to trigger. The whole
   recipe, including keeping text readable over busy art, is in
-  [Text over a picture](graphics.md#text-over-a-picture); the
-  sub-command is in the [GFX reference](graphics.md#gfx-sub-commands).
+  [Text over a picture](screen-and-text.md#text-over-a-picture); the
+  sub-command is in the [GFX reference](screen-and-text.md#layer-order-and-text-width).
 - **`PAPER 11` and `INK 11` render bright magenta now, instead of
   punching holes.** Classic colour 11's hardware value happens to be
   the reserved transparency colour, so until now `PAPER 11` opened a
@@ -633,7 +651,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   picture cannot leave drawing stuck in the buffer. `EXTERN 0 43`
   blocks until the running fade finishes, replacing a flag-poll loop.
   The exact sequence is in the fade example's README and the
-  [GFX reference](graphics.md#gfx-sub-commands). The example's prebuilt
+  [GFX reference](screen-and-text.md#layer-order-and-text-width). The example's prebuilt
   `GAME.XBN` is rebuilt again - copy it over yours.
 - **Fixed: the fade example did not put a picture's colours back
   exactly.** Fading out and back left a slight colour cast - on a
@@ -685,7 +703,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   after the condact), the binary's memory is not saved into save games
   (keep durable state in flags), and `SFX` remains the interpreter's
   own audio system. The full list is in
-  [Known differences](known-differences.md).
+  [Known differences](porting.md).
 
 ## 0.6.0 - 13 August 2026
 
@@ -732,7 +750,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   not just 0 to 15. 0 to 15 are the classic Spectrum colours, unchanged;
   16 to 255 are the standard Next colour of that number, the same
   `RRRGGGBB` convention used for Layer 2 artwork. See
-  [Colours](colours.md) for the arithmetic and worked examples.
+  [Colours](screen-and-text.md#colours) for the arithmetic and worked examples.
 - `PAPER 8-15` now renders bright rather than folding to the dim hue,
   matching the Spectrum's own `BRIGHT` semantics more closely. A game
   that used those values expecting the old dim fold will look different.
@@ -805,12 +823,12 @@ game behaves, how it builds, or what the kit gives you, it is here.
   contents are spread across the pages that own each subject:
   `SETUP.md` across [Getting started](getting-started.md),
   [Graphics](graphics.md), [Audio](audio.md), [Video](video.md),
-  [Fonts](fonts.md), [Mouse](mouse.md), [Colours](colours.md),
+  [Fonts](fonts.md), [Mouse](mouse.md), [Colours](screen-and-text.md#colours),
   [Multi-part games](multi-part-games.md),
   [DAAD V3](daad-v3.md), [Limits](reference/limits.md) and
   [Video delivery](reference/video-delivery.md); `DIVERGENCES.md` across
-  [Platform notes](platform-notes.md),
-  [Known differences](known-differences.md) and
+  [Platform notes](porting.md),
+  [Known differences](porting.md) and
   [DAAD V3](daad-v3.md); `VIDEO-PRESETS.md` into
   [Video](video.md); `NX2-FORMAT.md` into
   [Picture format](reference/picture-format.md); and the encoder's own
@@ -867,7 +885,7 @@ option; nothing replaces it.
 - Substituting a name into a message removes only a leading "a ",
   "an ", "some " or "the ", and keeps any other first word, so "rusty
   sword" stays "rusty sword". A substituted name is also truncated at
-  the first ".". See [Platform notes](platform-notes.md).
+  the first ".". See [Platform notes](porting.md).
 - An object text with no space in it used to print nothing at all. It
   now prints.
 - Abandoning a name part-way through no longer leaves the text that
@@ -924,7 +942,7 @@ option; nothing replaces it.
 ### Parser and input
 
 - `PARSE 1` re-parses the quoted section of the last order, so
-  `SAY "..."` commands work - see [Platform notes](platform-notes.md).
+  `SAY "..."` commands work - see [Platform notes](porting.md).
 - `INPUT stream options` switches the active window for the input and
   restores it afterwards.
 - `QUIT` and `END` read a whole line at the confirmation prompt, echoed

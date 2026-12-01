@@ -225,5 +225,5 @@ prints the headroom left; the loader rejects anything larger, and rejects it
 silently in a Release build.
 
 Full detail: the manual's
-[One binary, any subset](../../../../docs/externs.html#one-binary-any-subset)
+[Which GAME.XBN to ship](../../../../docs/extern-collection.html#which-gamexbn-to-ship)
 and the collection table in `externs\README.md`.

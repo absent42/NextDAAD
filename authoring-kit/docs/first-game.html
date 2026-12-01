@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your first game - NextDAAD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1 id="your-first-game">Your first game</h1>
+<h2 id="where-your-files-go">Where your files go</h2>
+<p>Each game lives in its own folder inside the kit folder, called its
+<strong>game folder</strong>. The folder and the game's source file share one name:
+the game <code>MYGAME</code> is <code>MYGAME\MYGAME.DSF</code>. One kit can hold any number of
+games side by side, and you tell the build which one to work on (see
+<a href="#choosing-the-game">Choosing the game</a>).</p>
+<p>The kit ships one game folder, <code>STARTER\</code>, holding the starter game.
+On a fresh kit with nothing configured, <code>BUILD.BAT</code> builds it and runs
+it, so you can check your setup before you write anything.</p>
+<p><strong>Copy <code>STARTER\</code> before you write your game.</strong> Every kit update
+replaces <code>STARTER\</code> completely, so anything you change inside it is lost
+at the next update. To start from the starter game, copy it to a game
+folder of your own first, then edit and build the copy, never
+<code>STARTER\STARTER.DSF</code> itself. While <code>STARTER\</code> is the game being built,
+the build reminds you of this every time:</p>
+<pre><code>WARNING: STARTER\ is replaced by every kit update - copy it to your own game folder before writing a game (see Getting started).
+</code></pre>
+<p>The build still succeeds. A game folder named <code>STARTER</code> is always
+treated as the shipped starter - the warning prints and vidtune will not
+save there - so give your own game any other name.</p>
+<p>Everything the build reads for a game is inside its game folder:</p>
+<ul>
+<li><strong><code>&lt;GAME&gt;.DSF</code></strong> - your adventure. Files it <code>#include</code>s or <code>#incbin</code>s
+  are looked up inside the game folder too.</li>
+<li><strong><code>&lt;GAME&gt;.CFG</code></strong> - this game's own settings (see
+  <a href="configuration.html">Configuration</a>). Optional.</li>
+<li><strong><code>IMAGES\</code></strong> - location pictures as <code>001.png</code>, <code>002.png</code> and so on,
+  plus <code>DAAD.png</code> for a title screen. See <a href="pictures.html">Pictures</a> for
+  the art rules.</li>
+<li><strong><code>AUDIO\</code></strong> - Arkos <code>.aks</code> music and effects, and <code>.wav</code> samples. See
+  <a href="audio.html">Audio</a>.</li>
+<li><strong><code>VIDEO\</code></strong> - cutscene sources as <code>001.mp4</code> or <code>001.mkv</code> (or a
+  pre-encoded <code>001.vid</code>). See <a href="video.html">Video</a>.</li>
+<li><strong>Ready-made files in the game folder itself</strong> - a <code>FONT.CHR</code> custom
+  font (see <a href="fonts.html">Fonts</a>) or a <code>POINTER.SPR</code> mouse pointer (see
+  <a href="mouse.html">Mouse</a>), or already-converted title art. These
+  are copied through untouched.</li>
+<li><strong><code>INTRO.TXT</code></strong>, <strong><code>HINTS.TXT</code></strong>, <strong><code>GAME.XBN</code></strong>, <strong><code>PART2\</code></strong> to
+  <strong><code>PART9\</code></strong> - a <a href="intro.html">loader intro</a>, hints and other
+  <a href="extern-collection.html">externs</a>, and the extra parts of a
+  <a href="multi-part-games.html">multi-part game</a>, when your game has them.</li>
+</ul>
+<p>A pure-text game needs only its <code>.DSF</code>. Graphics, audio and video are
+all optional and the build skips whatever is absent. A game folder is
+self-contained: the build never looks in the kit folder or in another
+game folder for a file your game is missing, so a new game cannot pick
+up the starter's pictures or tunes by accident.</p>
+<p>Everything else in the kit folder - the launchers, <code>CONFIG.BAT</code>,
+<code>lib\</code>, <code>docs\</code>, <code>externs\</code>, <code>tools\</code> and the rest - belongs to the kit.
+<a href="updating.html">Updating the kit</a> lists what an update replaces.</p>
+<h2 id="starting-a-new-game">Starting a new game</h2>
+<ol>
+<li>Copy the <code>STARTER\</code> folder to a new folder named after your game,
+   say <code>MYGAME\</code>. In the copy, rename <code>STARTER.DSF</code> to <code>MYGAME.DSF</code>,
+   <code>STARTER.CFG</code> to <code>MYGAME.CFG</code>, <code>AUDIO\STARTER.aks</code> to
+   <code>AUDIO\MYGAME.aks</code> and <code>AUDIO\STARTER_FX.aks</code> to
+   <code>AUDIO\MYGAME_FX.aks</code>. The build takes a game's music and sound
+   effects from the <code>.aks</code> files named after the game, so without the
+   last two renames the copy builds with no music and no sound effects.</li>
+<li>Copy <code>CONFIG.local.BAT.sample</code> in the kit folder to
+   <code>CONFIG.local.BAT</code>, open it, and add the line <code>SET GAME=MYGAME</code>.</li>
+<li>Put your game's own settings in <code>MYGAME\MYGAME.CFG</code>. Leave the
+   kit's <code>CONFIG.BAT</code> alone.</li>
+<li>Edit <code>MYGAME\MYGAME.DSF</code> and build it with <code>BUILD.BAT</code>. Do not edit
+   the files in <code>STARTER\</code>.</li>
+</ol>
+<p>The starter's pictures, audio and video come along in the copy. Keep
+what you want and delete or replace the rest. <code>MYGAME.CFG</code> holds
+<code>VIDOPTS_001</code> and <code>VIDOPTS_002</code> lines tuned for the starter's two demo
+clips; delete them when you replace those clips with your own.</p>
+<h2 id="choosing-the-game">Choosing the game</h2>
+<p>Name the game to build in <code>CONFIG.local.BAT</code>, one <code>SET GAME=</code> line per
+game you have, with all but one turned off by <code>REM</code>:</p>
+<pre><code>REM SET GAME=MYGAME1
+SET GAME=MYGAME2
+</code></pre>
+<p>To switch games, move the <code>REM</code>. <code>GAME</code> is the name of the game folder
+(and of the <code>.DSF</code> inside it), with no extension.</p>
+<p>When <code>GAME</code> is blank, the build looks for something it can pick without
+being told:</p>
+<ul>
+<li>if the kit folder itself holds exactly one <code>.DSF</code>, it builds that game
+  in the old single-game layout (see
+  <a href="updating.html">Updating the kit</a>);</li>
+<li>otherwise, if the kit folder holds no loose <code>.DSF</code> and exactly one
+  game folder exists, it builds that one - on a fresh kit that is
+  <code>STARTER\</code>;</li>
+<li>otherwise it stops with <code>set GAME in CONFIG.local.BAT</code>.</li>
+</ul>
+<p>So once you have copied the starter to your own folder there are two
+game folders, and you need the <code>SET GAME=</code> line. The folders <code>PART2\</code> to
+<code>PART9\</code> hold the extra parts of a multi-part game and are never taken
+for game folders.</p>
+<h2 id="build-and-run">Build and run</h2>
+<ul>
+<li><strong><code>BUILD.BAT</code></strong> (Linux: <code>./build.sh</code>) - compiles the database, converts
+  graphics and audio, encodes any new video, copies the interpreter,
+  and launches the emulator if <code>RUN=1</code>. It finishes with
+  <code>BUILD OK: RELEASE\MYGAME\ is ready - copy the contents of RELEASE\ to the root of an SD card</code>,
+  naming your game.</li>
+<li><strong><code>RUN.BAT</code></strong> (<code>./run.sh</code>) - launches the emulator chosen by <code>EMULATOR</code>
+  (CSpect unless you say otherwise) on the game already built in
+  <code>RELEASE\&lt;GAME&gt;\</code>, without rebuilding. CSpect sees that folder as its
+  SD card, the same shape as the folder you copy to a real card; jNext
+  gets a card image with the game added, see
+  <a href="testing.html#running-in-jnext">Running in jNext</a>.</li>
+<li><strong><code>CLEAN.BAT</code></strong> (<code>./clean.sh</code>) - empties <code>RELEASE\&lt;GAME&gt;\</code> for the
+  selected game only; other games' output is left alone. It also deletes
+  <code>CACHE\jnext\</code>, the jNext card copy. The next build
+  then converts everything from scratch.</li>
+<li><strong><code>DEBUG.BAT</code></strong> (<code>./debug.sh</code>) - builds the game as <code>BUILD.BAT</code> does,
+  also writing the source maps the debugger reads, then starts CSpect
+  with the debugger attached. It needs CSpect 4.0 or later (4.5.9.0 or later for the game to run correctly) and
+  <code>EMULATOR=cspect</code>; <code>RELEASE\&lt;GAME&gt;\</code> is the same as <code>BUILD.BAT</code> makes.
+  See <a href="debugger.html">Debugger</a>.</li>
+</ul>
+<p>All four work on the game <code>GAME</code> selects (see
+<a href="#choosing-the-game">Choosing the game</a>). Each launcher is a few lines
+that start the matching script in <code>lib\</code> (<code>build.ps1</code>, <code>run.ps1</code>,
+<code>clean.ps1</code>, <code>debug.ps1</code>); the build itself is the same code on both
+platforms.</p>
+<p>The build stops at the first error, with a message naming the cause.</p>
+<p>Pictures, sprite sets, sounds, tunes and video are only converted or
+copied when their source has changed since the last build. Everything
+else in <code>RELEASE\&lt;GAME&gt;\</code> is left as it is, so a game with hundreds of
+pictures rebuilds in seconds. A file counts as changed when its size or
+modified time differs, including a file replaced by an older copy.
+Updating the kit or a conversion tool also converts everything again.
+The build deletes the output of any picture or tune you remove from the
+game folder, so nothing lingers on the card from an earlier build.</p>
+<p>Your database is compiled as DAAD version 3. If you are bringing in a
+game written for version 2, three behaviours change silently - see
+<a href="daad-v3.html">DAAD V3</a>.</p>
+<h2 id="what-comes-out">What comes out</h2>
+<p>Each game builds into its own folder, <code>RELEASE\&lt;GAME&gt;\</code>. Copy the
+<strong>contents</strong> of <code>RELEASE\</code> (not the <code>RELEASE</code> folder itself) to the
+root of the SD card, and each game arrives in a folder of its own. A
+built game holds exactly two things:</p>
+<ul>
+<li><strong><code>&lt;GAME&gt;.NEX</code></strong> - the file you launch.</li>
+<li><strong><code>DATA\</code></strong> - everything else the game reads.</li>
+</ul>
+<p>Without a <a href="intro.html">loader intro</a>, <code>&lt;GAME&gt;.NEX</code> is the interpreter
+itself. With one, <code>&lt;GAME&gt;.NEX</code> is the intro launcher, and the
+interpreter it starts is <code>DATA\nextdaad.nex</code>. Launch <code>&lt;GAME&gt;.NEX</code> either
+way.</p>
+<p><code>DATA\</code> holds:</p>
+<ul>
+<li><code>GAME.DDB</code> - your compiled adventure.</li>
+<li><code>0.XMB</code> - external message text, if your game uses XMESSAGE or XMES.
+  It must stay beside <code>GAME.DDB</code>; without it those messages silently
+  print nothing.</li>
+<li><code>NNN.NX2</code> / <code>NNN.NXI</code> - converted location pictures, <code>NNN.NX3</code> for a
+  positioned picture, and <code>DAAD.NX2</code> /
+  <code>DAAD.NXI</code> for a title screen (with a <code>.zx0</code> suffix when
+  <code>COMPRESS=1</code>).</li>
+<li><code>GAME.AKY</code>, <code>NNN.AKY</code>, <code>NNN.AYS</code>, <code>GAME.SFB</code>, <code>NNN.WAV</code> - converted
+  and copied audio.</li>
+<li><code>NNN.VID</code> - encoded cutscenes.</li>
+<li><code>FONT.CHR</code>, <code>POINTER.SPR</code> - your custom font and pointer, if you
+  supplied them.</li>
+<li><code>GAME.XBN</code>, <code>GAME.HNT</code> - externs and hints, if your game has them.</li>
+<li><code>nextdaad.nex</code> and <code>INTRO\</code> - the interpreter and the intro's own
+  files, only when the game has a loader intro.</li>
+<li><code>PART2\</code> to <code>PART9\</code> and <code>GAME2.DDB</code> onwards - the extra parts of a
+  <a href="multi-part-games.html">multi-part game</a>.</li>
+</ul>
+<p><code>DATA\</code> is also where the game writes while it is played: save games,
+and the files externs keep, such as <code>GAME.HPR</code> (hint progress),
+<code>GAME.HST</code> (high scores) and <code>TRANS.TXT</code> (a transcript), all land in
+<code>&lt;GAME&gt;\DATA\</code> on the card.</p>
+<p>A game built by an older kit has a different card layout - see
+<a href="updating.html#older-kits">Older kits</a>.</p>
+<h2 id="the-starter-game">The starter game</h2>
+<p><code>STARTER\</code> ships with the kit, holding <code>STARTER.DSF</code> along with example
+graphics, audio and video, so a first build works before you have
+written anything. It shows the Next-specific condacts in use -
+<code>PICTURE</code>/<code>DISPLAY</code> for location art, <code>SFX</code> for music and effects,
+<code>BEEP</code> for tones, <code>GFX</code> for cutscenes. Try the verbs <code>MUSIC</code>, <code>MUTE</code>,
+<code>TUNE</code>, <code>BLEEP</code>, <code>ZAP</code>, <code>SAMPLE</code>, <code>MOVIE</code> and <code>REEL</code>. To build on it,
+copy it first - see <a href="#starting-a-new-game">Starting a new game</a>.</p>
+<h2 id="when-the-build-fails">When the build fails</h2>
+<p>Every build message, with what to do about it, is in
+<a href="reference/messages.html#while-building">Messages and errors</a>, along with
+the jNext card-write exit codes. Warnings are different from errors:
+anything about the sound-effects bank, or about picture transparency,
+is advisory - the build carries on and the game still ships.</p>
+<h2 id="when-the-game-will-not-start">When the game will not start</h2>
+<p>A build that finished can still fail on the card. The interpreter's own
+messages - <code>E1</code> to <code>E5</code> and <code>E9</code> at start, and runtime errors while
+playing - are listed in
+<a href="reference/messages.html#when-the-game-starts">Messages and errors</a>.</p>
+<p>Once a build runs, the game itself may still behave differently from how
+it did on another DAAD interpreter.
+<a href="porting.html">Porting from other interpreters</a> is the place to look first.</p>
+</main>
+</body>
+</html>

@@ -12,6 +12,17 @@ function Read-ToolVersions([string]$LibDir) {
     return $v
 }
 
+# DAADVER: blank or 3 compiles a version 3 database (-v3), 2 a version 2 one.
+# $null means an unknown value; the caller refuses it.
+function Get-DaadVerArg([string]$Ver) {
+    switch ($Ver.Trim()) {
+        '' { return '-v3' }
+        '3' { return '-v3' }
+        '2' { return '' }
+    }
+    return $null
+}
+
 function Get-NdrcBanner([string]$Ndrc) {
     $eap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'

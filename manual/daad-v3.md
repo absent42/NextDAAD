@@ -42,15 +42,9 @@ duration you actually meant, if you wanted the wait.
 **3. `HASAT` / `HASNAT` / `SETAT` start honouring flag 53 bit 1.**
 
 Grep for any write to flag 53 - `LET 53`, `SET 53`, `PLUS 53`, or a
-`COPYFF`/`COPYBF` with 53 as the destination. Under V3, bit 1 of flag 53
-moves the attribute flag bank from flag 59 to flag 91, so a game using
-flag 53's low bits as scratch will find its attribute reads looking
-somewhere else entirely.
-
-There is a second half to this one: under V3 the interpreter itself also
-writes bits 0, 4 and 5 of flag 53, which it does not touch under V2. A
-game that reads flag 53 as a whole value - `EQ 53 n` rather than `HASAT`
-- will see different numbers even if it never writes the flag.
+`COPYFF`/`COPYBF` with 53 as the destination - and for any test of it as
+a whole value, such as `EQ 53 n`. Either changes behaviour under V3; see
+[Flag 53 bit 1 and the alternative attribute bank](#flag-53-bit-1-and-the-alternative-attribute-bank).
 
 The starter game that ships with the kit passes all three checks, and
 compiles byte-identically in either dialect apart from the version byte
@@ -61,7 +55,13 @@ in its header.
 Under version 3, bit 1 of flag 53 moves the attribute flag bank from
 flag 59 to flag 91. `HASAT`, `HASNAT` and `SETAT` all honour it, so you
 can set the bit, write with `SETAT`, and read the same attributes back
-with `HASAT`.
+with `HASAT`. A game that uses flag 53's low bits as scratch will find
+its attribute reads looking somewhere else entirely.
+
+Under V3 the interpreter itself also writes bits 0, 4 and 5 of flag 53,
+which it does not touch under V2. A game that reads flag 53 as a whole
+value - `EQ 53 n` rather than `HASAT` - sees different numbers even if
+it never writes the flag.
 
 The bank switch is gated on the database being version 3. Under version
 2 the interpreter never looks at flag 53 bit 1, so a version 2 game is
@@ -77,9 +77,9 @@ error - it matters only if you are producing DDBs by some other route.
 
 ## Compiling version 2 instead
 
-Remove `-v3` from the ndrc line in `Invoke-Ddb` in `lib\build.ps1`. Both the main game and
-every `PART<n>\` compile through that one line, so this covers every
-part too.
+Add `SET DAADVER=2` to your game's `<GAME>.CFG`. Blank, or `3`,
+compiles version 3. The setting covers the main game and every
+`PART<n>\` together, and any other value stops the build.
 
 **Every part the same dialect.** A
 [multi-part game](multi-part-games.md) must compile all its parts to the

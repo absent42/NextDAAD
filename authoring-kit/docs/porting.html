@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Porting from other interpreters - NextDAAD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1 id="porting-from-other-interpreters">Porting from other interpreters</h1>
+<p>Where a DAAD game behaves differently on the Next than on other DAAD
+interpreters, and what to write so it reads correctly everywhere. Read
+this first when a game you are bringing across does something you did
+not expect.</p>
+<p>Each entry is tagged. <em>Settled</em> is how this target works and is not
+going to change, whether the hardware forced it or it was chosen.
+<em>May change</em> is a difference meant to be removed: its workaround
+reads correctly on every DAAD interpreter, so a game written around it
+keeps working when the difference goes.</p>
+<h2 id="timing">Timing</h2>
+<h3 id="pause-and-beep-durations-are-scaled-by-the-compiler"><code>PAUSE</code> and <code>BEEP</code> durations are scaled by the compiler</h3>
+<p><em>Settled.</em> This one is not the interpreter. <strong>The compiler rewrites the number
+before the interpreter ever sees it.</strong> The compiler multiplies every <code>PAUSE</code> and
+<code>BEEP</code> duration by this target's own note length, 0.6, on the way into
+the database: <code>PAUSE 100</code> in your source compiles to <code>PAUSE 60</code>, and
+<code>BEEP 50 120</code> compiles with a duration of 30. The interpreter then waits
+exactly the number of frames the database asks for, at 50 Hz.</p>
+<p>The consequence is that a pause you authored as one second lasts about
+0.6 of a second.</p>
+<p><strong>Author against what you hear, not against the arithmetic.</strong> One second
+is <code>PAUSE 83</code> on this target - 83 scaled by 0.6 is 50 frames at 50 Hz.
+<code>PAUSE 167</code> gives about two seconds. Duration tables in older DAAD or
+MALUVA guides were written for other targets, so treat them as a
+starting point and check the result by ear.</p>
+<p><code>XPLAY</code>'s generated notes are scaled the same way. See
+<a href="audio.html">Audio</a> for the rest of what the compiler does to a <code>BEEP</code>.</p>
+<h2 id="pictures-and-the-screen">Pictures and the screen</h2>
+<h3 id="display-works-on-the-picture-layer-not-on-text"><code>DISPLAY</code> works on the picture layer, not on text</h3>
+<p><em>Settled.</em> <code>DISPLAY n</code> with a non-zero value clears the Layer 2 picture surface and
+flips it into view. It does <strong>not</strong> clear text, because on this machine
+text is not on the picture layer at all. The old DAAD idiom <code>DISPLAY @0</code>
+- "clear the screen when it is dark" - therefore does not clear your
+prose here. Use <code>CLS</code> for text and <code>DISPLAY</code> for pictures; they are two
+different surfaces and each condact reaches one of them.</p>
+<p><code>DISPLAY 0</code> re-draws the current picture. It always does the work, even
+if the same picture is already on screen, so it is not free - do not put
+one inside a tight loop and expect it to cost nothing.</p>
+<h3 id="gfx-9-and-10-keep-three-bits-per-channel"><code>GFX</code> 9 and 10 keep three bits per channel</h3>
+<p><em>Settled.</em> On PC/DOS these set and read one palette entry with six bits per
+channel; the Next's palette holds three, so red, green and blue given as
+0-255 keep their top three bits and read back as 0, 32, 64 ... 224. Index
+255 is the reserved transparent entry: <code>GFX n 9</code> ignores it, and a colour
+that would make an entry transparent is nudged one green step, exactly
+as the picture loader does. See <a href="picture-effects.html#colour-cycling-and-palette-entries">Colour cycling and palette
+entries</a>.</p>
+<h3 id="colour-cycling-counts-frames-not-milliseconds">Colour cycling counts frames, not milliseconds</h3>
+<p><em>Settled.</em> <code>GFX n 11</code>'s third flag is documented everywhere as frames, and that is
+what it counts here: one frame interrupt, 1/50 s or 1/60 s by the
+machine's timing mode. PC/DOS's interpreter actually counts milliseconds,
+so a value ported from a PC game is twenty times too slow: divide it by
+20. <code>LOAD</code> and <code>RAMLOAD</code> stop a running cycle here (PC leaves it
+running), and a last index of 255 is treated as 254.</p>
+<h3 id="gfx-7-8-and-15-mean-something-different-here"><code>GFX</code> 7, 8 and 15 mean something different here</h3>
+<p><em>Settled.</em> Subs 7, 8 and 15 mean something different here. On Atari ST, 7 and 8
+select the text write target, and on CPC and C64, 15 is <code>XSPLITSCR</code>.
+Here 7 clears both Layer 2 surfaces, and 8 and 15 set the position of
+the next <code>DISPLAY 0</code> (see <a href="pictures.html#positioned-pictures">Positioned pictures</a>).
+A game ported with those calls should drop them, or follow them with
+<code>GFX n 27</code>. Sub 16, their neighbour, installs a font - see
+<a href="fonts.html">Fonts</a>.</p>
+<h3 id="the-parser-cursor-is-an-inverse-block">The parser cursor is an inverse block</h3>
+<p><em>Settled.</em> Every other interpreter draws an underscore in the text colour after
+the typed line; here the default is an inverse block at the insertion
+point, and the line editor moves through the line (cursor left and
+right, insert and delete anywhere). <code>GFX 95 22</code> gives the underscore
+look; <code>GFX n 23</code> to <code>26</code> add a blink and colours - see
+<a href="screen-and-text.html#parser-cursor">Parser cursor</a>. The typed line wraps inside the input
+window and is capped to the window's capacity, where PC and ADP refuse
+at the end of one row.</p>
+<h2 id="text-colour">Text colour</h2>
+<h3 id="only-128-inkpaper-combinations-can-be-on-screen-at-once">Only 128 ink/paper combinations can be on screen at once</h3>
+<p><em>Settled.</em> The tilemap computes each cell's palette index as <code>(attribute AND $FE)
+OR pixel</code>, so a cell's paper and its ink always sit in two adjacent
+palette entries, one even and one odd above it. That splits the
+256-entry palette into 128 pairs, so at most <strong>128 distinct ink/paper
+combinations</strong> can be live on screen at once. That is combinations, not
+colours - a game that uses only a handful of colours but pairs them in
+many different ways can still reach the ceiling, while a game that uses
+every one of the 256 colours but only ever as a single ink/paper pairing
+uses one.</p>
+<p>Combinations are allocated as your game uses them and reclaimed
+automatically once the table fills, so nothing needs managing by hand.
+Exceeding 128 live combinations at once is the only way to see a
+colour change happen under you - some other combination is reclaimed to
+make room for the new one, and text already on screen in that
+combination changes colour without you having asked it to. No realistic
+adventure comes near that ceiling; this is here to document what
+happens on the way past it, not to warn you off anything achievable in
+practice.</p>
+<h3 id="ink-paper-and-border-reach-the-full-next-palette"><code>INK</code>, <code>PAPER</code> and <code>BORDER</code> reach the full Next palette</h3>
+<p><em>Settled.</em> Values 16 to 255 select the standard Next colour of that number - see
+<a href="screen-and-text.html#colours">Colours</a> for what the
+numbers mean. This is a NextDAAD extension: jDAAD folds all three
+condacts modulo 16, so the <code>INK 224</code> that gives full red here gives
+<code>INK 0</code> there. The extension is deliberate and one-way - a game that
+stays inside 0-15 plays identically on both, but a game written against
+the extended palette will not look right under jDAAD, since jDAAD wraps
+those values into its own sixteen rather than rejecting them. Stay
+inside 0-15 if the same source needs to look right on jDAAD too.</p>
+<h3 id="paper-8-15-is-bright-matching-the-spectrums-own-bright"><code>PAPER 8-15</code> is bright, matching the Spectrum's own <code>BRIGHT</code></h3>
+<p><em>Settled.</em> 0 to 7 are the eight ULA colours and 8 to 15 are the same eight again,
+bright - the ordinary Spectrum attribute convention, and the settled
+behaviour here. If you are bringing across a game that relied on 8-15
+folding to the dim hue instead, expect the picture to look different:
+write the dim colour's own number, 0-7, if that is what you want.</p>
+<h2 id="locations">Locations</h2>
+<h3 id="desc-255-is-an-error-not-here"><code>DESC 255</code> is an error, not "here"</h3>
+<p><em>May change.</em> <code>DESC 255</code> raises runtime error 1, "invalid location". Write <code>DESC @38</code>
+instead - flag 38 holds the player's location - which is unambiguous
+everywhere.</p>
+<p>The wider problem is that 255 does not mean the same thing in every
+condact. It is translated to the player's location in <code>PLACE</code>, <code>PUTO</code>
+and <code>AUTOT</code> parameters, and it is not translated in <code>AUTOP</code> or <code>PUTIN</code>,
+which hit the invalid-location error instead. Until that is even, use
+255 only in the three condacts that accept it, and write <code>@38</code> anywhere
+else you mean "here".</p>
+<h2 id="objects">Objects</h2>
+<h3 id="create-destroy-and-place-do-not-set-the-referenced-object"><code>CREATE</code>, <code>DESTROY</code> and <code>PLACE</code> do not set the referenced object</h3>
+<p><em>May change.</em> After any of the three, the referenced object - flag 51 and its
+companions in flags 54 to 59 - still holds whatever it held before.</p>
+<p>If you need the referenced object to follow the object you just moved,
+say so explicitly with <code>SETCO n</code>. That works on every interpreter and
+costs one condact.</p>
+<h3 id="copyoo-adjusts-flag-1"><code>COPYOO</code> adjusts flag 1</h3>
+<p><em>May change.</em> <code>COPYOO objno1 objno2</code> copies object 1's location to object 2, and flag
+1 - the carried count - is adjusted to match: down if the move takes
+object 2 out of the player's hands, up if it puts one into them.
+<code>SWAP</code> behaves differently: it is a raw exchange of two locations and
+never touches flag 1.</p>
+<p>Interpreters disagree about this, so a game that reads flag 1
+immediately after a <code>COPYOO</code> can see a different number elsewhere.
+There is no condact that recounts the carried objects on demand -
+<code>ABILITY</code> only sets the carry limits in flags 37 and 52, and the
+condacts that do rebuild the count all restart the game. If the exact
+number matters at that point, set flag 1 yourself rather than waiting
+for a recount.</p>
+<h3 id="putin-and-takeout-space-their-message-differently-elsewhere"><code>PUTIN</code> and <code>TAKEOUT</code> space their message differently elsewhere</h3>
+<p><em>May change.</em> The composite message these condacts print is SM44 (or SM45, or SM52),
+then the container's name, then SM51, with no space inserted anywhere
+by the interpreter - matching both original ZX interpreters. The stock
+DAAD Ready English message table gives SM44/45/52 their own trailing
+space, so with stock text that gives</p>
+<pre><code>The hat is in the old box.
+</code></pre>
+<p>jDAAD and msx2daad insert a space before the container name, so a game
+whose system messages were tuned against one of them can come out with
+a doubled or a missing space here. Write SM44, SM45 and SM52 with the
+trailing space you want before the name (or none), and SM51 as the
+punctuation you want the sentence to end on with no leading space of
+its own; that reads correctly on both original interpreters and on
+NextDAAD.</p>
+<h2 id="condacts">Condacts</h2>
+<h3 id="a-doall-inside-a-doall-stops-with-error-4">A <code>DOALL</code> inside a <code>DOALL</code> stops with error 4</h3>
+<p><em>Settled.</em> There is one <code>DOALL</code> at a time. If a sub-process called from inside a
+<code>DOALL</code> starts its own, the game stops with runtime error 4 rather than
+quietly producing the wrong answer.</p>
+<p>Do not nest <code>DOALL</code> loops. The loud failure is the point: a nested
+<code>DOALL</code> has no correct meaning here, and finding that out as an error on
+screen is better than finding it out as an inventory that silently lost
+half its objects.</p>
+<h3 id="mouse-6-and-7-set-the-pointer-hotspot"><code>MOUSE</code> 6 and 7 set the pointer hotspot</h3>
+<p><em>Settled.</em> Despite the symbol names <code>DELTAXMS</code> and <code>DELTAYMS</code>, these two do not
+report how far the mouse moved. They set the hotspot offset inside the
+pointer bitmap - the pixel of your artwork that lands on the reported
+coordinate. If your pointer is a cross, you probably want its hotspot at
+5,5 rather than at the top-left corner.</p>
+<p>A pointer shape switch (<code>MOUSE n 5</code>) does not move or reset the
+hotspot. Every value is listed in
+<a href="reference/condacts.html#mouse">Condacts on the Next</a>.</p>
+<h3 id="extern-implements-three-vectors"><code>EXTERN</code> implements three vectors</h3>
+<p><em>Settled.</em> <code>EXTERN n v</code> picks a dispatch vector - the mechanism MALUVA used to bolt
+extra features onto older DAAD. Three vectors are the interpreter's own
+here:</p>
+<ul>
+<li><strong>Vector 3, <code>XMESSAGE</code></strong> - print external text held in <code>0.XMB</code>. It
+  reads exactly like a message stored in the database: same token
+  expansion, same word wrap, same More... paging. A missing or
+  unreadable <code>0.XMB</code> prints nothing and the game carries on. In a
+  version 3 database the native <code>XMES</code> opcode reaches the same text with
+  no <code>EXTERN</code> involved; the vector stays for version 2 databases. See
+  <a href="reference/limits.html">Limits</a>.</li>
+<li><strong>Vector 4, <code>XPART</code></strong> - switch the running game to another part. See
+  <a href="multi-part-games.html">Multi-part games</a>.</li>
+<li><strong>Vector 7, <code>XUNDONE</code></strong> - clear the current action's done stamp, for a
+  <code>SYNONYM</code>-style entry that should not count as a completed turn.</li>
+</ul>
+<p><strong>Every other vector is a safe no-op unless a <code>GAME.XBN</code> is loaded</strong>, in
+which case it forwards to the extern (see
+<a href="externs.html#the-extern-contract">Externs</a>); with no extern the condact is
+consumed and play continues. The rest of classic MALUVA - <code>XPICTURE</code>,
+<code>XSAVE</code>, <code>XLOAD</code>, <code>XBEEP</code>, <code>XSPEED</code>, <code>XNEXTCLS</code>, <code>XNEXTRST</code> - is deprecated
+in the compiler in favour of engine features this target covers natively:
+<code>PICTURE</code>/<code>DISPLAY</code> for pictures, <code>SAVE</code>/<code>LOAD</code> for game state, <code>EXIT</code> for
+a reset, and <code>SFX</code> for sound.</p>
+<p>Two things are deliberately unavailable. The compiler's <code>-X</code>
+(<code>dumpToXMB</code>) switch, which would route all of a game's text through
+<code>0.XMB</code> rather than only the text you asked for by name, is not
+implemented. And <strong>do not hand-write <code>EXTERN n 3</code></strong> for anything else:
+vector 3 has a three-byte encoding of its own, and the engine always
+consumes the matching third byte whenever it sees that shape, so any
+other use of a literal 3 there misaligns every condact after it.</p>
+<h3 id="extern-can-fail-an-entry"><code>EXTERN</code> can fail an entry</h3>
+<p><em>Settled.</em> A NextDAAD extension, settled behaviour. When a loaded extern returns with
+the carry flag set, the <code>EXTERN</code> behaves as a failed condition: the entry
+stops and processing falls to the next matching entry. The done state is
+handled as for any failed condition: the extern does not count as an action
+performed, and an earlier action's done stamp in the same table survives.
+With no <code>GAME.XBN</code> present, and for the three
+reserved vectors, <code>EXTERN</code> remains a pure action that never fails; <code>CALL</code>
+never carries a verdict. Classic DAAD interpreters treat <code>EXTERN</code> as an
+action only; a database that relies on this extension is portable only to
+NextDAAD. The full contract is in
+<a href="externs.html#condition-semantics">Externs</a>.</p>
+<h3 id="autog-searches-here-then-carried-then-worn"><code>AUTOG</code> searches here, then carried, then worn</h3>
+<p><em>Settled.</em> <code>AUTOG</code> - the condact behind a <code>GET</code> entry that takes its object from
+what the player typed rather than from a number in your source - looks
+for that noun at the player's location first, then among carried
+objects, then among worn ones, and takes the first it finds.</p>
+<p>That order only shows when the same noun matches more than one object at
+once. If your game can have a duplicate both carried and worn, the
+carried one is the one <code>GET</code> resolves to here. jDAAD tries worn before
+carried, so a game written against it can pick up the other object.
+Where it matters, name the object explicitly rather than relying on the
+search order.</p>
+<h3 id="end-confirms-against-sm31"><code>END</code> confirms against SM31</h3>
+<p><em>Settled.</em> <code>END</code> prints SM13 and reads a line. A reply beginning with SM31's first
+character ends the session; anything else restarts the game. (<code>QUIT</code> is
+the mirror image: it prints SM12 and confirms on SM30's first
+character.)</p>
+<p>Write SM30 as your "yes" word and SM31 as your "no" word, and both read
+correctly. The prompt itself is SM13 either way; what differs is which
+message the reply is tested against - jDAAD tests <code>END</code> against SM30
+instead, so a game whose message table was written for it can act on the
+wrong reply here. Check SM30 and SM31 when you bring one across.</p>
+<h3 id="ramload-n-restores-flags-0-to-n-inclusive"><code>RAMLOAD n</code> restores flags 0 to n inclusive</h3>
+<p><em>Settled.</em> <code>RAMLOAD</code> with a flag argument restores object locations in full and
+flags <strong>0 to n inclusive</strong> - that is, n + 1 flags. <code>RAMLOAD 10</code> restores
+eleven flags, 0 through 10.</p>
+<p>jDAAD stops one short, at 0 to n - 1. A game that leans on the partial
+restore to protect a particular flag will find that flag restored here
+and not there, or the other way round, with nothing on screen to say so.
+Choose an argument that leaves an unused flag on the boundary and the
+question stops mattering.</p>
+<p><strong>One exception.</strong> In a <a href="multi-part-games.html">multi-part game</a>, a
+<code>RAMLOAD</code> whose snapshot was taken in a different part is always a full
+restore - the argument is ignored entirely, and every flag comes back.
+The partial restore only applies within one part.</p>
+<h2 id="text-and-messages">Text and messages</h2>
+<h3 id="capitalises-and-only-in-spanish-databases"><code>@</code> capitalises, and only in Spanish databases</h3>
+<p><em>Settled.</em> <code>_</code> substitutes the referenced object's name into a message, in every
+language. <code>@</code> is the capitalising form of the same escape and it exists
+for <strong>Spanish databases only</strong>.</p>
+<p>So in an English database <code>@</code> is an ordinary printable character: a
+message containing <code>-@@-</code> prints <code>-@@-</code>. In a Spanish database, <code>@</code>
+substitutes the name with its first letter uppercased and <code>_</code>
+substitutes it unchanged.</p>
+<p>If you are bringing in a game whose English messages relied on <code>@</code>
+substituting, change those to <code>_</code>.</p>
+<h3 id="article-stripping-in-substituted-names">Article stripping in substituted names</h3>
+<p><em>Settled.</em> When an object's text is substituted into a message, a leading <strong>"a "</strong>,
+<strong>"an "</strong>, <strong>"some "</strong> or <strong>"the "</strong> is removed - matched whatever the
+case - and nothing else is. Any other first word survives: an object
+text of "rusty sword" substitutes as "rusty sword", not "sword".</p>
+<p>The stock system messages supply their own article ("You now have the
+_."), so write your <code>/OTX</code> entries as "a lamp", "an axe", "some rope" or
+"the key" and all four read correctly. An <code>/OTX</code> beginning with any
+other word keeps that word, which is the point - a descriptive name
+stays intact.</p>
+<p>Leading spaces are not touched. The article has to be the literal start
+of the text.</p>
+<p><strong>Porting note.</strong> jDAAD removes the first word whatever it is. A game
+written against that will have object texts that only read correctly
+when the first word is thrown away - "my wallet" gives "You now have the
+my wallet." here. Rewrite those few texts without the possessive.</p>
+<p>Listings are not affected at all. <code>LISTOBJ</code>, <code>LISTAT</code> and the inventory
+print the object text whole, article included.</p>
+<h3 id="a-substituted-name-stops-at-the-first">A substituted name stops at the first "."</h3>
+<p><em>Settled.</em> A substituted object name is truncated at the first full stop. An object
+text of "a quaint lamp. It is unlit." reads as "quaint lamp" inside a
+message and prints whole in a listing, so one <code>/OTX</code> entry can serve as
+both a short name and a longer description.</p>
+<h2 id="the-parser">The parser</h2>
+<h3 id="a-bare-noun-numbered-below-40-acts-as-a-verb">A bare noun numbered below 40 acts as a verb</h3>
+<p><em>Settled.</em> If the player types a noun on its own and gives no verb, DAAD moves the
+noun into the verb slot when its vocabulary id is below 40. Ids 39 and
+below convert; 40 and above do not.</p>
+<p>The 1991 DAAD manual says the limit is 20 ("a Noun with a word value
+&lt;20"). That figure does not match the shipped interpreters: the original
+ZX Spectrum interpreter converts ids up to 39, and the DRC compiler
+accepts nouns up to 39 in the verb position of a process entry or a
+SYNONYM. NextDAAD follows the interpreter and compiler, not the manual.</p>
+<p><strong>What to do with that:</strong> any noun you number in the 20-39 band will act
+as a command when it is typed bare. If you have a noun that must never
+be a verb, number it 40 or above. Direction words and other words meant
+to work when typed on their own belong below 40.</p>
+<h3 id="parse-1-and-quoted-text"><code>PARSE 1</code> and quoted text</h3>
+<p><em>Settled.</em> <code>PARSE 1</code> re-parses the quoted section of the last order. Two separate
+rules govern it, and it is worth knowing which is which:</p>
+<ul>
+<li><strong>Whether a quoted section exists</strong> decides whether the sentence flags
+  are refilled. <code>SAY HELLO</code>, with no quotes, leaves the current sentence
+  untouched. <code>SAY ""</code>, with empty quotes, clears it.</li>
+<li><strong>What the quoted section contains</strong> decides the condition, by the
+  same "a verb or a noun was found" test <code>PARSE 0</code> uses. <code>SAY "PLUGH"</code>
+  fails the condition, because it filled a verb. <code>SAY "FAST"</code> passes -
+  an adverb on its own is not a sentence. <code>SAY "ZZZZ"</code> passes.</li>
+</ul>
+<p>Words after the closing quote still parse into the normal sentence, and
+convertible nouns are converted inside a quoted section exactly as they
+are outside one.</p>
+<h2 id="flags">Flags</h2>
+<h3 id="flags-29-and-62-describe-this-machine">Flags 29 and 62 describe this machine</h3>
+<p><em>Settled.</em> Flag 29 reads 129, so <code>HASAT GMODE</code> is true and a period game that
+gates its pictures on it draws them; flag 62 reads 144. Test the bit you
+care about rather than the whole byte. What each bit means, and why an
+old save can bring back a flag 29 of 0, is in
+<a href="reference/flags.html#flags-29-and-62-describe-this-machine">Flags</a>.</p>
+<h3 id="flag-50-holds-the-doall-location-not-the-object">Flag 50 holds the <code>DOALL</code> location, not the object</h3>
+<p><em>May change.</em> Flag 50 holds the location a <code>DOALL</code> is searching, as on the original
+ZX interpreter, and the object on each pass is in flag 51. jDAAD and
+msx2daad keep the object number in flag 50 instead, and jDAAD saves and
+restores flag 50 around a <code>PROCESS</code> call. Read the object from flag
+51, and do not carry a value in flag 50 across a <code>PROCESS</code> call - see
+<a href="reference/flags.html#flag-50-the-doall-location">Flags</a>.</p>
+<h3 id="flags-25-27-and-39-40-are-not-free">Flags 25-27 and 39-40 are not free</h3>
+<p><em>Settled.</em> The DAAD manual lists these flags as unused, and classic games have
+treated them as scratch. Here they hold the second object of a
+sentence, so data a game keeps there is overwritten - see
+<a href="reference/flags.html#flags-25-27-and-39-40-the-second-object">Flags</a>.</p>
+<h2 id="externs">Externs</h2>
+<h3 id="extern-and-call-do-not-consume-extra-bytes-from-the-condact-stream">EXTERN and CALL do not consume extra bytes from the condact stream</h3>
+<p><em>Settled.</em> Some classic interpreters let an extern advance past its own condact and
+read further bytes the compiler left sitting in the stream immediately
+after it - an inline-parameter convention. This interpreter does not
+support that: the condact stream position is private to the engine, and
+an extern gets exactly the registers <a href="externs.html">Externs</a> documents,
+nothing more.</p>
+<p>Pass extra data through a flag instead - <code>LET</code> it before the <code>EXTERN</code>
+call - or build a lookup table inside your XBN indexed by the function
+code. Either reads correctly regardless of which interpreter a database
+targets, since neither relies on inline stream bytes existing at all.</p>
+<h3 id="the-object-table-an-extern-sees-is-not-a-flat-locations-array">The object table an extern sees is not a flat locations array</h3>
+<p><em>Settled.</em> An extern reads object state directly at <code>XBN_OBJTABLE</code>, and that table
+is six bytes per object (location, weight/attribute bits, extended
+attributes, noun and adjective vocabulary IDs), not the flat
+one-byte-per-object locations array some classic externs assumed. <code>DE</code>
+already points at the right object's entry base on entry to an <code>EXTERN</code>
+call, so <code>ld a, (de)</code> reads its location without needing to know the
+stride - but code ported from a classic extern that indexed a flat
+array directly will read the wrong bytes if it is not adjusted.</p>
+<h3 id="sfx-cannot-be-overridden-by-author-code">SFX cannot be overridden by author code</h3>
+<p><em>Settled.</em> The <code>SFX</code> condact always drives this interpreter's own native audio
+path - background music, AY effects and sampled sound. An extern cannot
+intercept or replace it, unlike some classic implementations that let
+author code take over sound entirely. There is no workaround; author
+audio work belongs in the <code>#int</code> hook driving hardware directly (see
+<a href="externs.html#the-int-hook">Externs</a>) rather than through <code>SFX</code>.</p>
+<h3 id="sfx-sub-commands-17-20-are-nextdaad-extensions">SFX sub-commands 17-20 are NextDAAD extensions</h3>
+<p><em>Settled.</em> <code>SFX n 17</code> to <code>SFX n 20</code> set the volume and pan of the two sample
+channels (see <a href="audio.html#volume-and-pan">Audio</a>). They exist only in
+NextDAAD; other DAAD interpreters do not implement them, so a
+game that sets volume or pan will not sound the same there.</p>
+<h3 id="call-only-reaches-addresses-inside-your-own-loaded-xbn">CALL only reaches addresses inside your own loaded XBN</h3>
+<p><em>Settled.</em> <code>CALL lsb msb</code> only runs code that falls inside the extent of the
+currently loaded <code>GAME.XBN</code> - it cannot jump anywhere else in the
+address space the way a classic <code>CALL</code> into a flat memory map could.
+An out-of-range address, or no XBN loaded at all, is a silent no-op.</p>
+<h3 id="the-int-hook-is-the-50hz-frame-interrupt">The #int hook is the 50Hz frame interrupt</h3>
+<p><em>Settled.</em> An extern's interrupt entry point runs once per frame, timed by the
+interpreter's own vertical-blank interrupt - there is no author-selectable
+interrupt source or rate. Only the services the
+<a href="reference/xbn-format.html#service-table">service table</a> marks as safe from
+the hook may be called from inside it; every other row is foreground-only
+(<code>EXTERN</code>/<code>CALL</code> context) and will misbehave if called from <code>#int</code>. Do any file IO, printing or window work
+the hook needs from a foreground <code>EXTERN</code> call instead, staging the result
+somewhere the hook can read without calling a service itself.</p>
+<h2 id="spanish-databases">Spanish databases</h2>
+<p>Two pieces of Spanish support are missing. Only Spanish databases are
+affected; an English game sees none of this.</p>
+<h3 id="articles-are-not-replaced-in-a-substituted-name">Articles are not replaced in a substituted name</h3>
+<p><em>May change.</em> Substituting an object name into a message leaves a Spanish article as
+the author wrote it - "Un palo" substitutes as "Un palo". Other
+interpreters replace it with the definite form, giving "El palo".</p>
+<p>For now, write the <code>/OTX</code> text so that it reads correctly unchanged in
+the messages that use it, or supply your own wording in the message
+rather than relying on the substitution to adjust the article.</p>
+<h3 id="enclitic-pronouns-are-not-implemented">Enclitic pronouns are not implemented</h3>
+<p><em>May change.</em> Verbs ending -LO, -LA, -LOS or -LAS do not inject a pronoun token, so a
+player typing <code>COGELO</code> does not get the "it" the verb is carrying. Flag
+53 bit 2, the V3 bit that suppresses enclitics, consequently has nothing
+to suppress.</p>
+<p>Ask for the pronoun as a separate word in your vocabulary until this
+lands.</p>
+<h2 id="debug-builds">Debug builds</h2>
+<h3 id="a-game-built-with-debug-plays-exactly-like-a-normal-one">A game built with <code>#debug</code> plays exactly like a normal one</h3>
+<p><em>Settled.</em> A <code>DEBUG</code> line in a process entry is compiled into the game as a marker
+when your source contains the directive <code>#debug</code>. NextDAAD steps over
+those markers whenever no debugger is attached, so a game built with
+<code>#debug</code> plays exactly like one built without it.</p>
+<p><strong>This is the only DAAD interpreter where that works.</strong> Everywhere else
+the marker is read as <code>NEWTEXT</code>, which throws away the rest of a
+multi-command order - so a game built with <code>#debug</code> stops obeying <code>GET
+SWORD AND KILL ORC</code> half way through, with nothing on screen to say why.
+Take <code>#debug</code> out before you release a game that anyone might play on
+another interpreter, because the markers are in the release build too.
+See <a href="debugger.html#debug-markers">Debugger</a>.</p>
+</main>
+</body>
+</html>

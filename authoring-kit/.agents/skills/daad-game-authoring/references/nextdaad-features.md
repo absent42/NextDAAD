@@ -12,7 +12,7 @@ Parameter order matters. In `GFX n s`, `SFX n s` and `MOUSE n s` the
 
 ## Colours (INK, PAPER, BORDER 0-255)
 
-[Manual: colours](../../../../docs/colours.html)
+[Manual: colours](../../../../docs/screen-and-text.html#colours)
 
 | Value | Meaning |
 |---|---|
@@ -27,7 +27,7 @@ or 9). At most 128 distinct ink/paper pairs can be on screen at once.
 
 ## Pictures
 
-[Manual: graphics](../../../../docs/graphics.html)
+[Manual: pictures](../../../../docs/pictures.html), [screen and text](../../../../docs/screen-and-text.html), [picture effects](../../../../docs/picture-effects.html)
 
 - Source: `IMAGES\NNN.png`, the first run of digits is the picture number.
   `PICTURE n` / `DISPLAY 0` draw it, exactly as on any DAAD target.
@@ -290,8 +290,7 @@ the second-object machinery and are no longer free.
 
 ## Behaviour that differs from other DAAD interpreters
 
-[Manual: platform notes](../../../../docs/platform-notes.html) and
-[known differences](../../../../docs/known-differences.html)
+[Manual: porting from other interpreters](../../../../docs/porting.html)
 
 Write these forms and the game reads correctly everywhere:
 

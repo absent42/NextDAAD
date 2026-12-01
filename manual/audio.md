@@ -4,57 +4,15 @@ Background music, sound effects and digital samples, all from the
 `AUDIO\` folder. Everything here is optional - a game with no `AUDIO\`
 folder builds and plays fine.
 
-Music and effects are selected in your game with the `SFX` condact -
-the tables below list every sub-command and what it does on this
-target.
+Music and effects are selected in your game with the `SFX` condact.
 
 ## SFX sub-commands
 
-[DAAD Ready's manual](https://www.ngpaws.com/daadready/doc_en.html)
-lists, in its Appendix D, symbolic names for the sub-command
-argument of `SFX` (`PLAYSFX`, `PLAYDRO`, and so on). The bundled ndrc
-compiler predefines every one of them, and a DSF written with the
-symbolic form compiles byte-identical to the same DSF written with
-the raw number - use whichever reads better.
-
-**Typo warning:** the DAAD Ready manual's own Appendix D table names
-value 10 `FPLAYFLIL`. That is a documentation typo - `FPLAYFLIL` does
-not compile. The compiler defines `PLAYFLI` (9) and `PLAYFLIL` (10).
-
-| n | Symbol | Behaviour on this target |
-|---|--------|---------------------------|
-| 1 | `PLAYSFX` | Play `NNN.WAV` once. If no matching WAV exists, the same number plays as an AY sound effect from the effects bank instead. |
-| 2 | `PLAYSFXL` | As 1, looped. |
-| 3 | `PLAYSFXF` | Same as `PLAYSFX` (1) - the DOS-specific file-rate byte does not exist in this toolchain's DDB output, so the WAV's own header rate plays. |
-| 4 | `PLAYSFXFL` | Same as `PLAYSFXL` (2), for the same reason. |
-| 5 | `STOPSFX` | Stop whichever effect kind is currently active (sample and AY). Also resets both channels' volume and pan to full volume and centre. |
-| 6 | `PLAYDRO` | Play music once - a GAME-numbered AYS stream is tried first, an AKY song plays if none exists. On DOS these condacts played OPL music; on this target they are the music surface. |
-| 7 | `PLAYDROL` | As 6, looped. |
-| 8 | `STOPDRO` | Stop music of both kinds (AYS stream and AKY song). |
-| 9 | `PLAYFLI` | Play video `NNN.VID` once - the classic DOS video symbol, now real: identical to `GFX n 13`. See [Video](video.md) for cutscene playback. |
-| 10 | `PLAYFLIL` | As 9, looped until a key is pressed - identical to `GFX n 14`. |
-
-Sample numbers 1-254 may resolve to a WAV or fall back to an AY
-effect; 255 is reserved and always plays from the AY effects bank.
-
-## SFX sub-commands 11-16 (channel reservation)
-
-These six are a NextDAAD extension - they are not in DAAD Ready's
-Appendix D and the compiler predefines no symbolic names for them, so
-write the raw number. They let a game reserve one of the two sample
-channels for an effect rather than letting sub 1/2 pick automatically.
-See [Two sample channels](#two-sample-channels) below for the full
-explanation, including what a reservation does and does not survive.
-Sub-commands 17-20 set volume and pan; see [Volume and pan](#volume-and-pan).
-
-| n | Behaviour on this target |
-|---|---------------------------|
-| 11 | Play `NNN.WAV` once, reserved to sample channel 1. |
-| 12 | As 11, looped. |
-| 13 | Play `NNN.WAV` once, reserved to sample channel 2. |
-| 14 | As 13, looped. |
-| 15 | Stop sample channel 1 and release its reservation. |
-| 16 | Stop sample channel 2 and release its reservation. |
+Every `SFX` value is listed in [Condacts on the Next](reference/condacts.md#sfx):
+1 to 10 are the DAAD Ready sub-commands, with their symbolic names;
+11 to 16 play on and release a reserved sample channel (see
+[Two sample channels](#two-sample-channels)); 17 to 20 set volume and
+pan (see [Volume and pan](#volume-and-pan)).
 
 ## Music
 
@@ -155,19 +113,12 @@ once. `SFX n 1` and `SFX n 2` choose a channel for you automatically:
 - if both channels are reserved - playing or not - the new effect is
   simply dropped: nothing plays, and nothing queues.
 
-Reserve a channel for an effect with these four sub-commands, so
-nothing else can take it from under you while you need it there. Each
-always takes its channel outright, stopping whatever was playing there
-before, reserved or not:
-
-| n | Effect |
-|---|--------|
-| 11 | Play `NNN.WAV` once, reserved to channel 1 |
-| 12 | As 11, looped |
-| 13 | Play `NNN.WAV` once, reserved to channel 2 |
-| 14 | As 13, looped |
-| 15 | Stop channel 1 and release its reservation |
-| 16 | Stop channel 2 and release its reservation |
+Reserve a channel for an effect with `SFX n 11` to `SFX n 14` (play once
+or looped, on channel 1 or 2), so nothing else can take it from under
+you while you need it there, and release it with `SFX 0 15` or
+`SFX 0 16` - see [Condacts on the Next](reference/condacts.md#sfx). Each
+play always takes its channel outright, stopping whatever was playing
+there before, reserved or not.
 
 A reservation lasts until you release it with 15, 16, or `SFX n 5`
 below - including if the sample failed to load. A `NNN.WAV` that turns
@@ -183,19 +134,29 @@ either channel - and the AY effect too, and releases both
 reservations. It is the "make it quiet" reset to reach for between
 scenes.
 
-**A cutscene does not cost you a looping bed.** A [video](video.md)
-takes the sound hardware for as long as it runs, so both channels go
-quiet while it plays - but a loop that was ALREADY PLAYING when the clip
-started comes back on its own channel, with its reservation intact, as
-soon as the clip ends. One-shots are left stopped. There is nothing to
-re-trigger afterwards.
+**A cutscene does not cost you a looping bed.** A cutscene owns the sound hardware
+while it plays: a sampled effect is stopped for the duration, and a
+LOOPING one that was already playing when the clip started starts again
+by itself the moment the clip ends - a one-shot does not, since it was
+going to finish anyway; AY music is
+frozen in place (paused, not stopped) and resumes automatically the
+instant playback ends; and a BEEP still sounding when the video starts
+is cut short, staying silent for the rest of its nominal duration
+rather than resuming. No author action is needed for any of them.
 
-Start the bed a turn BEFORE the video, though. An effect triggered in
-the same turn as the video has not begun playing by the time the
-cutscene takes the hardware, so there is nothing there to notice and
-bring back: the video discards it, and the channel is silent when the
-clip ends. Put the `SFX` in an earlier entry than the video and it
-resumes as described.
+A resumed loop restarts from the beginning rather than from where the
+cutscene interrupted it, keeps whatever channel reservation it had, and
+comes back on the same channel it was playing on. It is the second
+sound to return, roughly a frame behind the music, and a loop that was
+streaming from the card (over 24K) takes a moment longer while its
+buffer refills. A video that refuses to play at all restores the loop
+the same way.
+
+The one case that does not resume is an effect triggered in the SAME
+turn as the video. It has not started playing by the time the cutscene
+takes the hardware, so the video discards it rather than let it start
+underneath the clip, and there is nothing left to bring back. Trigger
+the effect an entry earlier than the video and it resumes normally.
 
 ## Volume and pan
 
@@ -226,11 +187,22 @@ panned off centre, a pan change applies like volume.
 
 Cost: while a channel's volume is below full or its pan is off centre,
 the interpreter does extra per-sample work each frame. At full volume and
-centre pan the cost is the same as before for the same file type.
+centre pan there is no extra cost.
+
+## Starting and stopping
+
+A restart does not stop the sound. Starting over from inside the
+game leaves the music and any playing sample running straight through,
+the same way they survive a `SAVE` and `LOAD`. `RESTART`, a confirmed
+`QUIT` and answering `END`'s prompt to play again all leave the sound
+alone. Stop or change it yourself with `SFX n 7` / `SFX 0 8` and
+`SFX n 5` if a new game should start quiet. Leaving the game for real -
+declining the play-again prompt, `EXIT 0`, a fatal error - silences
+everything.
 
 ## Length and streaming
 
-An effect's length is no longer capped by memory - a WAV of any size
+An effect's length is not capped by memory - a WAV of any size
 plays. Files up to 24K per channel stage entirely into a fixed area
 kept for the purpose; once staged they replay instantly and for free,
 however many times you trigger them and whatever else is loaded. A
@@ -265,34 +237,13 @@ set - at most 32000 bytes per effect, sampled 5000 to 20000 Hz -
 already fits every limit above, so those files drop straight in
 unconverted.
 
-**A restart does not stop the sound.** Starting over from inside the
-game leaves the music and any playing sample running straight through,
-the same way they survive a `SAVE` and `LOAD`. `RESTART`, a confirmed
-`QUIT` and answering `END`'s prompt to play again all leave the sound
-alone. Stop or change it yourself with `SFX n 7` / `SFX 0 8` and
-`SFX n 5` if a new game should start quiet. Leaving the game for real -
-declining the play-again prompt, `EXIT 0`, a fatal error - silences
-everything.
-
-**A streamed effect needs jNext or real hardware to hear in full.** An
-effect up to 24K - about one and a half seconds at the recommended rates
-- plays completely under CSpect, so short effects develop and test fine
-there. A longer effect streams from the card as it plays: under CSpect it
-plays only that opening ~1.5 seconds, then stops cleanly; under
-ZEsarUX it is inaudible entirely - nothing plays. jNext 1.1.87 or later
-plays it through (see [Running in jNext](getting-started.md#running-in-jnext)),
-as does a real Next, however long the effect runs. Judge the final
-timing on a real Next.
-
-**Testing samples in an emulator.** A sample playing over music drags
-the music's tempo down under CSpect. That is the emulator, not your
-game - on real hardware the tune holds its tempo while a sample plays.
-Judge the mix on hardware before you change anything.
+How sampled sound behaves in an emulator, and what to judge on a real
+Next, is in [Testing your game](testing.md#emulators-and-real-hardware).
 
 ## BEEP tones
 
 `BEEP` plays a single tone through the AY. Write it the way the DAAD
-manual documents (see [Getting started](getting-started.md)) - duration
+manual documents (see [Learning DAAD itself](installing.md#learning-daad-itself)) - duration
 first, then tone - and let the compiler handle the rest.
 
 Three rules turn a `BEEP` you wrote into silence, and none of them
@@ -316,8 +267,6 @@ Use a sound effect, not a `BEEP`, for a sting over music; once a
 play-once tune (`SFX n 6`) has finished, `BEEP` sounds again.
 
 **Durations are scaled at compile time.** Both `BEEP` and `PAUSE`
-durations are multiplied by this target's own note length on the way
-into the database, so a duration you authored is not the duration that
-ships. `XPLAY`'s generated notes are scaled the same way. If you are
-copying timings out of an older DAAD or MALUVA guide, treat its duration
-tables as a starting point and check the result by ear.
+durations are multiplied by this target's note length on the way into
+the database, so check them by ear - see
+[Porting](porting.md#pause-and-beep-durations-are-scaled-by-the-compiler).

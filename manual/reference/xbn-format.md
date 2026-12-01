@@ -24,14 +24,14 @@ just gives the four bytes format 2 reserved a meaning. `xbn.inc`'s
 `XBN_HEADER3` emits the format 3 layout from four. Collection modules
 use `xbnmod.inc`'s `XBN_BEGIN` or `XBN_BEGIN3` instead, which emit the
 same header followed by the `CALL` slot table at `$C00E` (see
-[Externs](../externs.md#one-binary-any-subset)). You never build either
+[Ready-made externs](../extern-collection.md#which-gamexbn-to-ship)). You never build either
 header by hand.
 
 A version 1 binary (ten-byte header, version byte `1`) is rejected by
 this interpreter and the game plays with externs off: rebuild it against
 the current `xbn.inc`. The other direction is equally closed - an
 interpreter that predates format 2 rejects a version 2 file, and one
-that predates format 3 (this release) rejects a version 3 file the same
+that predates format 3 rejects a version 3 file the same
 way, whatever its lineEntry and outEntry declare.
 
 ## Validation
@@ -71,16 +71,8 @@ Absent file (no `GAME.XBN` next to `GAME.DDB` at all) is not a rejection
 in the sense above - it is the ordinary "feature off" case, indistinguishable
 from a game that never used externs.
 
-### The size-$4000 edge case
-
-A binary whose `size` field is exactly `$4000` - the maximum - loads
-with its usable range clamped to end at `$FFFF` rather than wrapping.
-`$C000 + $4000` is `$10000`, one past the top of addressable memory;
-the interpreter treats the window as ending at `$FFFF` inclusive in
-that case. The one byte this affects is the very last byte of a
-maximum-size binary: it is loaded and present, but it is not a valid
-`CALL` target or entry-point address in its own right, since nothing
-can address a location past `$FFFF` to call into.
+A binary of exactly `$4000` bytes, the maximum, loads; its very last
+byte, at `$FFFF`, is not a valid `CALL` target or entry point.
 
 ## Service table
 
@@ -98,7 +90,7 @@ tables.
 
 | # | Symbol | In | Out | Corrupts | From the `#int` hook |
 |---|--------|----|-----|----------|----------------------|
-| 0 | `SVC_VERSION` | - | A = API version (`4` on this release) | AF | yes |
+| 0 | `SVC_VERSION` | - | A = API version (`4`) | AF | yes |
 | 1 | `SVC_PUTCHAR` | A = character | - | AF, BC, DE, HL, IX, IY | no |
 | 2 | `SVC_PUTS` | HL = ASCIIZ string (may live in your own bank) | - | AF, BC, DE, HL, IX, IY | no |
 | 3 | `SVC_FOPEN` | IX = ASCIIZ filename, B = mode | A = handle, or CF set + A = error | AF, BC, DE, HL, IX, IY | no |
@@ -122,8 +114,8 @@ tables.
 
 A bare filename given to `SVC_FOPEN` opens in the game's `DATA\` folder,
 beside `GAME.DDB` - the folder the interpreter reads its own files from
-and writes save games to. A game in the flat layout of kits before
-v0.12.0, with no `DATA\` folder, opens it beside the launched file.
+and writes save games to. For a game in an older kit's layout, see
+[Older kits](../updating.md#older-kits).
 
 Error convention throughout is esxDOS style: carry flag set, error code
 in A. A row's Corrupts column is its contract; only the registers its
@@ -167,19 +159,12 @@ releases:
 | `XBN_API` | `$BEC8` | Base of the service jump table |
 | `XBN_STATE` | `$BF80` | Base of the 128-byte extern state area (`XBN_STATE_LEN`): saved and restored with the game (`SAVE`, `LOAD`, `RAMSAVE`, `RAMLOAD`), zeroed at boot only. Collection modules claim fixed offsets from the top (`xbnmod.inc`'s `XBN_STATE_TOP`); declare `STATE_SIZE` in your own module - see [Externs](../externs.md#the-extern-state-area) |
 
-`XBN_API` grew to fifteen rows in format 2, to sixteen at API version 3
-(`SVC_PAIR`), to twenty at format 3 (rows 16-19), and to twenty-one with
-`SVC_FITWORD` (row 20); rows 0-9 kept their addresses and signatures
-throughout.
+Rows 0-14 date from API version 2 and rows 15-20 from API version 3;
+API version 4 added no row, only the core 3.03.03 requirement. No row
+has ever moved or changed its signature.
 
 ## Limits
 
-- **16384 bytes (`$4000`) maximum**, header included, for the whole
-  `GAME.XBN` file.
-- **256 bytes maximum** for a single `SVC_GETMSG` result; longer
-  messages are truncated, not rejected.
-- **One `GAME.XBN` per game.** There is no per-part extern file - the
-  same binary stays loaded across every part switch.
-
-See [Limits](limits.md) for these alongside the interpreter's other
-size ceilings.
+The file size (16384 bytes), one `GAME.XBN` per game and the 256-byte
+`SVC_GETMSG` result are listed with every other ceiling in
+[Limits](limits.md#at-a-glance).

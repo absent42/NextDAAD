@@ -110,4 +110,8 @@ $t5 = Resolve-KitTools @{ CSPECTCMD = 'dotnet' } $kit
 $wantCmd = ''
 if (-not $OnWindows) { $wantCmd = 'dotnet' }
 Assert-Eq $t5.CSPECTCMD $wantCmd 'CSPECTCMD override (Linux only)'
+Assert-Eq (Get-DaadVerArg '') '-v3' 'DAADVER blank = version 3'
+Assert-Eq (Get-DaadVerArg '3') '-v3' 'DAADVER=3'
+Assert-Eq (Get-DaadVerArg '2') '' 'DAADVER=2 drops -v3'
+Assert-Eq ($null -eq (Get-DaadVerArg '4')) 'True' 'DAADVER=4 refused'
 Write-Output "kittools-selftest: $checks checks passed"

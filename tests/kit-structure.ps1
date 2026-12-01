@@ -55,9 +55,9 @@ if ($Rules -contains 'launchers') {
         if ($text -notmatch 'command -v pwsh') { $failures.Add("launchers: $sh has no pwsh guard") }
         if ($text.Contains("`r")) { $failures.Add("launchers: $sh has CRLF line endings") }
     }
-    $page = [IO.File]::ReadAllText((Join-Path $root 'manual/getting-started.md'))
+    $page = [IO.File]::ReadAllText((Join-Path $root 'manual/installing.md'))
     foreach ($m in [regex]::Matches($page, '`\./(\w+\.sh)`')) {
-        if ('build.sh', 'run.sh', 'clean.sh', 'externs.sh', 'vidtune.sh', 'debug.sh' -notcontains $m.Groups[1].Value) { $failures.Add("launchers: getting-started.md names unknown launcher $($m.Groups[1].Value)") }
+        if ('build.sh', 'run.sh', 'clean.sh', 'externs.sh', 'vidtune.sh', 'debug.sh' -notcontains $m.Groups[1].Value) { $failures.Add("launchers: installing.md names unknown launcher $($m.Groups[1].Value)") }
     }
 }
 if ($Rules -contains 'python-candidates') {

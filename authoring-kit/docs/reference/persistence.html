@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What survives what - NextDAAD</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<h1 id="what-survives-what">What survives what</h1>
+<p>What happens to each piece of game state at a <code>RESTART</code>, a <code>LOAD</code> or
+<code>RAMLOAD</code>, a move to another part, a cutscene, <code>END</code> answered with play
+again, and a fresh boot. <code>RESTART</code> is the per-move re-entry into the
+response loop, not a reset; <code>END</code> answered with play again starts the
+game over.</p>
+<h2 id="the-table">The table</h2>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th><code>RESTART</code></th>
+<th>Same-part <code>LOAD</code>, <code>RAMLOAD</code></th>
+<th>Cross-part <code>LOAD</code></th>
+<th>Part switch</th>
+<th>Video clip</th>
+<th><code>END</code>, play again</th>
+<th>Fresh boot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Flags</td>
+<td>Kept</td>
+<td>Restored from the save (1)</td>
+<td>Restored from the save</td>
+<td>Carried, all 256</td>
+<td>Kept</td>
+<td>Reset to the game's start values</td>
+<td>Start values</td>
+</tr>
+<tr>
+<td>Objects</td>
+<td>Kept</td>
+<td>Restored from the save</td>
+<td>Restored from the save</td>
+<td>Locations carried by number (2)</td>
+<td>Kept</td>
+<td>Reset to the game's start values</td>
+<td>Start values</td>
+</tr>
+<tr>
+<td>Layer order (<code>GFX n 17</code>)</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Picture on top</td>
+</tr>
+<tr>
+<td>Text width (<code>GFX n 18</code>)</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>80 columns</td>
+</tr>
+<tr>
+<td>Parser cursor (<code>GFX n 22</code>-<code>26</code>)</td>
+<td>Kept</td>
+<td>Kept (not saved)</td>
+<td>Kept (not saved)</td>
+<td>Kept</td>
+<td>?</td>
+<td>Kept</td>
+<td>Default block</td>
+</tr>
+<tr>
+<td>Position override (<code>GFX n 8</code>, <code>15</code>)</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Buffer mode (<code>GFX n 4</code>)</td>
+<td>Closed</td>
+<td>Closed</td>
+<td>Closed</td>
+<td>Closed</td>
+<td>Close it first (3)</td>
+<td>Closed</td>
+<td>Off</td>
+</tr>
+<tr>
+<td>Colour cycle (<code>GFX n 11</code>)</td>
+<td>Kept</td>
+<td>Stopped</td>
+<td>Stopped</td>
+<td>Stopped</td>
+<td>Paused, then resumed</td>
+<td>Stopped</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Sprite sets</td>
+<td>Kept</td>
+<td>Stopped</td>
+<td>Stopped</td>
+<td>Stopped</td>
+<td>Stopped (4)</td>
+<td>Stopped</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Music</td>
+<td>Kept playing</td>
+<td>Kept playing</td>
+<td>Kept playing</td>
+<td>Kept playing</td>
+<td>Paused, then resumed</td>
+<td>Kept playing</td>
+<td>The theme, if the game has one</td>
+</tr>
+<tr>
+<td>Samples, channel reservations, volume and pan</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>?</td>
+<td>?</td>
+<td>See (5)</td>
+<td>Kept</td>
+<td>None; full volume, centre</td>
+</tr>
+<tr>
+<td>Font</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Base font re-probed (6)</td>
+<td>Base font re-probed (6)</td>
+<td>?</td>
+<td>Kept</td>
+<td><code>FONT.CHR</code>, or built-in</td>
+</tr>
+<tr>
+<td>Pointer shape</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Base shape re-probed (6)</td>
+<td>Base shape re-probed (6)</td>
+<td>?</td>
+<td>Kept</td>
+<td><code>POINTER.SPR</code>, or the arrow</td>
+</tr>
+<tr>
+<td>Extern bank memory and arming</td>
+<td>Kept</td>
+<td>Kept, not restored (7)</td>
+<td>Kept, not restored</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Loaded fresh, nothing armed</td>
+</tr>
+<tr>
+<td>Extern state area</td>
+<td>Kept</td>
+<td>Restored from the save</td>
+<td>Restored from the save</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Kept</td>
+<td>Zeroed</td>
+</tr>
+</tbody>
+</table>
+<p>Notes:</p>
+<ol>
+<li><code>RAMLOAD n</code> restores flags 0 to n within one part; a <code>RAMLOAD</code> whose
+   snapshot was taken in another part restores every flag. See
+   <a href="../multi-part-games.html#save-load-and-ramsave-across-parts">Multi-part games</a>.</li>
+<li>Object locations carry by index for as many objects as both parts
+   define; weights, attributes and texts come from the new part. See
+   <a href="../multi-part-games.html#what-carries-across-a-switch-what-does-not">Multi-part games</a>.</li>
+<li>Video playback while buffer mode is open is not supported: issue
+   <code>GFX n 3</code> before <code>GFX n 13</code> or <code>14</code>.</li>
+<li>Sprites are off for the whole of a clip, and no set is running when
+   it ends; start the ones you want again. <code>PICTURE</code> and <code>DISPLAY</code> also
+   stop every set.</li>
+<li>A clip stops sampled sound for its duration. A loop that was already
+   playing when the clip started comes back on its own channel, with its
+   reservation, when the clip ends; a one-shot does not, and an effect
+   triggered in the same turn as the clip is discarded. See
+   <a href="../audio.html#two-sample-channels">Audio</a>.</li>
+<li>A part switch, and a <code>LOAD</code> that moves to another part, looks for
+   <code>FONT.CHR</code> and <code>POINTER.SPR</code> (in the part's folder, then the game's)
+   without first restoring the built-in font or arrow. With neither file,
+   whatever was installed stays. Only <code>GFX 0 16</code> and <code>MOUSE 0 5</code> always
+   reach a known font and shape.</li>
+<li><code>LOAD</code> leaves an extern's bank memory exactly as it was, so a value
+   kept there no longer agrees with the restored flags. Keep anything
+   that must agree in a flag or in the extern state area. See
+   <a href="../externs.html#save-and-load">Externs</a>.</li>
+</ol>
+<p>Other things that end state:</p>
+<ul>
+<li>A cutscene snapshots the visible picture and its palette and restores
+  both when it ends; the hidden back surface is not kept.</li>
+<li><code>GFX n 12</code> stops a colour cycle, and so does <code>EXIT</code> with a non-zero
+  value.</li>
+<li><code>SFX n 5</code> stops every effect, releases both reservations and resets
+  volume and pan; leaving the game for real (declining play again,
+  <code>EXIT 0</code>, a fatal error) silences everything.</li>
+<li>Any <code>DISPLAY</code> of a number other than 0, and <code>GFX n 27</code>, cancel a
+  position override.</li>
+</ul>
+</main>
+</body>
+</html>
