@@ -57,8 +57,7 @@ frame and holds that frame on screen until something stops it.
 
 **A start that cannot be satisfied is silently ignored** and the game
 carries on: a missing file, a file the interpreter refuses, no free set, no
-room left in one of the budgets below. A release build says nothing at
-all; a DEBUG build prints a short marker naming the reason. The reasons
+room left in one of the budgets below. Nothing is printed. The reasons
 are listed in [ANI format](reference/ani-format.md#4-what-the-loader-refuses).
 
 ## Drawing a set

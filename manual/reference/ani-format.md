@@ -114,27 +114,22 @@ packer refuses to write one.
 ## 4. What the loader refuses
 
 Every refusal leaves the game running and the screen unchanged: no set
-starts, and any resource already taken for the attempt is given back. A
-release build is silent. A DEBUG build prints `SPR? nn` in its marker
-column, where `nn` is the hex reason code below.
+starts, and any resource already taken for the attempt is given back.
+Nothing is printed. A set is refused when:
 
-Codes are printed in hexadecimal, so they read 02 to 0C.
+- eight sets are already running
+- set 255 is given to `GFX n 19` or `GFX f 20` - 255 is the stop-all argument
+- there is no `NNN.ANI` in `PARTn\` and none in the root folder
+- the header is rejected (the list below)
+- there is no free memory to hold the file, even after evicting cached sets
+- the pattern half-slots are used up
+- there is no unbroken run of `W x H` sprite slots left
+- the palette blocks are used up - a 4-bit set could not claim `blockCount` free ones
+- blocks conflict - an 8-bit set's `blockMask` overlaps blocks a 4-bit set has claimed
+- the file length does not match the header, or the read failed
+- `GFX f 20` is given `f` above 252, or an X high byte above 1
 
-| Code | Refusal |
-|---|---|
-| 02 | No free set record - eight sets are already running |
-| 03 | Set 255 given to `GFX n 19` or `GFX f 20` - 255 is the stop-all argument |
-| 04 | No `NNN.ANI` in `PARTn\` and none in the root folder |
-| 05 | Header rejected (the list below) |
-| 06 | No free bank to hold the file image, even after evicting cached sets |
-| 07 | Pattern half-slots exhausted |
-| 08 | No contiguous run of `W x H` sprite slots left |
-| 09 | Palette blocks exhausted - a 4-bit set could not claim `blockCount` free ones |
-| 0A | Block conflict - an 8-bit set's `blockMask` overlaps blocks a 4-bit set has claimed |
-| 0B | File length does not match the header, or the read failed |
-| 0C | `GFX f 20` with `f` above 252, or with an X high byte above 1 |
-
-Code 05 covers every header and table check:
+The header is rejected when any of these fails:
 
 - magic not `N` `A`, or version not 1
 - any flags bit above bit 1 set

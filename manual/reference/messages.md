@@ -71,8 +71,7 @@ needs 003.003.003.` instead. Update the core either way - see
 A build that finished can still fail on the card. These are the
 interpreter's own messages. Each one paints a magenta bar right across
 the top row of the screen and prints itself into it in white, so it is
-legible whatever the game had drawn - and it appears in a release build
-as readily as a debug one. All of them stop the interpreter; reset or
+legible whatever the game had drawn. All of them stop the interpreter; reset or
 power-cycle to try again.
 
 | Message | What to do |
@@ -93,8 +92,8 @@ reset or power-cycle to try again.
 |---|---|
 | `NextDAAD: RUNTIME ERROR - E<n>` | The interpreter hit a fault while running your game. The digit names it: 1 is an invalid location and 4 a nested `DOALL`, both covered in [Porting](../porting.md); 5 is a version 3 condact in a version 2 database, see [DAAD V3](../daad-v3.md). |
 
-A cutscene that cannot start is skipped without a message in the
-interpreter the kit ships, and the game carries on - see
+A cutscene that cannot start is skipped without a message, and the game
+carries on - see
 [Video](../video.md#if-it-will-not-play).
 
 ## Loader intro
@@ -103,28 +102,6 @@ The intro launcher never stops a game from starting on a broken show.
 Only a missing, unreadable or refused `nextdaad.nex` is fatal: a failure
 opening it or reading its header shows `E9 nextdaad.nex` in white on a
 magenta bar. See [Loader intro](../intro.md#when-something-is-missing).
-
-## DEBUG build markers
-
-A DEBUG build of the interpreter prints short markers where a Release
-build carries on silently.
-
-A cutscene that cannot start prints one of these on row 23:
-
-| Message | Meaning |
-| ------- | ------- |
-| `VID FILE?` | No `NNN.VID` (or `PART<n>\NNN.VID`) for that video number. |
-| `VID FMT?` | Not a file this interpreter plays: damaged, a newer layout, or a header it refuses. |
-| `VID NOBANK2` | Not enough free memory, even after emptying the picture cache. |
-| `VID SIZE?` | Not enough free memory to buffer a clip of this size, even after emptying the picture cache. |
-| `VID FRAG?` | The file is in more pieces on the card than the player can follow, or past the 256 MB ceiling. |
-
-A sprite set that cannot start prints `SPR? nn`, where `nn` is a hex
-reason code - see [ANI format](ani-format.md#4-what-the-loader-refuses).
-
-A `GAME.XBN` the interpreter rejects prints a rejection marker on the boot
-screen, and the game plays with externs off - see
-[XBN format](xbn-format.md#validation).
 
 ## Debugger
 

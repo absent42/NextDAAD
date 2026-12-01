@@ -178,8 +178,7 @@ screen you can see; "back" is the hidden one you draw into.</p>
 </tbody>
 </table>
 <p>A sub-command not in the table - everything from 28 up - is accepted
-and does nothing at all, so a game that uses one still runs (a DEBUG
-build prints a marker).</p>
+and does nothing at all, so a game that uses one still runs.</p>
 <h2 id="sfx">SFX</h2>
 <p><code>SFX n s</code>: <code>n</code> is the sample, song or video number, <code>s</code> the
 sub-command.</p>
@@ -317,8 +316,7 @@ sub-command.</p>
 </table>
 <p>11 to 20 are NextDAAD extensions: they are not in DAAD Ready's Appendix
 D, and the compiler predefines no names for them, so write the number.
-Any other sub-command - 0, or 21 and up - does nothing (a DEBUG build
-prints a marker).</p>
+Any other sub-command - 0, or 21 and up - does nothing.</p>
 <h2 id="mouse">MOUSE</h2>
 <p><code>MOUSE n s</code>: <code>n</code> is a flag number, a shape number or an offset, as each
 row says. The pointer moves only while the game reads the mouse: each
@@ -384,7 +382,7 @@ match, so a game showing a pointer reads the mouse in a loop.</p>
 </tr>
 </tbody>
 </table>
-<p>A sub-command above 7 does nothing (a DEBUG build prints a marker).</p>
+<p>A sub-command above 7 does nothing.</p>
 <h2 id="extern">EXTERN</h2>
 <p><code>EXTERN n v</code>: <code>n</code> is a parameter passed on, <code>v</code> selects what runs.</p>
 <table>
@@ -410,11 +408,6 @@ match, so a game showing a pointer reads the mouse in a loop.</p>
 <td>7</td>
 <td><code>XUNDONE</code>: clear the DONE status the current action set.</td>
 <td></td>
-</tr>
-<tr>
-<td>6, 8-14</td>
-<td>Reserved in a DEBUG build for the interpreter's own test routines; in a Release build they reach <code>GAME.XBN</code> like any other value.</td>
-<td><a href="../externs.html#the-extern-contract">The EXTERN contract</a></td>
 </tr>
 <tr>
 <td>any other</td>

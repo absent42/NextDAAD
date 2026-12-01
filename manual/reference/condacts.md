@@ -53,8 +53,7 @@ screen you can see; "back" is the hidden one you draw into.
 | 27 | Cancel a pending position override set by `GFX n 8` or `GFX n 15` without drawing. `n` is ignored. `RESTART`, `LOAD` and part switches do not cancel an override; this does. | [Positioned pictures](../pictures.md#drawing-at-a-different-place) |
 
 A sub-command not in the table - everything from 28 up - is accepted
-and does nothing at all, so a game that uses one still runs (a DEBUG
-build prints a marker).
+and does nothing at all, so a game that uses one still runs.
 
 ## SFX
 
@@ -86,8 +85,7 @@ sub-command.
 
 11 to 20 are NextDAAD extensions: they are not in DAAD Ready's Appendix
 D, and the compiler predefines no names for them, so write the number.
-Any other sub-command - 0, or 21 and up - does nothing (a DEBUG build
-prints a marker).
+Any other sub-command - 0, or 21 and up - does nothing.
 
 ## MOUSE
 
@@ -107,7 +105,7 @@ match, so a game showing a pointer reads the mouse in a loop.
 | 6 | `DELTAXMS` | Set the pointer's hotspot X offset within its bitmap - **not** a movement delta, despite the symbol name. The reported coordinates do not change; the bitmap shifts so the hotspot pixel lands on the reported position. Near the top or left edge of the screen the bitmap stops at the edge rather than wrapping to the far side. | [The format](../mouse.md#the-format) |
 | 7 | `DELTAYMS` | As 6, for the hotspot Y offset. | [The format](../mouse.md#the-format) |
 
-A sub-command above 7 does nothing (a DEBUG build prints a marker).
+A sub-command above 7 does nothing.
 
 ## EXTERN
 
@@ -118,5 +116,4 @@ A sub-command above 7 does nothing (a DEBUG build prints a marker).
 | 3 | `XMESSAGE`: print external text from `0.XMB`, exactly like a database message. Its encoding is three bytes; never write `EXTERN n 3` by hand for anything else. | [XMESSAGE / XMES](limits.md#xmessage-xmes) |
 | 4 | `XPART`: switch the running game to part `n`. | [Multi-part games](../multi-part-games.md#switching-parts) |
 | 7 | `XUNDONE`: clear the DONE status the current action set. | |
-| 6, 8-14 | Reserved in a DEBUG build for the interpreter's own test routines; in a Release build they reach `GAME.XBN` like any other value. | [The EXTERN contract](../externs.md#the-extern-contract) |
 | any other | Calls your `GAME.XBN` with `v` as its function code; with no `GAME.XBN` loaded, nothing happens and play continues. An extern can make the entry fail, like a failed condition. | [The EXTERN contract](../externs.md#the-extern-contract) |

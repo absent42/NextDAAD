@@ -177,8 +177,7 @@ needs 003.003.003.</code> instead. Update the core either way - see
 <p>A build that finished can still fail on the card. These are the
 interpreter's own messages. Each one paints a magenta bar right across
 the top row of the screen and prints itself into it in white, so it is
-legible whatever the game had drawn - and it appears in a release build
-as readily as a debug one. All of them stop the interpreter; reset or
+legible whatever the game had drawn. All of them stop the interpreter; reset or
 power-cycle to try again.</p>
 <table>
 <thead>
@@ -231,53 +230,14 @@ reset or power-cycle to try again.</p>
 </tr>
 </tbody>
 </table>
-<p>A cutscene that cannot start is skipped without a message in the
-interpreter the kit ships, and the game carries on - see
+<p>A cutscene that cannot start is skipped without a message, and the game
+carries on - see
 <a href="../video.html#if-it-will-not-play">Video</a>.</p>
 <h2 id="loader-intro">Loader intro</h2>
 <p>The intro launcher never stops a game from starting on a broken show.
 Only a missing, unreadable or refused <code>nextdaad.nex</code> is fatal: a failure
 opening it or reading its header shows <code>E9 nextdaad.nex</code> in white on a
 magenta bar. See <a href="../intro.html#when-something-is-missing">Loader intro</a>.</p>
-<h2 id="debug-build-markers">DEBUG build markers</h2>
-<p>A DEBUG build of the interpreter prints short markers where a Release
-build carries on silently.</p>
-<p>A cutscene that cannot start prints one of these on row 23:</p>
-<table>
-<thead>
-<tr>
-<th>Message</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>VID FILE?</code></td>
-<td>No <code>NNN.VID</code> (or <code>PART&lt;n&gt;\NNN.VID</code>) for that video number.</td>
-</tr>
-<tr>
-<td><code>VID FMT?</code></td>
-<td>Not a file this interpreter plays: damaged, a newer layout, or a header it refuses.</td>
-</tr>
-<tr>
-<td><code>VID NOBANK2</code></td>
-<td>Not enough free memory, even after emptying the picture cache.</td>
-</tr>
-<tr>
-<td><code>VID SIZE?</code></td>
-<td>Not enough free memory to buffer a clip of this size, even after emptying the picture cache.</td>
-</tr>
-<tr>
-<td><code>VID FRAG?</code></td>
-<td>The file is in more pieces on the card than the player can follow, or past the 256 MB ceiling.</td>
-</tr>
-</tbody>
-</table>
-<p>A sprite set that cannot start prints <code>SPR? nn</code>, where <code>nn</code> is a hex
-reason code - see <a href="ani-format.html#4-what-the-loader-refuses">ANI format</a>.</p>
-<p>A <code>GAME.XBN</code> the interpreter rejects prints a rejection marker on the boot
-screen, and the game plays with externs off - see
-<a href="xbn-format.html#validation">XBN format</a>.</p>
 <h2 id="debugger">Debugger</h2>
 <p>The debugger's own status messages, and the messages <code>DEBUG.BAT</code> stops
 with, are listed in <a href="../debugger.html#status-messages">Debugger</a> and

@@ -188,65 +188,22 @@ one the loader will always refuse for want of space, and the kit's own
 packer refuses to write one.</p>
 <h2 id="4-what-the-loader-refuses">4. What the loader refuses</h2>
 <p>Every refusal leaves the game running and the screen unchanged: no set
-starts, and any resource already taken for the attempt is given back. A
-release build is silent. A DEBUG build prints <code>SPR? nn</code> in its marker
-column, where <code>nn</code> is the hex reason code below.</p>
-<p>Codes are printed in hexadecimal, so they read 02 to 0C.</p>
-<table>
-<thead>
-<tr>
-<th>Code</th>
-<th>Refusal</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>02</td>
-<td>No free set record - eight sets are already running</td>
-</tr>
-<tr>
-<td>03</td>
-<td>Set 255 given to <code>GFX n 19</code> or <code>GFX f 20</code> - 255 is the stop-all argument</td>
-</tr>
-<tr>
-<td>04</td>
-<td>No <code>NNN.ANI</code> in <code>PARTn\</code> and none in the root folder</td>
-</tr>
-<tr>
-<td>05</td>
-<td>Header rejected (the list below)</td>
-</tr>
-<tr>
-<td>06</td>
-<td>No free bank to hold the file image, even after evicting cached sets</td>
-</tr>
-<tr>
-<td>07</td>
-<td>Pattern half-slots exhausted</td>
-</tr>
-<tr>
-<td>08</td>
-<td>No contiguous run of <code>W x H</code> sprite slots left</td>
-</tr>
-<tr>
-<td>09</td>
-<td>Palette blocks exhausted - a 4-bit set could not claim <code>blockCount</code> free ones</td>
-</tr>
-<tr>
-<td>0A</td>
-<td>Block conflict - an 8-bit set's <code>blockMask</code> overlaps blocks a 4-bit set has claimed</td>
-</tr>
-<tr>
-<td>0B</td>
-<td>File length does not match the header, or the read failed</td>
-</tr>
-<tr>
-<td>0C</td>
-<td><code>GFX f 20</code> with <code>f</code> above 252, or with an X high byte above 1</td>
-</tr>
-</tbody>
-</table>
-<p>Code 05 covers every header and table check:</p>
+starts, and any resource already taken for the attempt is given back.
+Nothing is printed. A set is refused when:</p>
+<ul>
+<li>eight sets are already running</li>
+<li>set 255 is given to <code>GFX n 19</code> or <code>GFX f 20</code> - 255 is the stop-all argument</li>
+<li>there is no <code>NNN.ANI</code> in <code>PARTn\</code> and none in the root folder</li>
+<li>the header is rejected (the list below)</li>
+<li>there is no free memory to hold the file, even after evicting cached sets</li>
+<li>the pattern half-slots are used up</li>
+<li>there is no unbroken run of <code>W x H</code> sprite slots left</li>
+<li>the palette blocks are used up - a 4-bit set could not claim <code>blockCount</code> free ones</li>
+<li>blocks conflict - an 8-bit set's <code>blockMask</code> overlaps blocks a 4-bit set has claimed</li>
+<li>the file length does not match the header, or the read failed</li>
+<li><code>GFX f 20</code> is given <code>f</code> above 252, or an X high byte above 1</li>
+</ul>
+<p>The header is rejected when any of these fails:</p>
 <ul>
 <li>magic not <code>N</code> <code>A</code>, or version not 1</li>
 <li>any flags bit above bit 1 set</li>

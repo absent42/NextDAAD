@@ -505,7 +505,7 @@ to suppress.
 Ask for the pronoun as a separate word in your vocabulary until this
 lands.
 
-## Debug builds
+## The `#debug` directive
 
 ### A game built with `#debug` plays exactly like a normal one
 
@@ -519,5 +519,5 @@ the marker is read as `NEWTEXT`, which throws away the rest of a
 multi-command order - so a game built with `#debug` stops obeying `GET
 SWORD AND KILL ORC` half way through, with nothing on screen to say why.
 Take `#debug` out before you release a game that anyone might play on
-another interpreter, because the markers are in the release build too.
+another interpreter, because the markers stay in the game you release.
 See [Debugger](debugger.md#debug-markers).
