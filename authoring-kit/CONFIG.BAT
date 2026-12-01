@@ -12,7 +12,7 @@ REM path); 0 = raw NX2/NXI. Default is raw.
 SET COMPRESS=0
 
 REM 1 = launch the emulator (see EMULATOR) after a successful build; 0 = build only.
-SET RUN=1
+SET RUN=0
 
 REM Text columns your game is authored for: blank = 80 (the default), or 40
 REM for the double-width 40-column mode. Sets the compiler's COLS symbol
