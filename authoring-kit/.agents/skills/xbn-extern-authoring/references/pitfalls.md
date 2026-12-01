@@ -206,7 +206,7 @@ hardware. Treat a ZEsarUX capture of one as inconclusive, not as a failure.
 ## A v1 binary is rejected silently
 
 **Lesson.** The header changed at format 2, and a version 1 binary is rejected
-by this interpreter. In a Release build that rejection is SILENT: the game
+by this interpreter. That rejection is SILENT: the game
 plays exactly as it would with no `GAME.XBN` at all, so an extern that "does
 nothing" looks like a bug in your code rather than a stale binary.
 

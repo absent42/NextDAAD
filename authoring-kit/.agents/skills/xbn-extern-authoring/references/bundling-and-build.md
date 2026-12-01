@@ -221,8 +221,8 @@ Two ways to get it there:
   so a kit update never touches them.
 
 The whole file, header included, must fit in 16384 bytes. The subset builder
-prints the headroom left; the loader rejects anything larger, and rejects it
-silently in a Release build.
+prints the headroom left; the interpreter rejects anything larger, and
+rejects it silently.
 
 Full detail: the manual's
 [Which GAME.XBN to ship](../../../../docs/extern-collection.html#which-gamexbn-to-ship)

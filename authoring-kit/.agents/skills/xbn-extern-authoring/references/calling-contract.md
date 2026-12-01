@@ -101,8 +101,8 @@ Three things return carry clear whatever your code does:
 - an `EXTERN` with no `GAME.XBN` loaded - still a pure no-op, which is what
   keeps a database written against an extern shippable to a player who has
   none;
-- the interpreter's reserved codes 3, 4 and 7 (and, in a DEBUG build, the
-  probe codes 6 and 8-14), which never reach your code at all;
+- the interpreter's reserved codes 3, 4 and 7, which never reach your code
+  at all;
 - `CALL`, which is a pure action with no return contract - the interpreter
   ignores your carry there, as it does for the `#int` hook.
 

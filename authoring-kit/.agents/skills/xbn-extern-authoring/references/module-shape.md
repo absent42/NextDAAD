@@ -373,10 +373,8 @@ budget.
 
 ## Function codes and flags
 
-- **Use fn codes 16 and up.** In a Release build the interpreter reserves 3
-  (`XMESSAGE`), 4 (`XPART`) and 7 (`XUNDONE`) and they never reach your code;
-  a DEBUG build additionally reserves 6 and 8-14 for its own probes. Codes
-  outside 3-15 behave identically in both builds.
+- **Use fn codes 16 and up.** The interpreter reserves 3 (`XMESSAGE`),
+  4 (`XPART`) and 7 (`XUNDONE`) and they never reach your code.
 - **Stay disjoint from the collection.** Function codes and flags are disjoint
   across every module in `externs\`, which is what lets any subset coexist in
   one binary. Check the table in `externs\README.md` before choosing, and
