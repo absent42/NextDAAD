@@ -118,7 +118,7 @@ foreach ($file in $Config) {
 }
 if (-not $sources) { exit 0 }
 
-# Two sources for one clip number are refused, never picked between (kitmodel.duplicate_sources mirrors).
+# Two sources for one clip number are refused, never picked between (kitmodel.source_conflicts mirrors).
 # A .vid is a source too unless it is a source's own encode (same name, .vid.args beside it).
 $srcBase = @{}
 foreach ($s in $sources) { $srcBase[$s.BaseName.ToUpperInvariant()] = 1 }
@@ -130,8 +130,16 @@ $dupSources = $false
 foreach ($g in @(@($sources) + $readyVids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
     $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
     [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
-    $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
-    Write-Host "ERROR: clip $($g.Name) has more than one source in VIDEO ($list) - keep one of them"
+    $dupVid = @($g.Group | Where-Object { $_.Extension -ieq '.vid' })
+    $dupSrc = @($g.Group | Where-Object { $_.Extension -ine '.vid' })
+    if ($g.Count -eq 2 -and $dupVid.Count -eq 1 -and $dupVid[0].BaseName -ieq $dupSrc[0].BaseName) {
+        # the source's own name: an encode that lost its sidecar, or a hand-made clip
+        $vn = $dupVid[0].Name; $sn = $dupSrc[0].Name
+        Write-Host "ERROR: clip $($g.Name): $vn beside $sn has no build record ($vn.args) - delete $vn if the build made it, or remove $sn to keep a hand-made clip"
+    } else {
+        $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
+        Write-Host "ERROR: clip $($g.Name) has more than one source in VIDEO ($list) - keep one of them"
+    }
     $dupSources = $true
 }
 if ($dupSources) { exit 1 }
