@@ -28,11 +28,13 @@ art</a> and Gfx2Next: bits 7-5 are red, bits 4-2 are green,
 and bits 1-0 are blue. It is one mental model for pictures and text
 alike - whatever a number means to Gfx2Next, it means the same thing
 here.</p>
-<p>There is no palette file to supply, and none is needed. Every one of
-the 256 standard Next colours is already addressable by its own number,
-so <code>INK</code>, <code>PAPER</code> and <code>BORDER</code> simply reach further into the same fixed
-palette <a href="graphics.html">location art</a> draws from - there is nothing to
-load, generate or ship alongside your database.</p>
+<p>There is no palette file to supply, and none is needed. Text uses the
+fixed standard Next palette, and every one of its 256 colours is
+already addressable by its own number - there is nothing to load,
+generate or ship alongside your database. Location pictures are
+separate: each carries its own palette on the picture layer (see
+<a href="graphics.html">Graphics</a>), so a number in a picture's palette and the
+same number in <code>INK</code> are not the same colour.</p>
 <h2 id="working-out-a-colour-from-its-number">Working out a colour from its number</h2>
 <p>For any <code>n</code> from 16 to 255:</p>
 <pre><code>red   = (n &gt;&gt; 5) &amp; 7      -- 0-7

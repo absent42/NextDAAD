@@ -419,11 +419,11 @@ reset, style kept, game-owned, same-width no-op).</p>
   only the left half of a 40-column screen and a <code>CENTRE</code> computed for
   80 lands off-centre at 40. Write your layout against the width you
   intend to ship, not the boot default.</li>
-<li><strong>Compile with NDRC <code>-cols=40</code>.</strong> This sets the exported <code>COLS</code>
-  symbol to match, so any source arithmetic against <code>COLS</code> (window
-  widths, centring, wrap columns) comes out right for the width the
-  game actually runs at. <code>-cols=80</code> is the default and matches the
-  interpreter's boot width.</li>
+<li><strong>Set <code>COLS=40</code> in your game's <code>&lt;GAME&gt;.CFG</code>.</strong> The build then
+  compiles with NDRC's <code>-cols=40</code>, which sets the exported <code>COLS</code> symbol
+  to match, so any source arithmetic against <code>COLS</code> (window widths,
+  centring, wrap columns) comes out right for the width the game
+  actually runs at. Blank is 80, the interpreter's boot width.</li>
 <li><strong>Issue <code>GFX 1 18</code> in the init process, before drawing anything.</strong>
   The switch clears the screen and resets every window's position and
   size, so doing it first avoids drawing at the wrong width and

@@ -140,8 +140,8 @@ coordinate. If your pointer is a cross, you probably want its hotspot at
 stays wherever you last put it. The full table, and how to supply your
 own pointer artwork, base and numbered alike, is in <a href="mouse.html">Mouse</a>.</p>
 <h3 id="extern-implements-three-vectors"><code>EXTERN</code> implements three vectors</h3>
-<p><code>EXTERN n v</code> picks one of sixteen dispatch vectors - the mechanism MALUVA
-used to bolt extra features onto older DAAD. Three of them do something
+<p><code>EXTERN n v</code> picks a dispatch vector - the mechanism MALUVA used to bolt
+extra features onto older DAAD. Three vectors are the interpreter's own
 here:</p>
 <ul>
 <li><strong>Vector 3, <code>XMESSAGE</code></strong> - print external text held in <code>0.XMB</code>. It

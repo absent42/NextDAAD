@@ -398,7 +398,7 @@ waits for a key before closing the window so you can read it.
 | `ERROR: the debugger runs in CSpect - set EMULATOR=cspect in CONFIG.local.BAT (RUN.BAT still runs jNext)` | `EMULATOR=jnext` is set. Change it, or remove the line. On Linux the message names `run.sh`. |
 | `ERROR: EMULATOR=<name> - use cspect or jnext` | `EMULATOR` holds something else. Set it to `cspect`. |
 | `ERROR: CSpect not found at <path>` | CSpect is not installed there. Install it in `tools\CSpect\`, or set `CSPECTDIR` in `CONFIG.local.BAT` to the folder you have it in. |
-| `ERROR: <program> not found - CSpect needs mono on Linux (sudo apt install mono-devel), or set CSPECTCMD in CONFIG.BAT` | Linux only: mono is missing. |
+| `ERROR: <program> not found - CSpect needs mono on Linux (sudo apt install mono-devel), or set CSPECTCMD in CONFIG.local.BAT` | Linux only: mono is missing. |
 | `ERROR: the debugger needs CSpect 4.0 or later - found <version> in <folder>` | Install CSpect 4.5.9.0 or later. |
 | `WARNING: CSpect <version> is older than 4.5.9.0 - NextDAAD needs 4.5.9.0 or later and may misbehave` | The debugger starts, but the interpreter reads Next registers with `NEXTREG A,n` and draws with the zxnDDMA blitter, which this CSpect may lack. Install CSpect 4.5.9.0 or later. |
 | `WARNING: could not read the CSpect version - NextDAAD needs CSpect 4.5.9.0 or later` | The version could not be read. Use CSpect 4.5.9.0 or later. |

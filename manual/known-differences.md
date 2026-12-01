@@ -169,12 +169,10 @@ An out-of-range address, or no XBN loaded at all, is a silent no-op.
 
 An extern's interrupt entry point runs once per frame, timed by the
 interpreter's own vertical-blank interrupt - there is no author-selectable
-interrupt source or rate. Four of the [services](externs.md#services) may
-be called from inside it - `SVC_VERSION`, `SVC_RANDOM`, `SVC_FRAMES` and
-`SVC_BUSY` - because they touch resident memory and never page. Every other
-row (printing, file IO, `SVC_GETMSG`, `SVC_GETDATE`, `SVC_PALREAD`,
-`SVC_WINDOW`) is foreground-only (`EXTERN`/`CALL` context) and will
-misbehave if called from `#int`. Do any file IO, printing or window work
+interrupt source or rate. Only the services the
+[service table](reference/xbn-format.md#service-table) marks as safe from
+the hook may be called from inside it; every other row is foreground-only
+(`EXTERN`/`CALL` context) and will misbehave if called from `#int`. Do any file IO, printing or window work
 the hook needs from a foreground `EXTERN` call instead, staging the result
 somewhere the hook can read without calling a service itself.
 

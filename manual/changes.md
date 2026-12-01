@@ -5,6 +5,11 @@ game behaves, how it builds, or what the kit gives you, it is here.
 
 ## Unreleased
 
+- **`DAADVER` setting.** `SET DAADVER=2` in your game's `<GAME>.CFG`
+  compiles a version 2 database, for the main game and every part.
+  Blank, or `3`, is the default version 3. It replaces editing
+  `lib\build.ps1`, which a kit update undid. See
+  [DAAD V3](daad-v3.md#compiling-version-2-instead).
 - **NextDAAD needs core 3.03.03 or later.** An older core stops at start
   with `NextDAAD needs core 3.03.03 or later`. Update the core on
   real hardware (launched from the Browser or a `.nexload`, NextZXOS's loader

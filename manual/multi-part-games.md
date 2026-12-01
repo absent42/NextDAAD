@@ -161,6 +161,6 @@ switch if you want the checkpoint to track it.
 
 Every part of a multi-part game must be compiled in the same DAAD
 dialect, because a part switch reloads a header while the flags carry
-across. If you change the compiler version away from the kit default,
-change it for the main game and for the `PART<n>\` folders together -
-both sites or neither. See [DAAD V3](daad-v3.md).
+across. The kit's `DAADVER` setting applies to the main game and every
+`PART<n>\` together, so a game built by the kit always meets this. See
+[DAAD V3](daad-v3.md).

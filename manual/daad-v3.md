@@ -77,9 +77,9 @@ error - it matters only if you are producing DDBs by some other route.
 
 ## Compiling version 2 instead
 
-Remove `-v3` from the ndrc line in `Invoke-Ddb` in `lib\build.ps1`. Both the main game and
-every `PART<n>\` compile through that one line, so this covers every
-part too.
+Add `SET DAADVER=2` to your game's `<GAME>.CFG`. Blank, or `3`,
+compiles version 3. The setting covers the main game and every
+`PART<n>\` together, and any other value stops the build.
 
 **Every part the same dialect.** A
 [multi-part game](multi-part-games.md) must compile all its parts to the

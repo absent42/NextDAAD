@@ -169,8 +169,8 @@ own pointer artwork, base and numbered alike, is in [Mouse](mouse.md).
 
 ### `EXTERN` implements three vectors
 
-`EXTERN n v` picks one of sixteen dispatch vectors - the mechanism MALUVA
-used to bolt extra features onto older DAAD. Three of them do something
+`EXTERN n v` picks a dispatch vector - the mechanism MALUVA used to bolt
+extra features onto older DAAD. Three vectors are the interpreter's own
 here:
 
 - **Vector 3, `XMESSAGE`** - print external text held in `0.XMB`. It

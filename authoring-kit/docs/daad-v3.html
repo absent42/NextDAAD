@@ -68,9 +68,9 @@ runtime error 5. The compiler will not emit them into a version 2
 database in the first place, so ordinary authoring never reaches that
 error - it matters only if you are producing DDBs by some other route.</p>
 <h2 id="compiling-version-2-instead">Compiling version 2 instead</h2>
-<p>Remove <code>-v3</code> from the ndrc line in <code>Invoke-Ddb</code> in <code>lib\build.ps1</code>. Both the main game and
-every <code>PART&lt;n&gt;\</code> compile through that one line, so this covers every
-part too.</p>
+<p>Add <code>SET DAADVER=2</code> to your game's <code>&lt;GAME&gt;.CFG</code>. Blank, or <code>3</code>,
+compiles version 3. The setting covers the main game and every
+<code>PART&lt;n&gt;\</code> together, and any other value stops the build.</p>
 <p><strong>Every part the same dialect.</strong> A
 <a href="multi-part-games.html">multi-part game</a> must compile all its parts to the
 same version, because a part switch reloads a header while the flags

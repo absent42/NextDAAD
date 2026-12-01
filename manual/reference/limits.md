@@ -41,8 +41,6 @@ carry pointers counted from $8400, the address a Spectrum loads them at,
 which leaves only the 31744 bytes between there and the top of a 64K
 address space. NextDAAD compiles for its own target instead, whose
 pointers are plain offsets into the file, so the whole 64K is usable.
-See [Getting started](../getting-started.md) for what that means for
-which tools you install.
 
 The relief valve is XMESSAGE, below: moving text out of the DDB and into
 `0.XMB` frees the same bytes inside the text region (inside the one 64K

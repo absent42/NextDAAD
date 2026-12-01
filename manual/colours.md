@@ -25,11 +25,13 @@ and bits 1-0 are blue. It is one mental model for pictures and text
 alike - whatever a number means to Gfx2Next, it means the same thing
 here.
 
-There is no palette file to supply, and none is needed. Every one of
-the 256 standard Next colours is already addressable by its own number,
-so `INK`, `PAPER` and `BORDER` simply reach further into the same fixed
-palette [location art](graphics.md) draws from - there is nothing to
-load, generate or ship alongside your database.
+There is no palette file to supply, and none is needed. Text uses the
+fixed standard Next palette, and every one of its 256 colours is
+already addressable by its own number - there is nothing to load,
+generate or ship alongside your database. Location pictures are
+separate: each carries its own palette on the picture layer (see
+[Graphics](graphics.md)), so a number in a picture's palette and the
+same number in `INK` are not the same colour.
 
 ## Working out a colour from its number
 

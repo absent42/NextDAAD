@@ -20,6 +20,11 @@ REM (ndrc -cols). The interpreter still boots at 80: a 40-column game must
 REM issue GFX 1 18 in its init process - see docs\graphics.html.
 SET COLS=
 
+REM DAAD database version: blank = 3 (the default), or 2 to compile a
+REM version 2 database. Applies to the main game and every PART<n>\ - see
+REM docs\daad-v3.html.
+SET DAADVER=
+
 REM Location of the toolchain (gfx2next, Arkos tools, CSpect). Install the
 REM tools into this folder - see tools\README.txt.
 SET TOOLSDIR=tools

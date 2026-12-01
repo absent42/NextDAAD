@@ -409,12 +409,12 @@ height is <code>20</code> (32), and palette first 1 greater than last 0 means th
 picture changes no palette entry. The file is 16 + 512 + 64 x 32 = 2576
 bytes raw.</p>
 <h2 id="10-verifying-your-output">10. Verifying your output</h2>
-<p><code>authoring-kit/lib/palcheck.ps1</code> audits a converted file's transparency.
+<p><code>lib\palcheck.ps1</code>, in the kit, audits a converted file's transparency.
 It warns about a palette entry that collides with the reserved colour,
 naming the index, and it reports how many pixels use index 255 - a count
 rather than a warning, since deliberate transparency is legitimate:</p>
-<pre><code>powershell -File authoring-kit\lib\palcheck.ps1 path\to\001.NX2
-powershell -File authoring-kit\lib\palcheck.ps1 path\to\012.NX3
+<pre><code>powershell -File lib\palcheck.ps1 path\to\001.NX2
+powershell -File lib\palcheck.ps1 path\to\012.NX3
 </code></pre>
 <p>For an NX3 file it reads past the header and also counts pixels that use
 a palette index outside the picture's declared range. Those pixels

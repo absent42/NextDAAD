@@ -140,12 +140,10 @@ An out-of-range address, or no XBN loaded at all, is a silent no-op.</p>
 <h3 id="the-int-hook-is-the-50hz-frame-interrupt-and-only-four-services-run-inside-it">The #int hook is the 50Hz frame interrupt, and only four services run inside it</h3>
 <p>An extern's interrupt entry point runs once per frame, timed by the
 interpreter's own vertical-blank interrupt - there is no author-selectable
-interrupt source or rate. Four of the <a href="externs.html#services">services</a> may
-be called from inside it - <code>SVC_VERSION</code>, <code>SVC_RANDOM</code>, <code>SVC_FRAMES</code> and
-<code>SVC_BUSY</code> - because they touch resident memory and never page. Every other
-row (printing, file IO, <code>SVC_GETMSG</code>, <code>SVC_GETDATE</code>, <code>SVC_PALREAD</code>,
-<code>SVC_WINDOW</code>) is foreground-only (<code>EXTERN</code>/<code>CALL</code> context) and will
-misbehave if called from <code>#int</code>. Do any file IO, printing or window work
+interrupt source or rate. Only the services the
+<a href="reference/xbn-format.html#service-table">service table</a> marks as safe from
+the hook may be called from inside it; every other row is foreground-only
+(<code>EXTERN</code>/<code>CALL</code> context) and will misbehave if called from <code>#int</code>. Do any file IO, printing or window work
 the hook needs from a foreground <code>EXTERN</code> call instead, staging the result
 somewhere the hook can read without calling a service itself.</p>
 <h2 id="spanish-databases">Spanish databases</h2>

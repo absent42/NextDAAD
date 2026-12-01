@@ -352,6 +352,7 @@ The settings:
 | `RUN` | `1` = launch the emulator chosen by `EMULATOR` after a successful build; `0` = build only. |
 | `EMULATOR` | The emulator `RUN` launches: `cspect` (blank means this) or `jnext`. See [Running in jNext](#running-in-jnext). |
 | `COLS` | Text columns your game is authored for. Blank = 80 (the default), or `40` for the double-width 40-column mode. Sets the compiler's `-cols` option - the interpreter still boots at 80, so a 40-column game must issue `GFX 1 18` in its init process. See [Graphics](graphics.md). |
+| `DAADVER` | DAAD database version. Blank = 3 (the default), or `2` to compile a version 2 database. Applies to the main game and every `PART<n>\`. See [DAAD V3](daad-v3.md). |
 | `TOOLSDIR` | Folder holding the tools above. Default `tools`. |
 | `GFXDIR`, `ARKOSDIR`, `CSPECTDIR`, `FFMPEGDIR` | Where each individual tool lives. Blank means "the folder under `TOOLSDIR`", so leave them alone for the simple layout and set only the ones you keep elsewhere. See [What you need](#what-you-need). |
 | `JNEXTDIR` | The folder holding `jnext.exe`, only for `EMULATOR=jnext`. Blank means `tools\jnext\`; on Linux, blank finds `jnext` on your PATH. |
@@ -432,12 +433,16 @@ game written for version 2, three behaviours change silently - see
 
 ### Running in jNext
 
-jNext is an optional second emulator. jNext 1.3.5 and earlier do not
-support core 3.03.03, so the game shows the core refusal there, and
+jNext is an optional second emulator. No jNext release yet supports
+core 3.03.03 (1.3.5 is the latest checked), so the game shows the core
+refusal there, and
 `RUN.BAT` (or `run.sh` on Linux) warns about it. Until a jNext release
 adds that support, video cutscenes and long streamed sounds need real
 hardware: CSpect cannot play video cutscenes and stops a long streamed
 sound after about a second and a half. CSpect stays the default.
+
+The kit's card handling needs jNext 1.1.87 or later; the steps below
+set it up for when a release supports the core.
 
 1. Download jNext 1.1.87 or later from
    https://github.com/jorgegv/jnext/releases. On Windows, extract the
