@@ -1,14 +1,21 @@
 # Screen and text
 
 The Next shows text and pictures on two separate layers: text on the
-tilemap, pictures on Layer 2. This page covers how they combine, the text
+tilemap, pictures on Next Layer 2. This page covers how they combine, the text
 width, colours and the parser cursor.
 
 ## The two layers
 
 Text is drawn on its own layer with its own fixed palette. A picture's
 palette only ever reaches Layer 2, so no artwork can recolour your
-prose, however extreme its palette.
+prose.
+
+By default the picture layer is drawn in front of the text layer, 
+so if you set DAAD window 1 to fullscreen and display a location picture 
+it will cover the text or part of the text. DAAD text window heights are 
+measured in rows, each row equates to 8 pixels, so if your location pictures 
+are 128 pixels in height your text window should should start at row 16 to 
+display both the picture and text without either one overlaying the other.
 
 ## Text over a picture
 
