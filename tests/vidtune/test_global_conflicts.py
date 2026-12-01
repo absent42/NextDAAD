@@ -46,10 +46,20 @@ CASES = [
           "--dither 0.4 replaces the earlier --dither 0.2 in VIDOPTS_001"]),
     ({"VIDFPS": "25", "VIDOPTS": "--fps=25 --shape 16:9 --direct --direct",
       "VIDASPECT": "16:9"}, [], []),
-    # VIDFPS is compared as written: video.ps1 does not rewrite a comma decimal
-    ({"VIDFPS": "12,5", "VIDOPTS": "--fps 12.5"},
-     ["note: --fps 12.5 in VIDOPTS replaces VIDFPS=12,5"], []),
+    # a comma decimal is the same rate as its dot form
+    ({"VIDFPS": "12,5", "VIDOPTS": "--fps 12.5"}, [], []),
+    ({"VIDFPS": "12,5", "VIDOPTS": "--fps 20"},
+     ["note: --fps 20 in VIDOPTS replaces VIDFPS=12,5"], []),
 ]
+
+
+def test_comma_decimal_vidfps_reaches_the_encoder_with_a_dot(tmp_path):
+    env = {"VIDFPS": "12,5"}
+    _kit(tmp_path, env)
+    _run(tmp_path, env)
+    argv = json.loads((tmp_path / "VIDEO" / "001.vid.argv.json").read_text())
+    assert argv[argv.index("--fps") + 1] == "12.5"
+    assert argv == build_arg_vector(parse_config(tmp_path / "CONFIG.BAT"), "001")
 
 
 def test_vidprofile_shape_and_rate_against_vidopts(tmp_path):

@@ -291,11 +291,16 @@ def profile_notes(vid_aspect, vid_fps, vid_profile):
             f"VIDASPECT instead"]
 
 
+def fps_arg(vid_fps):
+    """VIDFPS as video.ps1 passes it to --fps: a comma decimal (12,5) with a dot."""
+    return vid_fps.replace(",", ".") if re.fullmatch(r"\d+,\d+", vid_fps) else vid_fps
+
+
 def global_conflicts(vid_aspect, vid_fps, vid_opts, vid_profile=""):
     """The build's notes for VIDASPECT (or VIDPROFILE) or VIDFPS (or VIDPROFILE's
     rate) against VIDOPTS, and for an option repeated in VIDOPTS (video.ps1, before
     the clip loop). --aspect wins over --shape whatever the order; otherwise the
-    later (VIDOPTS) one is used. VIDFPS is compared as written, as video.ps1 does."""
+    later (VIDOPTS) one is used. VIDFPS is compared as passed (fps_arg), as video.ps1 does."""
     opts = split_opts(vid_opts)
     notes = []
     prof = "" if vid_aspect else (vid_profile or "").lower()
@@ -320,7 +325,7 @@ def global_conflicts(vid_aspect, vid_fps, vid_opts, vid_profile=""):
                 notes.append(f"{_last_unit(opts, '--aspect')} in VIDOPTS replaces {va}")
         elif _has(opts, "--shape"):
             notes.append(f"{va} replaces {_last_unit(opts, '--shape')} in VIDOPTS")
-    if vid_fps and _has(opts, "--fps") and _last_value(opts, "--fps") != vid_fps:
+    if vid_fps and _has(opts, "--fps") and _last_value(opts, "--fps") != fps_arg(vid_fps):
         notes.append(f"{_last_unit(opts, '--fps')} in VIDOPTS replaces {fps_from}")
     return notes + repeats(opts, "VIDOPTS")
 
@@ -478,7 +483,7 @@ def compose(cfg, per):
     A clip's --shape/--aspect leaves VIDASPECT out; a bare --width takes its
     height from the global shape's ratio (--shape X passed as --aspect X)."""
     shape = _shape_args(cfg.vid_aspect) if cfg.vid_aspect else []
-    fps = ["--fps", cfg.vid_fps] if cfg.vid_fps else []
+    fps = ["--fps", fps_arg(cfg.vid_fps)] if cfg.vid_fps else []
     opts = split_opts(cfg.vid_opts)
     glob = shape + fps + opts
     va = f"VIDASPECT={cfg.vid_aspect}"
@@ -577,7 +582,7 @@ def _kit_base(cfg, opts=None):
         else:
             s["aspect"] = sh[1]
     if cfg.vid_fps:
-        s["fps"] = cfg.vid_fps
+        s["fps"] = fps_arg(cfg.vid_fps)
     opts = split_opts(cfg.vid_opts) if opts is None else opts
     known, extra = parse_opts(drop_delta_only(opts)[0])
     s.update(known)

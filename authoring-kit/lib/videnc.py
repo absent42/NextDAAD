@@ -751,7 +751,12 @@ def main(argv):
         nxv2enc.raw_surface(width, height, args.direct_surface or "auto")
     elif sparse:
         try:
-            width, height = nxv2enc.sparse_shape(shape)
+            # the option that set the shape, when it was not --shape
+            typed = None
+            if args.aspect is not None or (args.width is not None and args.shape is None):
+                typed = " ".join(f"{n} {v}" for n, v in (("--width", args.width),
+                                                         ("--aspect", args.aspect)) if v is not None)
+            width, height = nxv2enc.sparse_shape(shape, typed)
         except ValueError as e:
             raise SystemExit(f"error: --shape {args.shape}: {e}") from None
     else:

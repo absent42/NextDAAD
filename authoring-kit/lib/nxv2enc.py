@@ -6158,19 +6158,21 @@ def _encode_sparse(ex, width, height, fps_val, out_path, *, sound, hold="hidden"
     return report
 
 
-def sparse_shape(shape):
+def sparse_shape(shape, typed=None):
     """(width, height) of a compressed-route shape: a preset or (w, h) that
-    sits on the 320 surface. SystemExit, naming --direct, otherwise."""
+    sits on the 320 surface. SystemExit, naming --direct, otherwise. typed: the
+    option as the author gave it, named in place of --shape WxH."""
     if shape is None or isinstance(shape, str):
         width, height = resolve_shape(shape)
     else:
         width, height = int(shape[0]), int(shape[1])
     txt = f"{width}x{height}"
+    named = typed or f"--shape {txt}"
     if not (RAW_W_STEP <= width <= 320 and width % RAW_W_STEP == 0 and 1 <= height <= 256):
-        raise SystemExit(f"error: --shape {txt}: the compressed route takes width 4-320 in steps "
+        raise SystemExit(f"error: {named}: the compressed route takes width 4-320 in steps "
                          f"of 4 and height 1-256; --direct takes the same shapes uncompressed")
     if raw_surface(width, height, "auto")[0] != 320:
-        raise SystemExit(f"error: --shape {txt}: the compressed route plays only on the 320 wide "
+        raise SystemExit(f"error: {named}: the compressed route plays only on the 320 wide "
                          f"screen; {txt} plays at full rate uncompressed with --direct")
     return width, height
 

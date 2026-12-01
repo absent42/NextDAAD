@@ -487,7 +487,8 @@ if ($aspect) {
 }
 $fpsArgs = @()
 if ($env:VIDFPS) {
-    $fpsArgs = @('--fps', $env:VIDFPS)
+    # comma decimal (12,5) reaches the encoder as 12.5, as VIDASPECT's does
+    $fpsArgs = @('--fps', $(if ($env:VIDFPS -match '^\d+,\d+$') { $env:VIDFPS -replace ',', '.' } else { $env:VIDFPS }))
 } elseif ($profileFpsArg) {
     # Invariant-culture string: $profileFpsArg is a computed [double]
     # (7.60/10.17 or a v1 profile rate) - on a comma-decimal system its
