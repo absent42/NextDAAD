@@ -99,11 +99,13 @@ ratio at 256 wide, use <code>--width 256 --aspect</code> (below).</p>
 is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 <a href="#mono-sound">Mono sound</a>). A mono source is converted to stereo for a
 stereo clip, and a stereo source is mixed down for a mono one. Sources
-are centre-cropped to the shape's width-to-height proportion and then
-scaled, never stretched to fit or padded with bars; a source with
-non-square pixels is cropped as it is displayed. With no shape option
-at all, a clip is <code>full</code>: the source is centre-cropped to 320:256 and
-scaled to 320x256.</p>
+are centre-cropped to the shape's displayed aspect (the table above)
+and then scaled, never stretched to fit or padded with bars, so a
+picture keeps its source's proportions; a source with non-square
+pixels is cropped as it is displayed. With no shape option at all, a
+clip is <code>full</code>: the source is centre-cropped to 4:3 and scaled to
+320x256. A 4:3 source in <code>full</code> and a 16:9 source in <code>16:9</code> are not
+cropped at all.</p>
 <p><strong>Settle the shape before anything else.</strong> Because the crop is a crop,
 a 16:9 source encoded into the 4:3 <code>full</code> shape loses its sides. Match
 the shape to how your footage is framed first.</p>
@@ -981,7 +983,7 @@ document uses:</p>
 <tbody>
 <tr>
 <td><code>--shape S</code></td>
-<td>A preset name or <code>WIDTHxHEIGHT</code> (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs <code>--direct</code>). Default <code>full</code>: the source centre-cropped to 320:256.</td>
+<td>A preset name or <code>WIDTHxHEIGHT</code> (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs <code>--direct</code>). Default <code>full</code>: the source centre-cropped to 4:3.</td>
 </tr>
 <tr>
 <td><code>--aspect A</code></td>

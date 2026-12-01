@@ -33,8 +33,8 @@ drifts a few Hz from nominal on some fps values.
 
 Cropping: the source's own pixel dimensions are always probed (ffmpeg
 -i stderr) and, as displayed (its sample aspect, [SAR a:b], applied),
-compared against the target shape's width/height. If they differ, the source is
-CENTER-CROPPED to the shape's exact aspect before scaling - never
+compared against the target shape as displayed (16:15 pixels). If they
+differ, the source is CENTER-CROPPED to that ratio before scaling - never
 stretched/squashed. See compute_center_crop's own docstring for the
 exact arithmetic.
 
@@ -288,9 +288,10 @@ def probe_sample_aspect(ffmpeg, input_path, stderr=None):
 
 def compute_center_crop(src_w, src_h, target_w, target_h, sar=1):
     """Returns (crop_w, crop_h, crop_x, crop_y) that center-crops a
-    src_w x src_h source down to the target_w/target_h aspect ratio
-    (source pixels sar wide to 1 tall, as displayed; sar 1 is the
-    square-pixel arithmetic unchanged), or None if the aspect already matches
+    src_w x src_h source down to the DISPLAYED ratio of a target_w x
+    target_h picture (target_w/target_h times nxv2enc.PIXEL_ASPECT, the
+    16:15 Layer 2 pixel; source pixels sar wide to 1 tall, as displayed),
+    or None if the aspect already matches
     exactly (no crop needed). Never upsamples/stretches - only trims the
     dimension that makes the source relatively too wide or too tall:
     src wider than target (src_aspect > target_aspect) crops the sides
@@ -298,9 +299,10 @@ def compute_center_crop(src_w, src_h, target_w, target_h, sar=1):
     crops top/bottom (crop_h < src_h, crop_w = src_w). The result is
     then a straight aspect-preserving scale to target_w x target_h -
     see extract_video's own caller."""
+    import nxv2enc
     sar = Fraction(sar)
     src_aspect = Fraction(src_w, src_h) * sar
-    target_aspect = Fraction(target_w, target_h)
+    target_aspect = Fraction(target_w, target_h) * nxv2enc.PIXEL_ASPECT
     if src_aspect == target_aspect:
         return None
     if src_aspect > target_aspect:

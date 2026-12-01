@@ -60,11 +60,13 @@ Pictures are 256 colours, with a palette chosen for each scene. Sound
 is 8-bit at 15625 Hz, stereo, or mono where that buys frame rate (see
 [Mono sound](#mono-sound)). A mono source is converted to stereo for a
 stereo clip, and a stereo source is mixed down for a mono one. Sources
-are centre-cropped to the shape's width-to-height proportion and then
-scaled, never stretched to fit or padded with bars; a source with
-non-square pixels is cropped as it is displayed. With no shape option
-at all, a clip is `full`: the source is centre-cropped to 320:256 and
-scaled to 320x256.
+are centre-cropped to the shape's displayed aspect (the table above)
+and then scaled, never stretched to fit or padded with bars, so a
+picture keeps its source's proportions; a source with non-square
+pixels is cropped as it is displayed. With no shape option at all, a
+clip is `full`: the source is centre-cropped to 4:3 and scaled to
+320x256. A 4:3 source in `full` and a 16:9 source in `16:9` are not
+cropped at all.
 
 **Settle the shape before anything else.** Because the crop is a crop,
 a 16:9 source encoded into the 4:3 `full` shape loses its sides. Match
@@ -912,7 +914,7 @@ document uses:
 
 | Option | What it does |
 |---|---|
-| `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`: the source centre-cropped to 320:256. |
+| `--shape S` | A preset name or `WIDTHxHEIGHT` (width 4 to 320 in steps of 4, height 1 to 256; a 256-wide picture of 192 lines or fewer needs `--direct`). Default `full`: the source centre-cropped to 4:3. |
 | `--aspect A` | Derive a free height from a displayed aspect ratio instead: a number (`2.35`), or a preset or `WIDTHxHEIGHT` for that shape's ratio. Pairs with `--width` (default 320) and wins over `--shape`, with a note. |
 | `--width W` | Picture width, 4 to 320 in steps of 4. With `--aspect`, the height follows that ratio; on its own, the source's displayed ratio (a note names the shape worked out). Set aside, with a note, beside `--shape`. |
 | `--fps N` | Frames per second. Default 25 compressed; uncompressed, the fastest steady rate up to 25. A rate you give is never changed: with no route, the clip goes uncompressed only where its shape keeps that rate, and otherwise stays compressed, with a warning only where it would have gone uncompressed had no rate been given. Above 25, a warning that the rate is untested. |

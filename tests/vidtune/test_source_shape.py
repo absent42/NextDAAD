@@ -1,6 +1,6 @@
-"""The crop follows the source as displayed (its sample aspect), square-pixel
-sources unchanged; every width takes the one Layer 2 pixel shape; the source
-probe runs once per file and is bounded."""
+"""The crop matches the source as displayed (its sample aspect) to the picture
+as displayed (16:15 Layer 2 pixels); every width takes the one Layer 2 pixel
+shape; the source probe runs once per file and is bounded."""
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -19,8 +19,9 @@ FFMPEG = next((p for p in (REPO / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe",
 
 
 def _square_crop(src_w, src_h, target_w, target_h):
-    """compute_center_crop before the sample aspect was taken into account."""
-    src_aspect, target_aspect = Fraction(src_w, src_h), Fraction(target_w, target_h)
+    """compute_center_crop for a square-pixel source (sar 1), 16:15 target pixels."""
+    src_aspect = Fraction(src_w, src_h)
+    target_aspect = Fraction(target_w, target_h) * Fraction(16, 15)
     if src_aspect == target_aspect:
         return None
     if src_aspect > target_aspect:
@@ -32,7 +33,7 @@ def _square_crop(src_w, src_h, target_w, target_h):
     return crop_w, crop_h, (src_w - crop_w) // 2, (src_h - crop_h) // 2
 
 
-def test_square_pixel_crop_unchanged():
+def test_square_pixel_source_crop():
     sources = [(1920, 1080), (1440, 1080), (854, 476), (320, 192), (320, 256), (3840, 2160),
                (2880, 2160), (256, 240), (720, 576), (640, 360)]
     targets = [(320, 256), (320, 192), (320, 144), (256, 192), (256, 144), (256, 240),
@@ -43,12 +44,36 @@ def test_square_pixel_crop_unchanged():
             assert videnc.compute_center_crop(*s, *t, Fraction(1)) == _square_crop(*s, *t), (s, t)
 
 
+def test_crop_pixel_shape_is_the_exact_fraction():
+    assert nxv2enc.PIXEL_ASPECT == Fraction(16, 15)
+    assert round(float(nxv2enc.PIXEL_ASPECT), 3) == nxv2enc.PIXEL_ASPECT_CORRECTION
+
+
+def test_crop_targets_the_displayed_ratio():
+    # 320x192 shows 320*16/15/192 = 16:9, 320x256 shows 4:3: matching sources keep every pixel
+    assert videnc.compute_center_crop(1920, 1080, 320, 192) is None
+    assert videnc.compute_center_crop(1440, 1080, 320, 256) is None
+    # 16:9 into full: crop_w = 1080 * 4/3 = 1440, x = (1920 - 1440) / 2
+    assert videnc.compute_center_crop(1920, 1080, 320, 256) == (1440, 1080, 240, 0)
+    # classic 256x192 shows 64:45: crop_w = 1080 * 64/45 = 1536, x = 192
+    assert videnc.compute_center_crop(1920, 1080, 256, 192) == (1536, 1080, 192, 0)
+    # classic-wide 256x144 shows 256:135: crop_h = round(1920 * 135/256 = 1012.5) = 1012, y = 34
+    assert videnc.compute_center_crop(1920, 1080, 256, 144) == (1920, 1012, 0, 34)
+    # 4:3 into classic: crop_h = 1440 * 45/64 = 1012.5 -> 1012
+    assert videnc.compute_center_crop(1440, 1080, 256, 192) == (1440, 1012, 0, 34)
+
+
 def test_anamorphic_crop_as_displayed():
-    # 720x576 at 64:45 shows as 1024x576 (16:9): cropped to 4:3-ish 1.25 by width
-    assert videnc.compute_center_crop(720, 576, 320, 256) is None
-    assert videnc.compute_center_crop(720, 576, 320, 256, Fraction(64, 45)) == (506, 576, 107, 0)
-    # 16:15 (4:3 shown) into 16:9: top and bottom go
-    assert videnc.compute_center_crop(720, 576, 320, 180, Fraction(16, 15)) == (720, 432, 0, 72)
+    # 720x576 square: 1.25 into 4:3, crop_h = 720 * 3/4 = 540, y = 18
+    assert videnc.compute_center_crop(720, 576, 320, 256) == (720, 540, 0, 18)
+    # 64:45 shows 16:9: crop_w = 576 * 4/3 / (64/45) = 540, x = 90
+    assert videnc.compute_center_crop(720, 576, 320, 256, Fraction(64, 45)) == (540, 576, 90, 0)
+    # 64:45 (16:9 shown) into the 16:9 shape: untouched
+    assert videnc.compute_center_crop(720, 576, 320, 192, Fraction(64, 45)) is None
+    # 16:15 shows 4:3: untouched in full
+    assert videnc.compute_center_crop(720, 576, 320, 256, Fraction(16, 15)) is None
+    # 4:3 into 320x180 (256:135): crop_h = 720 * 16/15 * 135/256 = 405 -> 404, y = 86
+    assert videnc.compute_center_crop(720, 576, 320, 180, Fraction(16, 15)) == (720, 404, 0, 86)
 
 
 def _make(path, vf):

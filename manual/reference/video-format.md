@@ -167,9 +167,10 @@ of 4 and a height of 1-256 is also valid, and `--aspect` derives the
 height from a displayed aspect ratio, correcting for the Layer 2 pixel
 shape (x1.067, slightly wider than tall), which is the same at every
 width: a 256-wide picture's pixels are no more square than a 320-wide
-one's. Sources are centre-cropped to the target aspect as
-they are displayed (a source's own non-square pixels counted), never
-distorted.
+one's. Sources are centre-cropped to the shape's displayed aspect
+(16:15 pixels counted, and a source's own non-square pixels), never
+distorted: a 4:3 source in `full` and a 16:9 source in `16:9` keep
+every pixel, and a 16:9 source in `full` loses its sides to 4:3.
 
 Every sparse clip plays on the 320x256 Layer 2 screen (mode 1). The
 picture is centred both ways, with the clip window trimmed to it so the

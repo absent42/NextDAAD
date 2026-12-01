@@ -291,3 +291,23 @@ def test_extract_source_omits_flag_for_falsy_start_duration(monkeypatch, tmp_pat
     assert len(frames) == 1
     assert captured["start"] is None
     assert captured["duration"] is None
+
+
+def test_extract_source_crops_to_the_displayed_ratio(monkeypatch, tmp_path):
+    """The preview takes the encoder's crop: 640x480 (4:3) into 320x256 (4:3
+    shown) is untouched; into 320x192 (16:9 shown) crop_h = 640 * 9/16 = 360."""
+    real_crop = vt_preview.videnc.compute_center_crop
+    _patch_videnc_probes(monkeypatch, {})
+    monkeypatch.setattr(vt_preview.videnc, "compute_center_crop", real_crop)
+    monkeypatch.setattr(vt_preview.videnc, "probe_sample_aspect",
+                        lambda ffmpeg, mp4, stderr=None: 1)
+    seen = []
+    fake = vt_preview.videnc.extract_video
+
+    def spy(ffmpeg, input_path, start, duration, width, height, fps, crop=None, stages=None):
+        seen.append(crop)
+        return fake(ffmpeg, input_path, start, duration, width, height, fps, crop, stages)
+    monkeypatch.setattr(vt_preview.videnc, "extract_video", spy)
+    vt_preview.extract_source("ffmpeg.exe", tmp_path / "in.mp4", 320, 256, 25.0, "blend", None, None)
+    vt_preview.extract_source("ffmpeg.exe", tmp_path / "in.mp4", 320, 192, 25.0, "blend", None, None)
+    assert seen == [None, (640, 360, 0, 60)]

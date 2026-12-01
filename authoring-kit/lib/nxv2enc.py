@@ -30,6 +30,7 @@ import hashlib
 import math
 import sys
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -4262,6 +4263,8 @@ PRESETS = {
 # pixel shape, 16:15 on a 4:3 display - displayed aspect = (w/h) * this.
 # 256x192 shows about 1.42:1, 256x144 about 1.90:1.
 PIXEL_ASPECT_CORRECTION = 1.067
+# The exact pixel shape; the crop uses it (1.067 above sets stored heights only).
+PIXEL_ASPECT = Fraction(16, 15)
 
 
 def derive_free_height(width, display_aspect):
