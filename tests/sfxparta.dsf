@@ -1,0 +1,153 @@
+; sfxparta.dsf - per-part sample fixture, part 1 (GAME.DDB). Part 2 is
+; tests\sfxpartb.dsf (GAME2.DDB). Staged into sd\SFXPART\ by
+; tests\build-tests.ps1 -SfxPart, with:
+;   001.WAV         220 Hz, 1 s   (COMPLETE: fits the channel window)
+;   003.WAV         220 Hz, 3 s   (STREAMING: over the window)
+;   002.WAV         440 Hz loop   (root only)
+;   PART2\001.WAV   880 Hz, 1 s
+;   PART2\003.WAV   880 Hz, 3 s
+;   001.VID         the kit's starter clip
+; A channel remembers the last sample number it loaded; after a part
+; switch the same number must load the new part's own file. Low tone in
+; part 2 = the old part's sample replayed; high tone = correct.
+; PLAY is auto-allocated (channel 1 on an idle pair), LONG is pinned to
+; channel 2, so each number stays cached on its channel across the switch.
+
+#define fPlayer             38
+#define fDarkF              28
+#define fPart               100
+
+/CTL
+_
+/VOC
+LOOK   4  verb
+PLAY   60 verb
+LONG   61 verb
+LOOP   62 verb
+STOP   63 verb
+GO     64 verb
+/STX
+/0  "It's too dark to see anything."
+/1  "I can also see:"
+/2  "What now?"
+/3  "What next?"
+/4  "What should I do now?"
+/5  "What should I do next?"
+/6  "I didn't understand."
+/7  "I can't go in that direction."
+/8  "I can't do that."
+/9  "I have with me:"
+/10 "I am wearing:"
+/11 " "
+/12 "Are you sure?"
+/13 "Another go?"
+/14 " "
+/15 "OK."
+/16 "Press any key."
+/17 " "
+/18 " "
+/19 " "
+/20 " "
+/21 " "
+/22 " "
+/23 "I'm not wearing one of those."
+/24 "I can't. My hands are full."
+/25 "I already have the _."
+/26 "There isn't one of those here."
+/27 "I can't carry any more things."
+/28 "I don't have one of those."
+/29 "I'm already wearing the _."
+/30 "Y"
+/31 "N"
+/32 "More..."
+/33 ">"
+/34 " "
+/35 " "
+/36 "I now have the _."
+/37 "I'm now wearing the _."
+/38 "I've removed the _."
+/39 "I've dropped the _."
+/40 "I can't wear the _."
+/41 "I can't remove the _."
+/42 "I can't remove the _. My hands are full."
+/43 "The _ weighs too much for me."
+/44 "The _ is in the"
+/45 "The _ isn't in the"
+/46 ", "
+/47 " and "
+/48 ".#n"
+/49 "I don't have the _."
+/50 "I'm not wearing the _."
+/51 "."
+/52 "There isn't one of those in the"
+/53 "Nothing."
+/54 " "
+/55 " "
+/56 " "
+/57 "I/O Error"
+/58 " "
+/59 "File name error."
+/60 "Type in name of file."
+/MTX
+/0 "SAMPLES ACROSS PARTS - PART 1#n"
+/OTX
+/0 "a brass lamp"
+/LTX
+/0 ""
+/1 "Part 1 room."
+/CON
+/0
+/1
+/OBJ
+/0    1   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   _ _
+/PRO 0
+> _ _   NOTEQ fPart 1
+        PROCESS 6
+> _ _   WINDOW 1
+        WINAT 0 0
+        WINSIZE 25 127
+        CLEAR fDarkF
+> _ _   WINDOW 1
+        DESC @fPlayer
+> _ _   PROCESS 1
+/PRO 1
+> _ _   PARSE 0
+        REDO
+> _ _   PROCESS 5
+        ISDONE
+        REDO
+> _ _   SYSMESS 8
+        REDO
+/PRO 5
+> PLAY  _ MES "PART 1 PLAY - SFX 1 1#n"
+          SFX 1 1
+          DONE
+> LONG  _ MES "PART 1 LONG - SFX 3 13#n"
+          SFX 3 13
+          DONE
+> LOOP  _ MES "PART 1 LOOP - SFX 2 2#n"
+          SFX 2 2
+          DONE
+> STOP  _ MES "PART 1 STOP - SFX 0 5#n"
+          SFX 0 5
+          DONE
+> GO    _ MES "PART 1 GO - EXTERN 2 4#n"
+          EXTERN 2 4
+          MES "PART 1 SWITCH FAILED#n"
+          DONE
+/PRO 6
+> _ _   WINDOW 1
+        WINAT 0 0
+        WINSIZE 25 127
+        PAPER 0
+        INK 7
+        CLS
+        MESSAGE 0
+> _ _   MES "PLAY  sample 1 (low, 1 s)#n"
+        MES "LONG  sample 3 (low, 3 s)#n"
+        MES "LOOP  sample 2 looped (440 Hz)#n"
+        MES "STOP  stop all samples#n"
+        MES "GO    switch to part 2#n#n"
+        LET fPart 1
+        GOTO 1
+/END
