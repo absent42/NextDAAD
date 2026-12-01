@@ -63,37 +63,8 @@ game carries on.</p>
 <p>The Release interpreter the kit ships skips a clip that cannot start,
 with no message, and the game carries on; a looping effect that was
 playing is restored as if the clip had played. A DEBUG build of the
-interpreter prints one of these on row 23:</p>
-<table>
-<thead>
-<tr>
-<th>Message</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>VID FILE?</code></td>
-<td>No <code>NNN.VID</code> (or <code>PART&lt;n&gt;\NNN.VID</code>) for that video number.</td>
-</tr>
-<tr>
-<td><code>VID FMT?</code></td>
-<td>Not a file this interpreter plays: damaged, a newer layout, or a header it refuses.</td>
-</tr>
-<tr>
-<td><code>VID NOBANK2</code></td>
-<td>Not enough free banks, even after emptying the picture cache.</td>
-</tr>
-<tr>
-<td><code>VID SIZE?</code></td>
-<td>Too few free banks for a ring of the clip's size, even after emptying the picture cache.</td>
-</tr>
-<tr>
-<td><code>VID FRAG?</code></td>
-<td>The file is in more pieces on the card than the player can follow, or past the 256 MB ceiling.</td>
-</tr>
-</tbody>
-</table>
+interpreter prints a marker on row 23, listed in
+<a href="messages.html#debug-build-markers">Messages and errors</a>.</p>
 <h2 id="playback-notes">Playback notes</h2>
 <p><strong>Game audio during playback.</strong> A cutscene owns the sound hardware
 while it plays: a sampled effect is stopped for the duration, and a

@@ -65,15 +65,8 @@ game carries on.
 The Release interpreter the kit ships skips a clip that cannot start,
 with no message, and the game carries on; a looping effect that was
 playing is restored as if the clip had played. A DEBUG build of the
-interpreter prints one of these on row 23:
-
-| Message | Meaning |
-| ------- | ------- |
-| `VID FILE?` | No `NNN.VID` (or `PART<n>\NNN.VID`) for that video number. |
-| `VID FMT?` | Not a file this interpreter plays: damaged, a newer layout, or a header it refuses. |
-| `VID NOBANK2` | Not enough free banks, even after emptying the picture cache. |
-| `VID SIZE?` | Too few free banks for a ring of the clip's size, even after emptying the picture cache. |
-| `VID FRAG?` | The file is in more pieces on the card than the player can follow, or past the 256 MB ceiling. |
+interpreter prints a marker on row 23, listed in
+[Messages and errors](messages.md#debug-build-markers).
 
 ## Playback notes
 
