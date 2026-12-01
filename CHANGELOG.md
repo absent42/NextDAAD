@@ -83,6 +83,8 @@ All notable changes to NextDAAD are recorded here.
   build's `VIDASPECT`; `--aspect` takes a preset or `WIDTHxHEIGHT`.
   Encoder options are no longer abbreviated. A rate above 25 warns as
   untested. A replaced source of another size re-encodes.
+- **Kit default `RUN=0`**: the shipped `CONFIG.BAT` no longer starts
+  the emulator after a build; `RUN=1` in `CONFIG.local.BAT` restores it.
 - **vidtune 0.13**: clips with no saved settings open on Auto (kit
   default), encoding as the build does; the size line names the route
   an Auto encode took. Route menu: Auto, Action at full rate (wide,
