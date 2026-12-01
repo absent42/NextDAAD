@@ -12,14 +12,15 @@ Everything you need to build a DAAD game for the ZX Spectrum Next.
 
 ## Adding things to your game
 
-- [Graphics](graphics.md) - location pictures, title screens, palettes, GFX sub-commands
+- [Pictures](pictures.md) - location pictures, title screens, transparency, positioned pictures
+- [Screen and text](screen-and-text.md) - text over pictures, 40 columns, colours, the parser cursor
+- [Picture effects](picture-effects.md) - buffered reveals, palette entries, colour cycling, fades
 - [Loader intro](intro.md) - a slideshow with music before the game starts
 - [Audio](audio.md) - music, sound effects, sampled sound, SFX sub-commands
 - [Video](video.md) - cutscenes
 - [Fonts](fonts.md) - custom fonts, numbered fonts, GFX 16
 - [Animated sprites](sprites.md) - sprite sheets, GFX 19 to 21, budgets
 - [Mouse](mouse.md) - the MOUSE condact, custom pointer artwork
-- [Colours](colours.md) - INK, PAPER and BORDER 0-255
 - [Multi-part games](multi-part-games.md) - splitting a game across several databases
 - [DAAD V3](daad-v3.md) - using a version 3 database
 - [Externs](externs.md) - author machine code via EXTERN, CALL and the frame interrupt

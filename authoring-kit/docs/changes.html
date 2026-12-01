@@ -300,7 +300,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   If your game relied on a switch to go back to white on black, issue
   <code>INK 7</code>, <code>PAPER 0</code> and <code>MODE 0</code> in each window you styled before the
   switch - the screen then clears black. See
-  <a href="graphics.html#40-column-games">40-column games</a>.</li>
+  <a href="screen-and-text.html#40-column-games">40-column games</a>.</li>
 <li><strong>No version stamp at boot.</strong> The interpreter no longer prints its
   version number and pauses for a second before the game starts; boot
   goes straight to the title, intro or first location.</li>
@@ -323,7 +323,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
 <li><strong>Parser cursor.</strong> <code>GFX n 22</code> to <code>26</code> choose the cursor's glyph,
   blink and colours; the default inverse block is unchanged. Typing
   past what the input window can hold is now ignored instead of
-  moving the line's start off the window. See <a href="graphics.html#parser-cursor">Graphics</a>.</li>
+  moving the line's start off the window. See <a href="screen-and-text.html#parser-cursor">Graphics</a>.</li>
 <li><strong>Process tables above 127.</strong> <code>PROCESS n</code> and <code>REDO</code> now reach tables
   128 to 254. Before, a table number above 127 silently ran table
   n minus 128.</li>
@@ -423,7 +423,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   run of Layer 2 palette entries on the frame interrupt, PC/DOS style,
   and <code>GFX n 9</code> and <code>10</code> set and read one entry through flags. A cycle
   survives <code>RESTART</code> and video playback, stops on <code>LOAD</code>/<code>RAMLOAD</code>. See
-  <a href="graphics.html#colour-cycling-and-palette-entries">Colour cycling and palette
+  <a href="picture-effects.html#colour-cycling-and-palette-entries">Colour cycling and palette
   entries</a>.</li>
 <li><strong>The <code>#int</code> hook is suspended from a clip's arm point to its
   teardown.</strong> Hook code no longer needs to poll <code>SVC_BUSY</code> bit 0 to
@@ -505,8 +505,8 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   144 in both widths, because graphics remain available at either
   width. The whole authoring pattern, including the Layer 2
   hole-cutting arithmetic at the new width, is in
-  <a href="graphics.html#40-column-games">40-column games</a>; the sub-command is
-  in the <a href="graphics.html#gfx-sub-commands">GFX reference</a>. <code>MOUSE 3</code>
+  <a href="screen-and-text.html#40-column-games">40-column games</a>; the sub-command is
+  in the <a href="screen-and-text.html#layer-order-and-text-width">GFX reference</a>. <code>MOUSE 3</code>
   (<code>GETMS</code>)'s reported column clamps to 0-39 in 40-column mode instead
   of 0-79 - see <a href="mouse.html#mouse-sub-commands">Mouse</a>.</li>
 <li><strong>NDRC v0.2.1<code>-cols=40</code> or <code>-cols=80</code></strong> sets the compiler's exported
@@ -560,8 +560,8 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   in the order you chose. <code>BORDER 227</code> stays an ordinary magenta - the
   border is final output and has no transparency to trigger. The whole
   recipe, including keeping text readable over busy art, is in
-  <a href="graphics.html#text-over-a-picture">Text over a picture</a>; the
-  sub-command is in the <a href="graphics.html#gfx-sub-commands">GFX reference</a>.</li>
+  <a href="screen-and-text.html#text-over-a-picture">Text over a picture</a>; the
+  sub-command is in the <a href="screen-and-text.html#layer-order-and-text-width">GFX reference</a>.</li>
 <li><strong><code>PAPER 11</code> and <code>INK 11</code> render bright magenta now, instead of
   punching holes.</strong> Classic colour 11's hardware value happens to be
   the reserved transparency colour, so until now <code>PAPER 11</code> opened a
@@ -646,7 +646,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   picture cannot leave drawing stuck in the buffer. <code>EXTERN 0 43</code>
   blocks until the running fade finishes, replacing a flag-poll loop.
   The exact sequence is in the fade example's README and the
-  <a href="graphics.html#gfx-sub-commands">GFX reference</a>. The example's prebuilt
+  <a href="screen-and-text.html#layer-order-and-text-width">GFX reference</a>. The example's prebuilt
   <code>GAME.XBN</code> is rebuilt again - copy it over yours.</li>
 <li><strong>Fixed: the fade example did not put a picture's colours back
   exactly.</strong> Fading out and back left a slight colour cast - on a
@@ -745,7 +745,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   not just 0 to 15. 0 to 15 are the classic Spectrum colours, unchanged;
   16 to 255 are the standard Next colour of that number, the same
   <code>RRRGGGBB</code> convention used for Layer 2 artwork. See
-  <a href="colours.html">Colours</a> for the arithmetic and worked examples.</li>
+  <a href="screen-and-text.html#colours">Colours</a> for the arithmetic and worked examples.</li>
 <li><code>PAPER 8-15</code> now renders bright rather than folding to the dim hue,
   matching the Spectrum's own <code>BRIGHT</code> semantics more closely. A game
   that used those values expecting the old dim fold will look different.</li>
@@ -818,7 +818,7 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   contents are spread across the pages that own each subject:
   <code>SETUP.md</code> across <a href="getting-started.html">Getting started</a>,
   <a href="graphics.html">Graphics</a>, <a href="audio.html">Audio</a>, <a href="video.html">Video</a>,
-  <a href="fonts.html">Fonts</a>, <a href="mouse.html">Mouse</a>, <a href="colours.html">Colours</a>,
+  <a href="fonts.html">Fonts</a>, <a href="mouse.html">Mouse</a>, <a href="screen-and-text.html#colours">Colours</a>,
   <a href="multi-part-games.html">Multi-part games</a>,
   <a href="daad-v3.html">DAAD V3</a>, <a href="reference/limits.html">Limits</a> and
   <a href="reference/video-delivery.html">Video delivery</a>; <code>DIVERGENCES.md</code> across

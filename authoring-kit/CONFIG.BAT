@@ -17,7 +17,7 @@ SET RUN=1
 REM Text columns your game is authored for: blank = 80 (the default), or 40
 REM for the double-width 40-column mode. Sets the compiler's COLS symbol
 REM (ndrc -cols). The interpreter still boots at 80: a 40-column game must
-REM issue GFX 1 18 in its init process - see docs\graphics.html.
+REM issue GFX 1 18 in its init process - see docs\screen-and-text.html.
 SET COLS=
 
 REM DAAD database version: blank = 3 (the default), or 2 to compile a

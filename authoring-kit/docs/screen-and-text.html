@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen and text - NextDAAD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1 id="screen-and-text">Screen and text</h1>
+<p>The Next shows text and pictures on two separate layers: text on the
+tilemap, pictures on Layer 2. This page covers how they combine, the text
+width, colours and the parser cursor.</p>
+<h2 id="the-two-layers">The two layers</h2>
+<p>Text is drawn on its own layer with its own fixed palette. A picture's
+palette only ever reaches Layer 2, so no artwork can recolour your
+prose, however extreme its palette.</p>
+<h2 id="text-over-a-picture">Text over a picture</h2>
+<p><code>GFX 1 17</code> puts the text layer on top of the picture; <code>GFX 0 17</code>
+restores the default, picture on top. With the text layer on top,
+<code>PAPER 227</code> lets the picture show through wherever it is used, so a
+full-frame picture needs no hole cut into it and the same artwork works
+under any text layout - no per-window arithmetic against the picture,
+unlike the hole-punching route above. Both routes remain valid: holes
+in the artwork are still the right answer when the picture should stay
+on top of a window instead of behind it (a status bar or graphic border
+you don't want text drawn over, for instance).</p>
+<p><code>PAPER</code> and <code>INK</code> are independent here, and each does its own job:</p>
+<ul>
+<li><strong><code>PAPER 227</code> makes the cell's background transparent, and its
+  colour then has no visible effect.</strong> Transparency replaces the paper
+  colour rather than tinting it, so there is nothing left of the paper
+  to see - the picture shows through instead. <code>INK</code> alone decides how
+  the glyphs on that cell render, and any ink value works: <code>PAPER 227</code>
+  with <code>INK 15</code> gives solid white text over the picture, which is the
+  ordinary way to use this.</li>
+<li><strong><code>INK 227</code> additionally makes the glyphs themselves transparent.</strong>
+  The ink pixels become see-through, so the picture shows through the
+  letter shapes - a stencil. Combine it with an opaque paper for
+  picture-filled lettering on a solid band, or with <code>PAPER 227</code> for a
+  cell that is transparent throughout.</li>
+<li><strong>A window using <code>PAPER 227</code> gets the default block cursor with
+  transparent glyph pixels.</strong> The block cursor is drawn in the
+  window's colours inverted (paper and ink swapped), so a window whose
+  paper is 227 draws its cursor with ink 227 - a see-through cursor
+  block over whatever glyph shape it lands on, visible over the
+  picture only when the text layer is on top (<code>GFX 1 17</code>, see sub 17) -
+  see <a href="#parser-cursor">Parser cursor</a> for a cursor with its own colours.</li>
+</ul>
+<p><strong>Where there is nothing to show through, you get the border colour.</strong>
+Transparent paper falls through to whatever <code>BORDER</code> last set wherever
+the picture layer has nothing opaque underneath: a transparent pixel,
+part of the screen no picture has drawn, or the area outside the picture
+layer altogether. Which areas those are depends on the Layer 2 mode and
+on what has been drawn:</p>
+<ul>
+<li>While the 256x192 mode is showing, the picture layer covers only character columns 8
+  to 71 and rows 4 to 27, so transparent paper outside that rectangle
+  always shows the border colour.</li>
+<li>While the 320x256 mode is showing, the picture layer covers the whole screen, so only
+  what has been drawn decides it. A full-size opaque picture leaves no
+  gap, but below a short picture, and outside the rectangles of
+  positioned pictures on a cleared screen, transparent paper shows the
+  border colour too.</li>
+</ul>
+<p><strong>Legibility over artwork is yours to solve.</strong> with <code>GFX 1 17</code> ink now sits over whatever
+the picture happens to be doing at that spot, and that varies per
+picture. Three approaches work and none needs anything from the
+interpreter: keep a strip of solid paper where text must always be
+readable, keep the artwork dark where text lands, or choose an ink that
+survives everything the art can put behind it.</p>
+<h2 id="the-classic-bordered-screen">The classic bordered screen</h2>
+<p>256-wide art gives you the traditional Spectrum look - a picture sitting
+in the paper area with a coloured surround around it. To lay your text
+out to match, keep your windows inside the paper area of the 80x32 text
+grid, which spans rows 4 to 27 and columns 8 to 71. <code>WINAT 4 8</code> with
+<code>WINSIZE 24 64</code> is the whole classic screen.</p>
+<p><code>BORDER n</code> sets the surround, taking the same 0-255 range as <code>INK</code> and
+<code>PAPER</code> - see <a href="screen-and-text.html#colours">Colours</a> for
+what the numbers mean. What it colours here is everything outside the
+artwork and the text.
+There is no classic border on this target - the text layer covers the
+whole display, edge to edge, and the old ULA screen is switched off
+underneath it - so the interpreter colours the area the picture and the
+text do not reach instead. The result on screen is the one you expect.</p>
+<p>320-wide art covers the border area as well, so in a 320-wide game
+<code>BORDER</code> shows only through transparent pixels and where no picture has
+drawn (below a short picture, or around positioned pictures on a
+cleared screen).</p>
+<h2 id="layer-order-and-text-width">Layer order and text width</h2>
+<p>Sub 17 composes the layer priority only - it never enables or disables
+Layer 2, so it cannot bring back a picture surface the game has hidden.</p>
+<p>The layer order and the text width are game-owned state, like <code>INK</code>,
+<code>PAPER</code> and the window table: the game boots with the picture on top
+at 80x32, the interpreter never changes either afterwards, and both
+survive every picture operation, <code>RESTART</code>, <code>LOAD</code>, <code>RAMLOAD</code> and a move to another part - see
+<a href="reference/persistence.html#the-table">What survives what</a>.
+Because a same-width call is a no-op, issuing <code>GFX 1 18</code> unconditionally
+in the init process is safe - it only does anything the first time.
+Order a width switch before video playback in the same response if both
+happen there: video playback is synchronous and preserves whichever
+width is current, but a clip started before the switch renders over the
+old width instead of the one the response is moving to.</p>
+<h2 id="40-column-games">40-column games</h2>
+<p><code>GFX 1 18</code> switches the tilemap from 80x32 single-width text to 40x32
+double-width text - fewer, wider columns, for a game that wants larger
+glyphs at the cost of characters per line. <code>GFX 0 18</code> returns to 80x32.
+See the sub-command table below for the full switch behaviour (layout
+reset, style kept, game-owned, same-width no-op).</p>
+<p>Author against your chosen width from the start, not as an afterthought:</p>
+<ul>
+<li><strong>Every coordinate is in the current width's columns.</strong> <code>WINAT</code>,
+  <code>WINSIZE</code>, <code>TAB</code> and <code>CENTRE</code> all take column numbers against
+  whichever width is active, so a window sized for 80 columns covers
+  only the left half of a 40-column screen and a <code>CENTRE</code> computed for
+  80 lands off-centre at 40. Write your layout against the width you
+  intend to ship, not the boot default.</li>
+<li><strong>Set <code>COLS=40</code> in your game's <code>&lt;GAME&gt;.CFG</code>.</strong> The build then
+  compiles with NDRC's <code>-cols=40</code>, which sets the exported <code>COLS</code> symbol
+  to match, so any source arithmetic against <code>COLS</code> (window widths,
+  centring, wrap columns) comes out right for the width the game
+  actually runs at. Blank is 80, the interpreter's boot width.</li>
+<li><strong>Issue <code>GFX 1 18</code> in the init process, before drawing anything.</strong>
+  The switch clears the screen and resets every window's position and
+  size, so doing it first avoids drawing at the wrong width and
+  immediately wiping it. <code>INK</code>, <code>PAPER</code> and <code>MODE</code> survive the switch;
+  set them before it and the cleared screen already takes window 0's
+  paper.</li>
+<li><strong>Layer 2 hole-cutting moves with the width.</strong> <a href="pictures.html#transparency">Transparency</a>
+  above gives <code>left = column x 4, width = width x 4</code> against a 320-wide
+  picture, because one 80-column text cell is 4 picture pixels wide. A
+  40-column cell is double that: 8 picture pixels wide in the same
+  320-wide picture modes, so a hole for a 40-column window uses <code>column
+  x 8, width x 8</code> instead - halve the 80-column multiplier's assumption
+  and the hole comes out half the intended width. At 40-column width the
+  Transparency section's 256-wide example spans text columns 4 to 35, at
+  8 Layer 2 pixels per text column.</li>
+<li><strong>Floating pictures anchor to the wider cells too.</strong> A floating
+  <a href="pictures.html#positioned-pictures">positioned picture</a> lands at its window's
+  corner counted in window cells, 8 Layer 2 pixels wide in 40-column
+  mode (4 in 80-column mode), so the same <code>WINAT</code> puts it twice as far
+  from the screen's left edge.</li>
+</ul>
+<p><strong>Flag 29 and flag 62 are unaffected by the width</strong> - a game knows its
+own width because it chose it with <code>GFX n 18</code>. See
+<a href="reference/flags.html#flags-29-and-62-describe-this-machine">Flags</a>.</p>
+<h2 id="colours">Colours</h2>
+<p><code>INK n</code>, <code>PAPER n</code> and <code>BORDER n</code> take any value from 0 to 255. The
+compiler already checks all three against that full range - they are
+declared as a generic value parameter, not a colour-specific one - so
+nothing needed to change there; only what the interpreter does with the
+upper part of the range is new.</p>
+<h3 id="colour-chart">Colour chart</h3>
+<p><img alt="The 256-colour ZX Spectrum Next palette, indices 0-255" src="reference/palette.png" /></p>
+<p>Row 0 is the classic block, 0-15. Every row after it is the extended
+range, 16-255, left to right in numeric order - read a cell's number
+straight into <code>INK</code>, <code>PAPER</code> or <code>BORDER</code>.</p>
+<p><strong>0 to 15 are the classic Spectrum colours</strong>, unchanged: 0 to 7 are the
+eight ULA colours in the usual <code>INK</code>/<code>PAPER</code> order, and 8 to 15 are the
+same eight again, bright.</p>
+<p><strong>16 to 255 are the standard Next colour of that same number</strong> - the
+<code>RRRGGGBB</code> byte convention already used for <a href="pictures.html">location
+art</a> and Gfx2Next: bits 7-5 are red, bits 4-2 are green,
+and bits 1-0 are blue. It is one mental model for pictures and text
+alike - whatever a number means to Gfx2Next, it means the same thing
+here.</p>
+<p>There is no palette file to supply, and none is needed. Text uses the
+fixed standard Next palette, and every one of its 256 colours is
+already addressable by its own number - there is nothing to load,
+generate or ship alongside your database. Location pictures are
+separate: each carries its own palette on the picture layer (see
+<a href="pictures.html">Pictures</a>), so a number in a picture's palette and the
+same number in <code>INK</code> are not the same colour.</p>
+<h3 id="working-out-a-colour-from-its-number">Working out a colour from its number</h3>
+<p>For any <code>n</code> from 16 to 255:</p>
+<pre><code>red   = (n &gt;&gt; 5) &amp; 7      -- 0-7
+green = (n &gt;&gt; 2) &amp; 7      -- 0-7
+blue  =  n       &amp; 3      -- 0-3
+</code></pre>
+<p>or build a number from the three components the other way round:</p>
+<pre><code>n = red*32 + green*4 + blue
+</code></pre>
+<p>A few worked examples: 224 is full red (<code>7,0,0</code>), 28 is full green
+(<code>0,7,0</code>), and 255 is white (<code>7,7,3</code>, the maximum of everything). 3
+works out to pure blue by the same arithmetic, but 3 is inside 0 to 15,
+so it reads as the classic colour it already was rather than as blue -
+every value below 16 keeps its classic meaning regardless of what the
+<code>RRRGGGBB</code> arithmetic would say about that same byte; only 16 and above
+are decoded this way.</p>
+<p>Because blue only has two bits, the same thing is true of every pure
+blue: with red and green both 0, the value never climbs past 3, so a
+saturated blue with no red or green in it is always a classic colour
+(1, or 9 for bright), never one from the extended range. Add a touch of
+red or green and the value moves above 15, with a matching shift in the
+resulting hue.</p>
+<p>If you would rather see the numbers than compute them, the
+<a href="#colour-chart">colour chart</a> above is exactly this palette, indexed.
+Any paint or sprite tool that lets you pick from the Next's standard
+RGB332 palette - the same one described under <a href="mouse.html#custom-mouse-pointer">Custom mouse
+pointer</a> - previews colour <code>n</code> at index
+<code>n</code> too, since it is the identical 256-colour palette <code>INK</code>,
+<code>PAPER</code> and <code>BORDER</code> draw from.</p>
+<p>One value is reserved: <code>PAPER 227</code> makes the paper transparent rather
+than magenta, because 227 is <code>#FF00FF</code>, the transparent colour
+throughout NextDAAD; <code>INK 227</code> likewise makes the glyph shapes
+transparent; <code>BORDER 227</code> is unaffected and renders magenta; and any
+other colour that would land on the transparent value is shifted one
+step up the green scale, which is why colour 11 renders as a very
+slightly different magenta.</p>
+<h2 id="parser-cursor">Parser cursor</h2>
+<p>The cursor the player types at is an inverse block by default: the cell
+at the insertion point in the window's colours swapped. Subs 22 to 26
+change it, and all five are game-owned state like the layer order: set
+them once and they survive a width switch and everything in
+<a href="reference/persistence.html#the-table">What survives what</a>. They are not
+saved in a game file; a loaded game keeps whatever the running game
+last set.</p>
+<pre><code>GFX 95 22        ; an underscore after the text, as other interpreters draw
+GFX 25 23        ; blink, half a second on, half a second off
+GFX 6 24         ; yellow ink
+GFX 0 25         ; on black, whatever the window's colours
+</code></pre>
+<p>What is drawn:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>After the typed text</th>
+<th>On a character (after cursor left)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Block (<code>GFX 0 22</code>)</td>
+<td>a space in the cursor colours</td>
+<td>the character in the cursor colours</td>
+</tr>
+<tr>
+<td>Glyph (<code>GFX n 22</code>)</td>
+<td>the glyph in the cursor colours</td>
+<td>the character in the cursor colours</td>
+</tr>
+</tbody>
+</table>
+<p>"Cursor colours" are the window's ink and paper swapped, except that a
+glyph after the text uses them unswapped, so <code>GFX 95 22</code> alone gives the
+underscore-in-text-colour of the PC, HTML and ZX interpreters. Any
+component set with 24 or 25 replaces the window-derived one wherever the
+cursor draws. A tile cell holds one glyph, so on a character the glyph
+is never drawn over it; the character shows in the cursor colours
+instead. In an upper-charset window (<code>MODE 1</code> or <code>#g</code>) the character
+under the cursor is shown shifted, as it was typed.</p>
+<p>Paper 25 takes 227 too, for a cursor that is transparent over a
+picture the same way <code>PAPER 227</code> is - but it only floats visibly over
+the art when the text layer is on top (<code>GFX 1 17</code>, see
+<a href="#layer-order-and-text-width">Layer order and text width</a>);
+with the default picture-on-top order the picture covers it.</p>
+<p>The typed line wraps inside the input window and is capped to what the
+window can hold from the prompt, leaving a cell for the cursor: a
+one-row window 80 wide with the prompt in column 0 accepts 78
+characters, then ignores further keys. A recalled line is cut to the
+same length.</p>
+<p><code>QUIT</code> and <code>END</code> draw the same cursor while they wait for a reply. Each
+prints its question, then system message 33 on the same line, and the
+reply is typed straight after it with the cursor in the shape, blink
+and colours set here. DELETE removes the last character typed; there is
+no cursor left, so the cursor is only ever drawn after the text.</p>
+</main>
+</body>
+</html>

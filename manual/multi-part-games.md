@@ -61,7 +61,7 @@ not there:
 
 - location art (the whole extension probe runs under `PART<n>\`, then
   again in `DATA\` if that whole pass misses) - see
-  [Graphics](graphics.md)
+  [Pictures](pictures.md)
 - `NNN.WAV` samples, and numbered `NNN.AYS` / `NNN.AKY` songs, and
   `GAME.SFB` - see [Audio](audio.md)
 - `NNN.VID` videos - see [Video](video.md)

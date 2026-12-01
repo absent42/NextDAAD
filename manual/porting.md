@@ -57,7 +57,7 @@ channel; the Next's palette holds three, so red, green and blue given as
 255 is the reserved transparent entry: `GFX n 9` ignores it, and a colour
 that would make an entry transparent is nudged one green step, exactly
 as the picture loader does. See [Colour cycling and palette
-entries](graphics.md#colour-cycling-and-palette-entries).
+entries](picture-effects.md#colour-cycling-and-palette-entries).
 
 ### Colour cycling counts frames, not milliseconds
 
@@ -73,7 +73,7 @@ running), and a last index of 255 is treated as 254.
 *Settled.* Subs 7, 8 and 15 mean something different here. On Atari ST, 7 and 8
 select the text write target, and on CPC and C64, 15 is `XSPLITSCR`.
 Here 7 clears both Layer 2 surfaces, and 8 and 15 set the position of
-the next `DISPLAY 0` (see [Positioned pictures](graphics.md#positioned-pictures)).
+the next `DISPLAY 0` (see [Positioned pictures](pictures.md#positioned-pictures)).
 A game ported with those calls should drop them, or follow them with
 `GFX n 27`. Sub 16, their neighbour, installs a font - see
 [Fonts](fonts.md).
@@ -116,7 +116,7 @@ practice.
 ### `INK`, `PAPER` and `BORDER` reach the full Next palette
 
 *Settled.* Values 16 to 255 select the standard Next colour of that number - see
-[Colours](colours.md) for what the
+[Colours](screen-and-text.md#colours) for what the
 numbers mean. This is a NextDAAD extension: jDAAD folds all three
 condacts modulo 16, so the `INK 224` that gives full red here gives
 `INK 0` there. The extension is deliberate and one-way - a game that

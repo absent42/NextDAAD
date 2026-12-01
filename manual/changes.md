@@ -292,7 +292,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   If your game relied on a switch to go back to white on black, issue
   `INK 7`, `PAPER 0` and `MODE 0` in each window you styled before the
   switch - the screen then clears black. See
-  [40-column games](graphics.md#40-column-games).
+  [40-column games](screen-and-text.md#40-column-games).
 - **No version stamp at boot.** The interpreter no longer prints its
   version number and pauses for a second before the game starts; boot
   goes straight to the title, intro or first location.
@@ -315,7 +315,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
 - **Parser cursor.** `GFX n 22` to `26` choose the cursor's glyph,
   blink and colours; the default inverse block is unchanged. Typing
   past what the input window can hold is now ignored instead of
-  moving the line's start off the window. See [Graphics](graphics.md#parser-cursor).
+  moving the line's start off the window. See [Graphics](screen-and-text.md#parser-cursor).
 - **Process tables above 127.** `PROCESS n` and `REDO` now reach tables
   128 to 254. Before, a table number above 127 silently ran table
   n minus 128.
@@ -416,7 +416,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   and `GFX n 9` and `10` set and read one entry through flags. A cycle
   survives `RESTART` and video playback, stops on `LOAD`/`RAMLOAD`. See
   [Colour cycling and palette
-  entries](graphics.md#colour-cycling-and-palette-entries).
+  entries](picture-effects.md#colour-cycling-and-palette-entries).
 - **The `#int` hook is suspended from a clip's arm point to its
   teardown.** Hook code no longer needs to poll `SVC_BUSY` bit 0 to
   keep a clip safe; a clip's own palette streaming is now protected by
@@ -497,8 +497,8 @@ game behaves, how it builds, or what the kit gives you, it is here.
   144 in both widths, because graphics remain available at either
   width. The whole authoring pattern, including the Layer 2
   hole-cutting arithmetic at the new width, is in
-  [40-column games](graphics.md#40-column-games); the sub-command is
-  in the [GFX reference](graphics.md#gfx-sub-commands). `MOUSE 3`
+  [40-column games](screen-and-text.md#40-column-games); the sub-command is
+  in the [GFX reference](screen-and-text.md#layer-order-and-text-width). `MOUSE 3`
   (`GETMS`)'s reported column clamps to 0-39 in 40-column mode instead
   of 0-79 - see [Mouse](mouse.md#mouse-sub-commands).
 - **NDRC v0.2.1`-cols=40` or `-cols=80`** sets the compiler's exported
@@ -552,8 +552,8 @@ game behaves, how it builds, or what the kit gives you, it is here.
   in the order you chose. `BORDER 227` stays an ordinary magenta - the
   border is final output and has no transparency to trigger. The whole
   recipe, including keeping text readable over busy art, is in
-  [Text over a picture](graphics.md#text-over-a-picture); the
-  sub-command is in the [GFX reference](graphics.md#gfx-sub-commands).
+  [Text over a picture](screen-and-text.md#text-over-a-picture); the
+  sub-command is in the [GFX reference](screen-and-text.md#layer-order-and-text-width).
 - **`PAPER 11` and `INK 11` render bright magenta now, instead of
   punching holes.** Classic colour 11's hardware value happens to be
   the reserved transparency colour, so until now `PAPER 11` opened a
@@ -638,7 +638,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   picture cannot leave drawing stuck in the buffer. `EXTERN 0 43`
   blocks until the running fade finishes, replacing a flag-poll loop.
   The exact sequence is in the fade example's README and the
-  [GFX reference](graphics.md#gfx-sub-commands). The example's prebuilt
+  [GFX reference](screen-and-text.md#layer-order-and-text-width). The example's prebuilt
   `GAME.XBN` is rebuilt again - copy it over yours.
 - **Fixed: the fade example did not put a picture's colours back
   exactly.** Fading out and back left a slight colour cast - on a
@@ -737,7 +737,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   not just 0 to 15. 0 to 15 are the classic Spectrum colours, unchanged;
   16 to 255 are the standard Next colour of that number, the same
   `RRRGGGBB` convention used for Layer 2 artwork. See
-  [Colours](colours.md) for the arithmetic and worked examples.
+  [Colours](screen-and-text.md#colours) for the arithmetic and worked examples.
 - `PAPER 8-15` now renders bright rather than folding to the dim hue,
   matching the Spectrum's own `BRIGHT` semantics more closely. A game
   that used those values expecting the old dim fold will look different.
@@ -810,7 +810,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   contents are spread across the pages that own each subject:
   `SETUP.md` across [Getting started](getting-started.md),
   [Graphics](graphics.md), [Audio](audio.md), [Video](video.md),
-  [Fonts](fonts.md), [Mouse](mouse.md), [Colours](colours.md),
+  [Fonts](fonts.md), [Mouse](mouse.md), [Colours](screen-and-text.md#colours),
   [Multi-part games](multi-part-games.md),
   [DAAD V3](daad-v3.md), [Limits](reference/limits.md) and
   [Video delivery](reference/video-delivery.md); `DIVERGENCES.md` across

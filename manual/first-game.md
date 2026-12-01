@@ -32,7 +32,7 @@ Everything the build reads for a game is inside its game folder:
 - **`<GAME>.CFG`** - this game's own settings (see
   [Configuration](configuration.md)). Optional.
 - **`IMAGES\`** - location pictures as `001.png`, `002.png` and so on,
-  plus `DAAD.png` for a title screen. See [Graphics](graphics.md) for
+  plus `DAAD.png` for a title screen. See [Pictures](pictures.md) for
   the art rules.
 - **`AUDIO\`** - Arkos `.aks` music and effects, and `.wav` samples. See
   [Audio](audio.md).

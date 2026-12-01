@@ -1,7 +1,7 @@
 # Loader intro
 
 A slideshow with music that plays before your game starts, in its own
-program. It is an alternative to the [title screen](graphics.md#title-screens),
+program. It is an alternative to the [title screen](pictures.md#title-screens),
 not a replacement: a game can ship either, both or neither.
 
 ## What you get
@@ -49,7 +49,7 @@ again.
 
 One statement per line. Keywords in any case; `;` starts a comment. Times
 are seconds with one decimal place. Colours are the same 0 to 255 numbers
-as [INK and PAPER](colours.md). File names are relative to your game folder,
+as [INK and PAPER](screen-and-text.md#colours). File names are relative to your game folder,
 so `IMAGES\` art and `AUDIO\` songs can be reused; an `INTRO\` folder is a
 good home for anything that belongs only to the show.
 
@@ -82,7 +82,7 @@ SLIDE picture IN transition [time] HOLD KEY
 ```
 
 `picture` is a PNG of exactly 320x256 or 256x192 with the
-[location art rules](graphics.md#what-the-art-must-be), or an already
+[location art rules](pictures.md#what-the-art-must-be), or an already
 converted NX2 or NXI. `IN` says how the slide arrives:
 
 | Transition | What happens |
