@@ -5,8 +5,10 @@ game behaves, how it builds, or what the kit gives you, it is here.
 
 ## Unreleased
 
-- **The manual is reorganised.** Each fact now has one home, and new
-  reference pages gather what was spread across many:
+- **The manual is reorganised.** It starts at
+  [Introduction](introduction.md) (`docs\introduction.html`). Each fact
+  now has one home, and new reference pages gather what was spread
+  across many:
   [Condacts on the Next](reference/condacts.md) (every `GFX`, `SFX`,
   `MOUSE` and `EXTERN` value), [Flags](reference/flags.md),
   [What survives what](reference/persistence.md),

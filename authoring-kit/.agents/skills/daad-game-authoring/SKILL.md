@@ -137,5 +137,5 @@ Load the one the work needs.
   compile line, build and runtime error messages.
 - `references/pitfalls.md` - symptoms and the rule behind each.
 
-The manual: `docs\index.html` in the kit root. For an extern of your own,
+The manual: `docs\introduction.html` in the kit root. For an extern of your own,
 the `xbn-extern-authoring` skill beside this one.
