@@ -30,6 +30,7 @@
 #   -SfxLong             sd\SFXLONG\   tests\sfxlong.dsf
 #   -Sfx2                sd\SFX2\      tests\sfx2.dsf
 #   -SfxSt               sd\SFXST\     tests\sfxst.dsf
+#   -SfxPart             sd\SFXPART\   tests\sfxparta.dsf + sfxpartb.dsf (GAME2.DDB, PART2\ samples)
 #   -AysReg              sd\AYSREG\    tests\aysreg.dsf
 #   -L2Holes             sd\L2HOLES\   tests\l2holes.dsf
 #   -L2Pos               sd\L2POS\     tests\l2pos.dsf    (-L2PosWide: the 320x256 set)
@@ -503,7 +504,7 @@
 #              non-zero. Independent of every other switch, touches
 #              neither sd\ nor the DAAD toolchain. Slow (real ffmpeg
 #              encodes) - not part of the default no-switch run.
-param([switch]$Suite, [switch]$Err4, [switch]$GMode, [switch]$FontSw, [switch]$Txt40, [switch]$Accent, [switch]$Palette, [switch]$Sprites, [switch]$SprAud, [switch]$Cycle, [switch]$Cursor, [switch]$KbLog, [switch]$V3, [switch]$Rab, [switch]$UU, [switch]$Gfx256, [switch]$GfxZx0, [switch]$Aud, [switch]$AudLad, [switch]$SfxDi, [switch]$SfxLong, [switch]$Sfx2, [switch]$SfxSt, [switch]$AysReg, [switch]$L2Holes, [switch]$L2Pos, [switch]$L2PosWide, [switch]$TmOver, [switch]$TileSlack, [switch]$Title, [switch]$Part, [switch]$Font, [switch]$Vid, [switch]$VidLong, [switch]$VidRawBench, [switch]$VidRaw, [switch]$VidSparse, [switch]$VidShape, [switch]$NxBench, [switch]$Nxv2Test, [switch]$Uto, [switch]$UtoV3, [switch]$BigDdb, [switch]$BigDdbTok, [switch]$DrcDiff, [switch]$Xbn, [ValidateSet('', 'magic', 'ver', 'rsv', 'line', 'shorthdr', 'size', 'trunc')][string]$XbnBad = '', [switch]$XbnNoBin, [switch]$XbnTicker, [switch]$XbnFade, [switch]$XbnAll, [switch]$XbnHints, [switch]$XbnClock, [switch]$XbnTool, [switch]$XbnTrans, [switch]$Intro, [switch]$Text2, [switch]$Text2Ctl, [switch]$Text2Wide, [switch]$Text2Bad, [switch]$Text2WideCtl, [switch]$Text2Nest, [switch]$Text2NestCtl, [switch]$Text2Xmb, [switch]$Text2XmbPart, [switch]$Text2XmbFp, [switch]$Text2Region, [switch]$Text2RegionCtl, [switch]$Text2RegionPart, [switch]$Text2RegionBad, [ValidateSet('aky', 'ays', 'pcm', 'ndr', 'none')][string]$IntroMusic = 'aky', [switch]$Full, [switch]$Plan)
+param([switch]$Suite, [switch]$Err4, [switch]$GMode, [switch]$FontSw, [switch]$Txt40, [switch]$Accent, [switch]$Palette, [switch]$Sprites, [switch]$SprAud, [switch]$Cycle, [switch]$Cursor, [switch]$KbLog, [switch]$V3, [switch]$Rab, [switch]$UU, [switch]$Gfx256, [switch]$GfxZx0, [switch]$Aud, [switch]$AudLad, [switch]$SfxDi, [switch]$SfxLong, [switch]$Sfx2, [switch]$SfxSt, [switch]$SfxPart,[switch]$AysReg, [switch]$L2Holes, [switch]$L2Pos, [switch]$L2PosWide, [switch]$TmOver, [switch]$TileSlack, [switch]$Title, [switch]$Part, [switch]$Font, [switch]$Vid, [switch]$VidLong, [switch]$VidRawBench, [switch]$VidRaw, [switch]$VidSparse, [switch]$VidShape, [switch]$NxBench, [switch]$Nxv2Test, [switch]$Uto, [switch]$UtoV3, [switch]$BigDdb, [switch]$BigDdbTok, [switch]$DrcDiff, [switch]$Xbn, [ValidateSet('', 'magic', 'ver', 'rsv', 'line', 'shorthdr', 'size', 'trunc')][string]$XbnBad = '', [switch]$XbnNoBin, [switch]$XbnTicker, [switch]$XbnFade, [switch]$XbnAll, [switch]$XbnHints, [switch]$XbnClock, [switch]$XbnTool, [switch]$XbnTrans, [switch]$Intro, [switch]$Text2, [switch]$Text2Ctl, [switch]$Text2Wide, [switch]$Text2Bad, [switch]$Text2WideCtl, [switch]$Text2Nest, [switch]$Text2NestCtl, [switch]$Text2Xmb, [switch]$Text2XmbPart, [switch]$Text2XmbFp, [switch]$Text2Region, [switch]$Text2RegionCtl, [switch]$Text2RegionPart, [switch]$Text2RegionBad, [ValidateSet('aky', 'ays', 'pcm', 'ndr', 'none')][string]$IntroMusic = 'aky', [switch]$Full, [switch]$Plan)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 # True when a CSpect mounts sd\ (or a folder under it) via -mmc=. No -mmc is false; a relative,
@@ -555,7 +556,7 @@ $sd = Join-Path $root 'sd'
 if ($PSBoundParameters.ContainsKey('IntroMusic') -and -not $Intro) {
     $otherLegSwitches = @(
         'Vid', 'VidLong', 'VidRawBench', 'VidRaw', 'VidSparse', 'VidShape', 'NxBench', 'Suite', 'Err4', 'GMode', 'V3', 'Rab', 'UU',
-        'Part', 'AudLad', 'SfxDi', 'SfxLong', 'Sfx2', 'SfxSt', 'AysReg', 'L2Holes', 'L2Pos', 'L2PosWide', 'TmOver',
+        'Part', 'AudLad', 'SfxDi', 'SfxLong', 'Sfx2', 'SfxSt', 'SfxPart', 'AysReg', 'L2Holes', 'L2Pos', 'L2PosWide', 'TmOver',
         'TileSlack', 'Uto', 'UtoV3', 'FontSw', 'Txt40', 'Accent', 'Palette',
         'Sprites', 'SprAud', 'BigDdb', 'BigDdbTok', 'Xbn', 'Text2', 'Text2Ctl', 'Text2Wide', 'Text2Bad',
         'Text2WideCtl', 'Text2Nest', 'Text2NestCtl', 'Text2Xmb', 'Text2XmbPart', 'Text2XmbFp',
@@ -591,6 +592,7 @@ if ($SfxDi)            { $legName = 'SFXDI' }
 if ($SfxLong)          { $legName = 'SFXLONG' }
 if ($Sfx2)             { $legName = 'SFX2' }
 if ($SfxSt)           { $legName = 'SFXST' }
+if ($SfxPart)          { $legName = 'SFXPART' }
 if ($AysReg)           { $legName = 'AYSREG' }
 if ($L2Holes)          { $legName = 'L2HOLES' }
 if ($L2Pos -or $L2PosWide) { $legName = 'L2POS' }
@@ -642,7 +644,7 @@ function Reset-LegDir {
     # sd\ itself, sd\L2DMA\, or anything outside sd\).
     param([string]$Name)
     $known = @('TEMPLATE', 'VID', 'VIDRAW', 'VIDRAW2', 'VIDSP', 'VIDSHP', 'NXBENCH', 'SUITE', 'ERR4', 'GMODE',
-               'V3', 'RAB', 'UU', 'PART', 'AUDLAD', 'SFXDI', 'SFXLONG', 'SFX2', 'SFXST', 'AYSREG',
+               'V3', 'RAB', 'UU', 'PART', 'AUDLAD', 'SFXDI', 'SFXLONG', 'SFX2', 'SFXST', 'SFXPART', 'AYSREG',
                'L2HOLES', 'L2POS', 'TMOVER', 'TILESLK', 'UTO', 'UTOV3', 'FONTSW', 'TXT40', 'ACCENT',
                'PALETTE', 'SPRITES', 'SPRAUD', 'CYCLE', 'CURSOR', 'KBLOG', 'BIGDDB', 'BIGDDBT', 'XBN', 'INTRO', 'TEXT2', 'TEXT2C', 'TEXT2W', 'TEXT2BAD',
                'TEXT2WC', 'TEXT2N', 'TEXT2NC', 'TEXT2X', 'TEXT2X2', 'TEXT2X3',
@@ -1634,6 +1636,8 @@ function Assert-ManualIndexed {
     $index = Get-Content $indexPath -Raw
     foreach ($md in Get-ChildItem $src -Recurse -Filter *.md) {
         if ($md.Name -eq 'introduction.md') { continue }
+        # A moved-page stub keeps an old address working; the index links its new home.
+        if ((Get-Content -LiteralPath $md.FullName -Raw) -match '(?m)^This page has moved') { continue }
         $rel = ($md.FullName.Substring($src.Length + 1) -replace '\\', '/')
         if ($index -notmatch [regex]::Escape($rel)) {
             throw "manual: $rel is not linked from introduction.md - add it or nobody will find it"
@@ -6984,6 +6988,77 @@ if ($Sfx2) {
     $sfx2Active = $true
 }
 
+$sfxPartActive = $false
+if ($SfxPart) {
+    # Per-part sample fixture: a channel's cached sample number must load
+    # the new part's PART2\NNN.WAV after a switch. Part 1 tones are 220 Hz,
+    # part 2's 880 Hz, so a replayed part 1 sample is audible.
+    # CSpect-lock: see header.
+    if (Test-SdCSpect) {
+        throw "CSpect is running - close it before staging (locked sd\ files cause a partial fixture)"
+    }
+    New-Item -ItemType Directory -Force "$leg\PART2" | Out-Null
+    foreach ($p in @(@{ dsf = 'sfxparta.dsf'; name = 'NDSFXPA'; out = 'sfxparta.ddb'; dest = 'GAME.DDB' },
+                     @{ dsf = 'sfxpartb.dsf'; name = 'NDSFXPB'; out = 'sfxpartb.ddb'; dest = 'GAME2.DDB' })) {
+        $w = Join-Path $root "tests\out\$($p.name.ToLowerInvariant())-work"
+        Remove-Item $w -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force $w | Out-Null
+        Copy-Item "$PSScriptRoot\$($p.dsf)" "$w\$($p.name).DSF" -Force
+        Push-Location $w
+        try {
+            & $ndrc @drcTarget EN "$($p.name).DSF" "$($p.name).DDB" -v3 -auto-tokens
+            if ($LASTEXITCODE -ne 0) { throw "ndrc failed ($($p.dsf))" }
+            Copy-Item "$($p.name).DDB" "$root\tests\out\$($p.out)" -Force
+            Copy-Item "$($p.name).DDB" "$leg\$($p.dest)" -Force
+        }
+        finally { Pop-Location }
+    }
+    # Compiled condacts as authored (SFX 18, EXTERN 61; three bytes each).
+    $paBytes = [System.IO.File]::ReadAllBytes("$root\tests\out\sfxparta.ddb")
+    $pbBytes = [System.IO.File]::ReadAllBytes("$root\tests\out\sfxpartb.ddb")
+    foreach ($c in @(@{ d = $paBytes; f = 'sfxparta'; n = 'SFX 1 1'; b = [byte[]]@(18, 1, 1) },
+                     @{ d = $paBytes; f = 'sfxparta'; n = 'SFX 3 13'; b = [byte[]]@(18, 3, 13) },
+                     @{ d = $paBytes; f = 'sfxparta'; n = 'SFX 2 2'; b = [byte[]]@(18, 2, 2) },
+                     @{ d = $paBytes; f = 'sfxparta'; n = 'SFX 0 5'; b = [byte[]]@(18, 0, 5) },
+                     @{ d = $paBytes; f = 'sfxparta'; n = 'EXTERN 2 4'; b = [byte[]]@(61, 2, 4) },
+                     @{ d = $pbBytes; f = 'sfxpartb'; n = 'SFX 1 1'; b = [byte[]]@(18, 1, 1) },
+                     @{ d = $pbBytes; f = 'sfxpartb'; n = 'SFX 3 13'; b = [byte[]]@(18, 3, 13) },
+                     @{ d = $pbBytes; f = 'sfxpartb'; n = 'SFX 2 2'; b = [byte[]]@(18, 2, 2) },
+                     @{ d = $pbBytes; f = 'sfxpartb'; n = 'SFX 0 5'; b = [byte[]]@(18, 0, 5) },
+                     @{ d = $pbBytes; f = 'sfxpartb'; n = 'SFX 1 9'; b = [byte[]]@(18, 1, 9) },
+                     @{ d = $pbBytes; f = 'sfxpartb'; n = 'EXTERN 1 4'; b = [byte[]]@(61, 1, 4) })) {
+        if ($c.d[0] -ne 3) { throw "$($c.f): DDB header version byte is $($c.d[0]), expected 3 (-v3)" }
+        if ((Find-ByteRuns $c.d $c.b).Count -ne 1) {
+            throw "$($c.f): '$($c.n)' not present exactly once in tests\out\$($c.f).ddb - DRC did not emit the authored condact"
+        }
+    }
+    "sfxparta.ddb / sfxpartb.ddb: v3, SFX 1 1 / 3 13 / 2 2 / 0 5 and EXTERN 2 4 / 1 4, SFX 1 9 each present once"
+    # 001 fits SFX_WIN_BYTES (24576, COMPLETE), 003 does not (STREAMING).
+    $partSpecs = @(
+        @{ dest = '001.WAV'; hz = 220.0; len = 16000; path = "$root\tests\out\sfxpart_r1.wav" },
+        @{ dest = '002.WAV'; hz = 440.0; len = 16000; path = "$root\tests\out\sfxpart_r2.wav" },
+        @{ dest = '003.WAV'; hz = 220.0; len = 48000; path = "$root\tests\out\sfxpart_r3.wav" },
+        @{ dest = 'PART2\001.WAV'; hz = 880.0; len = 16000; path = "$root\tests\out\sfxpart_p1.wav" },
+        @{ dest = 'PART2\003.WAV'; hz = 880.0; len = 48000; path = "$root\tests\out\sfxpart_p3.wav" }
+    )
+    foreach ($spec in $partSpecs) {
+        $wb = New-SfxLongWav -Rate 16000 -ToneHz $spec.hz -PayloadBytes $spec.len
+        [System.IO.File]::WriteAllBytes($spec.path, $wb)
+        if ([System.BitConverter]::ToUInt16($wb, 22) -ne 1 -or [System.BitConverter]::ToUInt16($wb, 34) -ne 8) {
+            throw "$($spec.path) is not mono 8-bit - aud_load_wav would reject it"
+        }
+        $want = if ($spec.len -gt 24576) { 'STREAMING' } else { 'COMPLETE' }
+        $arm = if ($wb.Length -gt 24576) { 'STREAMING' } else { 'COMPLETE' }
+        if ($arm -ne $want) { throw "sfxpart: $($spec.dest) ($($wb.Length) bytes) takes the $arm arm, expected $want" }
+        Copy-Item $spec.path "$leg\$($spec.dest)" -Force
+        "staged $($spec.path) -> sd\$legName\$($spec.dest)  $($wb.Length) bytes, 16000 Hz mono 8-bit, $($spec.hz) Hz, $arm arm"
+    }
+    # The kit's starter clip is in the current video format.
+    Copy-Item "$root\authoring-kit\STARTER\VIDEO\001.vid" "$leg\001.VID" -Force
+    "staged authoring-kit\STARTER\VIDEO\001.vid -> sd\$legName\001.VID  $((Get-Item "$leg\001.VID").Length) bytes (CLIP verb)"
+    $sfxPartActive = $true
+}
+
 $sfxStActive = $false
 if ($SfxSt) {
     # Stereo sample, volume and pan fixture. Makes tests\sfxst.dsf the
@@ -8031,6 +8106,7 @@ elseif ($sfxDiActive) { "active: sfxdi (sampled-SFX DI-exposure ear fixture)" }
 elseif ($sfxLongActive) { "active: sfxlong (SD-streamed sampled-effect wire fixture - SP18 item 7 Task 7)" }
 elseif ($sfx2Active) { "active: sfx2 (two-channel sampled-effect API fixture - SP18 item 7 Task 12)" }
 elseif ($sfxStActive) { "active: sfxst (stereo sample, volume and pan fixture)" }
+elseif ($sfxPartActive) { "active: sfxpart part 1 of 2 (per-part samples - GAME2.DDB, PART2\001.WAV + 003.WAV also staged)" }
 elseif ($aysRegActive) { "active: aysreg (AYS stream register-loss fixture)" }
 elseif ($l2holesActive) { "active: l2holes (Layer 2 transparency / punch-out fixture)" }
 elseif ($l2posActive) { "active: l2pos (positioned pictures fixture, mode $l2posMode set$(if ($GfxZx0) { ', ZX0' }))" }

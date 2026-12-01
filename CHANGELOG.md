@@ -114,6 +114,10 @@ All notable changes to NextDAAD are recorded here.
   there instead of on the next line. The cursor follows `GFX n 22` to
   `26` (glyph, blink, colours) like the input line's. DELETE removes the
   last character of the reply; it used to type a `0`.
+- **Fix: a sample number replayed the previous part's sound.** After a
+  part switch or a cross-part `LOAD`, `SFX n` of a number the last part
+  had played reused that part's sample instead of the new part's own
+  `PART<n>\NNN.WAV`. Each part now loads its own.
 
 ## v0.13.0 - 30/10/2026
 

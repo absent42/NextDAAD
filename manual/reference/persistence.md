@@ -14,15 +14,15 @@ game over.
 | Objects | Kept | Restored from the save | Restored from the save | Locations carried by number (2) | Kept | Reset to the game's start values | Start values |
 | Layer order (`GFX n 17`) | Kept | Kept | Kept | Kept | Kept | Kept | Picture on top |
 | Text width (`GFX n 18`) | Kept | Kept | Kept | Kept | Kept | Kept | 80 columns |
-| Parser cursor (`GFX n 22`-`26`) | Kept | Kept (not saved) | Kept (not saved) | Kept | ? | Kept | Default block |
+| Parser cursor (`GFX n 22`-`26`) | Kept | Kept (not saved) | Kept (not saved) | Kept | Kept | Kept | Default block |
 | Position override (`GFX n 8`, `15`) | Kept | Kept | Kept | Kept | Kept | Kept | None |
 | Buffer mode (`GFX n 4`) | Closed | Closed | Closed | Closed | Close it first (3) | Closed | Off |
 | Colour cycle (`GFX n 11`) | Kept | Stopped | Stopped | Stopped | Paused, then resumed | Stopped | None |
 | Sprite sets | Kept | Stopped | Stopped | Stopped | Stopped (4) | Stopped | None |
 | Music | Kept playing | Kept playing | Kept playing | Kept playing | Paused, then resumed | Kept playing | The theme, if the game has one |
-| Samples, channel reservations, volume and pan | Kept | Kept | ? | ? | See (5) | Kept | None; full volume, centre |
-| Font | Kept | Kept | Base font re-probed (6) | Base font re-probed (6) | ? | Kept | `FONT.CHR`, or built-in |
-| Pointer shape | Kept | Kept | Base shape re-probed (6) | Base shape re-probed (6) | ? | Kept | `POINTER.SPR`, or the arrow |
+| Samples, channel reservations, volume and pan | Kept | Kept | Kept (8) | Kept (8) | See (5) | Kept | None; full volume, centre |
+| Font | Kept | Kept | Base font re-probed (6) | Base font re-probed (6) | Kept | Kept | `FONT.CHR`, or built-in |
+| Pointer shape | Kept | Kept | Base shape re-probed (6) | Base shape re-probed (6) | Kept | Kept | `POINTER.SPR`, or the arrow |
 | Extern bank memory and arming | Kept | Kept, not restored (7) | Kept, not restored | Kept | Kept | Kept | Loaded fresh, nothing armed |
 | Extern state area | Kept | Restored from the save | Restored from the save | Kept | Kept | Kept | Zeroed |
 
@@ -53,6 +53,10 @@ Notes:
    kept there no longer agrees with the restored flags. Keep anything
    that must agree in a flag or in the extern state area. See
    [Externs](../externs.md#save-and-load).
+8. A sample that is playing when the part changes plays on. The next
+   `SFX` of a sample number loads it for the new part (`PART<n>\` first,
+   then `DATA\`), even if that number was playing a moment before. See
+   [Multi-part games](../multi-part-games.md#shadowed-assets).
 
 Other things that end state:
 

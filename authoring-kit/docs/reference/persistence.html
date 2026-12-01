@@ -75,7 +75,7 @@ game over.</p>
 <td>Kept (not saved)</td>
 <td>Kept (not saved)</td>
 <td>Kept</td>
-<td>?</td>
+<td>Kept</td>
 <td>Kept</td>
 <td>Default block</td>
 </tr>
@@ -133,8 +133,8 @@ game over.</p>
 <td>Samples, channel reservations, volume and pan</td>
 <td>Kept</td>
 <td>Kept</td>
-<td>?</td>
-<td>?</td>
+<td>Kept (8)</td>
+<td>Kept (8)</td>
 <td>See (5)</td>
 <td>Kept</td>
 <td>None; full volume, centre</td>
@@ -145,7 +145,7 @@ game over.</p>
 <td>Kept</td>
 <td>Base font re-probed (6)</td>
 <td>Base font re-probed (6)</td>
-<td>?</td>
+<td>Kept</td>
 <td>Kept</td>
 <td><code>FONT.CHR</code>, or built-in</td>
 </tr>
@@ -155,7 +155,7 @@ game over.</p>
 <td>Kept</td>
 <td>Base shape re-probed (6)</td>
 <td>Base shape re-probed (6)</td>
-<td>?</td>
+<td>Kept</td>
 <td>Kept</td>
 <td><code>POINTER.SPR</code>, or the arrow</td>
 </tr>
@@ -208,6 +208,10 @@ game over.</p>
    kept there no longer agrees with the restored flags. Keep anything
    that must agree in a flag or in the extern state area. See
    <a href="../externs.html#save-and-load">Externs</a>.</li>
+<li>A sample that is playing when the part changes plays on. The next
+   <code>SFX</code> of a sample number loads it for the new part (<code>PART&lt;n&gt;\</code> first,
+   then <code>DATA\</code>), even if that number was playing a moment before. See
+   <a href="../multi-part-games.html#shadowed-assets">Multi-part games</a>.</li>
 </ol>
 <p>Other things that end state:</p>
 <ul>

@@ -120,6 +120,11 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   played the loop once, because the second condact overwrote the first
   one's loop flag before the start had been taken. The flag is now kept
   until the earlier start has gone.</li>
+<li><strong>Fix: a sample number replayed the previous part's sound.</strong> After a
+  part switch or a cross-part <code>LOAD</code>, <code>SFX n</code> of a number the last part
+  had played reused that part's sample instead of the new part's own
+  <code>PART&lt;n&gt;\NNN.WAV</code>. Each part now loads its own. See
+  <a href="reference/persistence.html">What survives what</a>.</li>
 </ul>
 <h2 id="0130-30-october-2026">0.13.0 - 30 October 2026</h2>
 <ul>
