@@ -177,7 +177,7 @@ for a recount.
 
 ### `PUTIN` and `TAKEOUT` space their message differently elsewhere
 
-*May change.* The composite message these condacts print is SM44 (or SM45, or SM52),
+*Settled.* The composite message these condacts print is SM44 (or SM45, or SM52),
 then the container's name, then SM51, with no space inserted anywhere
 by the interpreter - matching both original ZX interpreters. The stock
 DAAD Ready English message table gives SM44/45/52 their own trailing
@@ -406,7 +406,7 @@ old save can bring back a flag 29 of 0, is in
 
 ### Flag 50 holds the `DOALL` location, not the object
 
-*May change.* Flag 50 holds the location a `DOALL` is searching, as on the original
+*Settled.* Flag 50 holds the location a `DOALL` is searching, as on the original
 ZX interpreter, and the object on each pass is in flag 51. jDAAD and
 msx2daad keep the object number in flag 50 instead, and jDAAD saves and
 restores flag 50 around a `PROCESS` call. Read the object from flag

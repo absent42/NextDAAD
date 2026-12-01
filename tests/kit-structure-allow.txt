@@ -20,6 +20,7 @@ exe-literals|lib/vidtune/mainwindow.py|sys.platform
 # lines, not a plain string assignment used elsewhere.
 backslash-literals|lib/fontfmt.ps1|YaffDetect
 backslash-literals|lib/kitconfig.ps1|KitConfigLineRegex
+backslash-literals|lib/video.ps1|$knownVid = '^(VIDASPECT
 
 # numeric sort: keys are colours.Count/f/c (anipack.ps1:129, all ints from
 # array .Count and integer loop counters $f/$c) - no culture sensitivity.

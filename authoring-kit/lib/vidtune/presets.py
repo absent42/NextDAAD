@@ -3,7 +3,7 @@
 Pure logic - no Qt - so the semantics below can be tested without a
 widget. The Qt surface lives in presetrow.py.
 
-CONTENT AUTHORITY is the manual's Video page, section 4 "The presets" -
+CONTENT AUTHORITY is the manual's Video page, section "The presets" -
 `authoring-kit/docs/video.html`. Every option string here is transcribed
 from it; if a preset changes there, this file follows. That page is
 GENERATED, so edit it at its repo source, not in the kit.
@@ -55,7 +55,7 @@ class Route:
     variants: tuple = ()              # the same route at other crops
 
 
-# Transcribed from authoring-kit/docs/video.html section 4. Quiet scene is
+# Transcribed from authoring-kit/docs/video.html "The presets". Quiet scene is
 # the kit defaults plus compressed: applying it is the reset with the
 # route made explicit. Direct shapes, rates and sound forms follow the
 # all-full gate (nxv2enc.allfull_pick_sound, uncompressed_best_fit).

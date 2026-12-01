@@ -127,7 +127,9 @@ $readyVids = @(Get-ChildItem -LiteralPath $videoDir -File -ErrorAction SilentlyC
         $haveNum.ContainsKey('{0:D3}' -f [int]$_.BaseName) -and
         -not ($srcBase.ContainsKey($_.BaseName.ToUpperInvariant()) -and (Test-Path -LiteralPath "$($_.FullName).args" -PathType Leaf)) })
 $dupSources = $false
-foreach ($g in @(@($sources) + $readyVids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+$dupGroups = [System.Collections.Generic.List[object]]@(@($sources) + $readyVids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 })
+$dupGroups.Sort([Comparison[object]]{ param($a, $b) [StringComparer]::Ordinal.Compare($a.Name, $b.Name) })
+foreach ($g in $dupGroups) {
     $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
     [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
     $dupVid = @($g.Group | Where-Object { $_.Extension -ieq '.vid' })

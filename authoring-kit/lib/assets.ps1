@@ -356,7 +356,9 @@ function Invoke-Pictures {
         # Two PNGs for one number are refused, never picked between.
         $numbered = @(Get-KitFiles $images 'png' | Where-Object { $_.Name -ne 'DAAD.png' -and $pointers -notcontains $_.Name -and $_.BaseName -match '\d' })
         $dupPng = $false
-        foreach ($g in @($numbered | Group-Object { '{0:D3}' -f [int][regex]::Match($_.BaseName, '\d+').Value } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+        $dupGroups = [System.Collections.Generic.List[object]]@($numbered | Group-Object { '{0:D3}' -f [int][regex]::Match($_.BaseName, '\d+').Value } | Where-Object { $_.Count -gt 1 })
+        $dupGroups.Sort([Comparison[object]]{ param($a, $b) [StringComparer]::Ordinal.Compare($a.Name, $b.Name) })
+        foreach ($g in $dupGroups) {
             $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
             [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
             $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
@@ -502,7 +504,9 @@ function Invoke-Pictures {
             }
         }
         $dup = $false
-        foreach ($g in @($ready | Group-Object { "$($_.Num) $($_.Ext)" } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+        $dupGroups = [System.Collections.Generic.List[object]]@($ready | Group-Object { "$($_.Num) $($_.Ext)" } | Where-Object { $_.Count -gt 1 })
+        $dupGroups.Sort([Comparison[object]]{ param($a, $b) [StringComparer]::Ordinal.Compare($a.Name, $b.Name) })
+        foreach ($g in $dupGroups) {
             $names = [string[]]@($g.Group | ForEach-Object { $_.File.Name })
             [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
             $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
@@ -669,7 +673,9 @@ function Invoke-Video {
     $vids = @(Get-KitFiles $video 'vid' | Where-Object { $_.BaseName -match '^[0-9]+$' })
     # Two files staged to one NNN.VID are refused, never picked between (as video.ps1's sources).
     $dup = $false
-    foreach ($g in @($vids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+    $dupGroups = [System.Collections.Generic.List[object]]@($vids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 })
+    $dupGroups.Sort([Comparison[object]]{ param($a, $b) [StringComparer]::Ordinal.Compare($a.Name, $b.Name) })
+    foreach ($g in $dupGroups) {
         $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
         [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
         $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
