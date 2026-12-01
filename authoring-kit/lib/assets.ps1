@@ -629,8 +629,18 @@ function Invoke-Video {
         Write-Host '  no VIDEO\ - skipping video cutscenes'
         return
     }
-    foreach ($f in Get-KitFiles $video 'vid') {
-        if ($f.BaseName -notmatch '^[0-9]+$') { continue }
+    $vids = @(Get-KitFiles $video 'vid' | Where-Object { $_.BaseName -match '^[0-9]+$' })
+    # Two files staged to one NNN.VID are refused, never picked between (as video.ps1's sources).
+    $dup = $false
+    foreach ($g in @($vids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+        $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
+        [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
+        $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]
+        Write-Host "ERROR: clip $($g.Name) has more than one source in VIDEO ($list) - keep one of them"
+        $dup = $true
+    }
+    if ($dup) { exit 1 }
+    foreach ($f in $vids) {
         $num = '{0:D3}' -f [int]$f.BaseName
         if (Copy-Staged $f.FullName "$num.VID") { Write-Host "  video $num -> $num.VID" }
     }

@@ -381,11 +381,11 @@ files combine.</p>
 <p><strong>By hand</strong>, for a one-off encode or to cut a clip from a longer source:</p>
 <pre><code>tools\vidtools\videnc.exe source.mp4 VIDEO\001.vid --direct --shape 320x240 --fps 16.67 --start 00:01:12 --duration 8
 </code></pre>
-<p>Keep the source file outside <code>VIDEO\</code> when you do this. The build
-re-encodes any <code>VIDEO\NNN.mp4</code> whose settings it does not recognise, so
-a <code>VIDEO\001.mp4</code> sitting next to your hand-made <code>VIDEO\001.vid</code> will
-overwrite it on the next build. A <code>.vid</code> with no <code>.mp4</code> beside it is
-used exactly as you made it.</p>
+<p>Keep the source file outside <code>VIDEO\</code> when you do this. A
+<code>VIDEO\001.mp4</code> (or <code>1.mp4</code>) next to your hand-made <code>VIDEO\001.vid</code>
+gives clip 001 two sources, and the build stops rather than encode
+over your file. A <code>.vid</code> with no <code>.mp4</code> beside it is used exactly as
+you made it.</p>
 <p><strong>In the tuner.</strong> <code>VIDTUNE.BAT</code> puts the same settings behind a preview
 window and works on the game <code>GAME</code> selects. When you accept an encode
 it saves the matching <code>VIDOPTS_NNN</code> line into that game's
@@ -486,6 +486,10 @@ without a word. Each warning names the line and the file:</p>
 <tr>
 <td><code>ERROR: clip 001 has more than one source in VIDEO (001.mkv and 001.mp4) - keep one of them</code></td>
 <td>Two files in <code>VIDEO</code> give the same clip number, so the build stops rather than pick one. Keep one and move or delete the other.</td>
+</tr>
+<tr>
+<td><code>ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 001.vid) - keep one of them</code></td>
+<td>A <code>.vid</code> you made (one the build did not encode) shares its number with a source, or two <code>.vid</code> files do (<code>001.vid</code> and <code>1.vid</code>). Either would land on the card as <code>001.VID</code>, so the build stops rather than replace or drop one. Keep one and move or delete the other.</td>
 </tr>
 </tbody>
 </table>

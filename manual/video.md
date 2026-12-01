@@ -332,11 +332,11 @@ files combine.
 tools\vidtools\videnc.exe source.mp4 VIDEO\001.vid --direct --shape 320x240 --fps 16.67 --start 00:01:12 --duration 8
 ```
 
-Keep the source file outside `VIDEO\` when you do this. The build
-re-encodes any `VIDEO\NNN.mp4` whose settings it does not recognise, so
-a `VIDEO\001.mp4` sitting next to your hand-made `VIDEO\001.vid` will
-overwrite it on the next build. A `.vid` with no `.mp4` beside it is
-used exactly as you made it.
+Keep the source file outside `VIDEO\` when you do this. A
+`VIDEO\001.mp4` (or `1.mp4`) next to your hand-made `VIDEO\001.vid`
+gives clip 001 two sources, and the build stops rather than encode
+over your file. A `.vid` with no `.mp4` beside it is used exactly as
+you made it.
 
 **In the tuner.** `VIDTUNE.BAT` puts the same settings behind a preview
 window and works on the game `GAME` selects. When you accept an encode
@@ -399,6 +399,7 @@ without a word. Each warning names the line and the file:
 | `warning: VIDFPS is set more than once in MYGAME.CFG; the build uses the last value set, '20'` | The same name twice in one file. Only the last one counts; remove the other. |
 | `warning: VIDOPTS in MYGAME.CFG uses %VIDOPTS%, which the build does not expand - it is read as written, '%VIDOPTS% --prefilter'; write the whole value out on one SET line` | The build reads each value as written and does not expand a `%NAME%` in it, so `SET VIDOPTS=%VIDOPTS% --prefilter` does not add to an earlier `VIDOPTS`. Put all the options on one line. |
 | `ERROR: clip 001 has more than one source in VIDEO (001.mkv and 001.mp4) - keep one of them` | Two files in `VIDEO` give the same clip number, so the build stops rather than pick one. Keep one and move or delete the other. |
+| `ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 001.vid) - keep one of them` | A `.vid` you made (one the build did not encode) shares its number with a source, or two `.vid` files do (`001.vid` and `1.vid`). Either would land on the card as `001.VID`, so the build stops rather than replace or drop one. Keep one and move or delete the other. |
 
 A clip whose options give neither `--compressed` nor `--direct` takes
 the build's rule in section 2. To keep every clip compressed with no

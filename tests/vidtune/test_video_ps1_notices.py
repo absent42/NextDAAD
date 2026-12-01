@@ -1,6 +1,7 @@
 """video.ps1 lines for config the build would otherwise pass over in silence:
 unknown or malformed VID keys, duplicates, per-clip keys with no source,
-VIDPROFILE beside VIDASPECT, two sources for one clip; the cache rule for a
+VIDPROFILE beside VIDASPECT, two sources for one clip (ready-made .vid files too, and
+assets.ps1's staging of them); the cache rule for a
 replaced source; paths with wildcard characters."""
 import os
 import shutil
@@ -165,6 +166,57 @@ def test_one_source_per_clip_has_no_refusal(tmp_path):
     _kit(tmp_path, [], clips=("001", "002"))
     assert duplicate_sources(list_clips(tmp_path)) == []
     assert len(_encodes(_run(tmp_path, {}))) == 2
+    # a source's own encode (same name, sidecar beside it) is not a second source
+    assert duplicate_sources(list_clips(tmp_path)) == []
+    assert _encodes(_run(tmp_path, {})) == []
+
+
+@pytest.mark.parametrize("ready, line", [
+    ("001.vid", "ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 001.vid) - "
+                "keep one of them"),
+    ("1.vid", "ERROR: clip 001 has more than one source in VIDEO (001.mp4 and 1.vid) - "
+              "keep one of them"),
+])
+def test_ready_made_clip_beside_a_source_is_refused(tmp_path, ready, line):
+    # a supplied .vid with no sidecar is never overwritten by the source's encode
+    _kit(tmp_path, [], clips=("001", "002"))
+    mine = tmp_path / "VIDEO" / ready
+    mine.write_bytes(b"MINE")
+    code, out, text = _run_any(tmp_path, {})
+    assert code == 1 and out == [line], text
+    assert mine.read_bytes() == b"MINE"
+    assert duplicate_sources(list_clips(tmp_path)) == [line]
+
+
+def _assets_video(tmp, vids):
+    """(exit code, stripped stdout lines, all output) of assets.ps1 -Stage Video staging the
+    ready-made vids (name -> bytes) from tmp\\VIDEO into tmp\\DATA."""
+    (tmp / "lib").mkdir()
+    for f in ("assets.ps1", "kitplatform.ps1"):
+        shutil.copy(LIB / f, tmp / "lib" / f)
+    (tmp / "VIDEO").mkdir()
+    (tmp / "DATA").mkdir()
+    for name, data in vids.items():
+        (tmp / "VIDEO" / name).write_bytes(data)
+    cmd = (f"& '{tmp / 'lib' / 'assets.ps1'}' -Stage Video -Src '{tmp}' -Data '{tmp / 'DATA'}'; "
+           f"exit $LASTEXITCODE")
+    r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
+                       cwd=tmp, capture_output=True, text=True, timeout=300)
+    return r.returncode, [l.strip() for l in r.stdout.splitlines()], r.stdout + r.stderr
+
+
+def test_two_ready_made_clips_for_one_number_are_refused(tmp_path):
+    code, out, text = _assets_video(tmp_path, {"001.vid": b"A", "1.vid": b"B", "002.vid": b"C"})
+    assert code == 1 and out == ["ERROR: clip 001 has more than one source in VIDEO (001.vid and "
+                                 "1.vid) - keep one of them"], text
+    assert not list((tmp_path / "DATA").iterdir())
+
+
+def test_one_ready_made_clip_per_number_is_staged(tmp_path):
+    code, out, text = _assets_video(tmp_path, {"1.vid": b"A", "002.vid": b"C"})
+    assert code == 0, text
+    assert (tmp_path / "DATA" / "001.VID").read_bytes() == b"A"
+    assert (tmp_path / "DATA" / "002.VID").read_bytes() == b"C"
 
 
 FAILING_VIDENC = (

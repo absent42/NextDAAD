@@ -119,8 +119,15 @@ foreach ($file in $Config) {
 if (-not $sources) { exit 0 }
 
 # Two sources for one clip number are refused, never picked between (kitmodel.duplicate_sources mirrors).
+# A .vid is a source too unless it is a source's own encode (same name, .vid.args beside it).
+$srcBase = @{}
+foreach ($s in $sources) { $srcBase[$s.BaseName.ToUpperInvariant()] = 1 }
+$readyVids = @(Get-ChildItem -LiteralPath $videoDir -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '(?i)\.vid$' -and $_.BaseName -match '^\d+$' -and
+        $haveNum.ContainsKey('{0:D3}' -f [int]$_.BaseName) -and
+        -not ($srcBase.ContainsKey($_.BaseName.ToUpperInvariant()) -and (Test-Path -LiteralPath "$($_.FullName).args" -PathType Leaf)) })
 $dupSources = $false
-foreach ($g in @($sources | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
+foreach ($g in @(@($sources) + $readyVids | Group-Object { '{0:D3}' -f [int]$_.BaseName } | Where-Object { $_.Count -gt 1 } | Sort-Object Name)) {
     $names = [string[]]@($g.Group | ForEach-Object { $_.Name })
     [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
     $list = (@($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1]

@@ -215,10 +215,19 @@ def list_clips(src_root):
 
 
 def duplicate_sources(clips):
-    """video.ps1's refusal lines for a clip number with more than one source."""
+    """video.ps1's refusal lines for a clip number with more than one source; a .vid of a
+    source's number counts unless it is that source's own encode (same name, sidecar)."""
     by_num = {}
+    own = set()
     for c in clips:
         by_num.setdefault(c.num3, []).append(c.mp4.name)
+        if c.sidecar.is_file():
+            own.add(c.vid.name.upper())
+    if clips:
+        for v in sorted(clips[0].mp4.parent.iterdir()):
+            if v.is_file() and v.suffix.lower() == ".vid" and v.stem.isdigit() \
+                    and v.name.upper() not in own and f"{int(v.stem):03d}" in by_num:
+                by_num[f"{int(v.stem):03d}"].append(v.name)
     out = []
     for num, names in sorted(by_num.items()):
         if len(names) > 1:
