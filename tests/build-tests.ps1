@@ -644,7 +644,7 @@ function Reset-LegDir {
     # sd\ itself, sd\L2DMA\, or anything outside sd\).
     param([string]$Name)
     $known = @('TEMPLATE', 'VID', 'VIDRAW', 'VIDRAW2', 'VIDSP', 'VIDSHP', 'NXBENCH', 'SUITE', 'ERR4', 'GMODE',
-               'V3', 'RAB', 'UU', 'PART', 'AUDLAD', 'SFXDI', 'SFXLONG', 'SFX2', 'SFXST', 'AYSREG',
+               'V3', 'RAB', 'UU', 'PART', 'AUDLAD', 'SFXDI', 'SFXLONG', 'SFX2', 'SFXST', 'SFXPART', 'AYSREG',
                'L2HOLES', 'L2POS', 'TMOVER', 'TILESLK', 'UTO', 'UTOV3', 'FONTSW', 'TXT40', 'ACCENT',
                'PALETTE', 'SPRITES', 'SPRAUD', 'CYCLE', 'CURSOR', 'KBLOG', 'BIGDDB', 'BIGDDBT', 'XBN', 'INTRO', 'TEXT2', 'TEXT2C', 'TEXT2W', 'TEXT2BAD',
                'TEXT2WC', 'TEXT2N', 'TEXT2NC', 'TEXT2X', 'TEXT2X2', 'TEXT2X3',
@@ -1636,6 +1636,8 @@ function Assert-ManualIndexed {
     $index = Get-Content $indexPath -Raw
     foreach ($md in Get-ChildItem $src -Recurse -Filter *.md) {
         if ($md.Name -eq 'index.md') { continue }
+        # A moved-page stub keeps an old address working; the index links its new home.
+        if ((Get-Content -LiteralPath $md.FullName -Raw) -match '(?m)^This page has moved') { continue }
         $rel = ($md.FullName.Substring($src.Length + 1) -replace '\\', '/')
         if ($index -notmatch [regex]::Escape($rel)) {
             throw "manual: $rel is not linked from index.md - add it or nobody will find it"
