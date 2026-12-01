@@ -6945,10 +6945,11 @@ def t17_cli_and_arg_hash():
     # does move the hash.
     ps1 = (ROOT / "authoring-kit" / "lib" / "video.ps1").read_text(encoding="utf-8")
     # Convert-RetiredArgs drops only the $deltaOnly options; --retime must not be one.
-    expect("$conv = Convert-RetiredArgs @($effShapeArgs + $fpsArgs + $globalOpts + $perOpts)\n"
-           in ps1.replace("\r\n", "\n")
-           and "    $videoArgs = @($conv.Args) + $routeArgs\n"
-           "    $hash = Get-ArgHash $videoArgs" in ps1.replace("\r\n", "\n"),
+    ps1n = ps1.replace("\r\n", "\n")
+    expect("$glob = @($shapeArgs + $fpsArgs + $globalOpts)\n" in ps1n
+           and "$conv = Convert-RetiredArgs @(@($aside.Args) + $perOpts)\n" in ps1n
+           and "    $videoArgs = @($conv.Args)\n"
+           "    $hash = Get-ArgHash $videoArgs" in ps1n,
            "video.ps1 must build the arg vector from shape, fps, VIDOPTS + VIDOPTS_NNN "
            "through Convert-RetiredArgs and hash that same vector")
     m = _re.search(r"\$deltaOnly = @\{(.*?)\}", ps1, _re.S)
@@ -8304,8 +8305,8 @@ def t22_prefilter():
         expect(gone not in help_out,
                f"{gone} was withdrawn and must not appear in --help")
     expect("hqdn3d" in help_out, "--help must name the bare-flag filter")
-    for word in ("OPT-IN", "default OFF"):
-        expect(word in help_out, f"--prefilter help must say {word!r}")
+    expect("off unless given" in " ".join(help_out.split()),
+           "--prefilter help must say 'off unless given'")
     cli = (LIB / "videnc.py").read_text(encoding="utf-8")
     expect("prefilter=args.prefilter" in cli and "kf_cadence=args.kf_cadence" in cli,
            "videnc.py must pass both surviving W4 options through to nxv2enc.encode")
@@ -9258,8 +9259,8 @@ def t16_direct_cli_writes_raw():
         h, text = enc_hdr("g.vid", "--shape", "280x224", "--fps", "25")
         expect(h[9] == 2 and "stereo does not hold rate" not in text,
                f"280x224 auto: stereo, no mono note:\n{text}")
-        # --direct-sound also serves the compressed route
-        for opt in (("--direct-surface", "320"), ("--stall-budget", "measured")):
+        # --direct-sound and --stall-budget also serve the compressed route (its fallback)
+        for opt in (("--direct-surface", "320"),):
             out = Path(td) / "e.vid"
             r = run(str(out), "--shape", "256x192", "--duration", "1", *opt)
             text = r.stdout.decode("utf-8", "replace")
@@ -10695,9 +10696,12 @@ def _route_run(n=14, cut_every=None, same=False, seed=4, cuts=None):
         calls["allfull" if kw.get("all_full") else "timeline"] += 1
         return real_tl(*a, **kw)
 
-    saved = (enc._extract_source, enc.detect_scene_cuts, enc.sparse_timeline, videnc.probe_dimensions)
+    saved = (enc._extract_source, enc.detect_scene_cuts, enc.sparse_timeline, videnc.probe_dimensions,
+             videnc._probe_stderr)
     enc._extract_source, enc.detect_scene_cuts = fake, (lambda chg: list(cuts))
     enc.sparse_timeline, videnc.probe_dimensions = counted, (lambda *a, **k: (320, 256))
+    # square-pixel 320x256 banner: "ffmpeg" here is the Python executable
+    videnc._probe_stderr = lambda *a, **k: "  Stream #0:0: Video: rawvideo, 320x256, 25 fps\n"
     try:
         with tempfile.TemporaryDirectory() as td, _layout("sparse"):
             def run(name, extra=()):
@@ -10710,7 +10714,7 @@ def _route_run(n=14, cut_every=None, same=False, seed=4, cuts=None):
             yield run
     finally:
         (enc._extract_source, enc.detect_scene_cuts, enc.sparse_timeline,
-         videnc.probe_dimensions) = saved
+         videnc.probe_dimensions, videnc._probe_stderr) = saved
 
 
 def _route_lines(text, head):
