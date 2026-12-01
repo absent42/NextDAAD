@@ -69,36 +69,17 @@ its own; that reads correctly on both original interpreters and on
 NextDAAD.</p>
 <h2 id="flags">Flags</h2>
 <h3 id="flag-50-holds-the-doall-location-not-the-object">Flag 50 holds the <code>DOALL</code> location, not the object</h3>
-<p>As on the original ZX interpreter, flag 50 holds the location a <code>DOALL</code>
-is searching, with 255 already turned into the player's location. It
-is set even when the <code>DOALL</code> finds nothing and keeps its value after
-the loop ends. The loop reads its location back from flag 50 on every
-pass, so writing flag 50 inside the loop moves the rest of the loop to
-that location.</p>
-<p>The object on the current pass is the referenced object: flag 51, with
-its location, weight, container and wearable state and attributes in
-flags 54-59, as after <code>GET</code> or <code>WHATO</code>. Read the object from flag 51,
-which the original ZX interpreter and jDAAD also set on every pass.
-jDAAD and msx2daad keep the object number in flag 50 instead.</p>
-<p>Flag 50 is a plain global. After <code>PROCESS n</code>, where process n ran a
-<code>DOALL</code> of its own, flag 50 holds that <code>DOALL</code>'s location. jDAAD saves
-and restores it around the call. Do not carry a value in flag 50 across
-a <code>PROCESS</code> call.</p>
+<p>Flag 50 holds the location a <code>DOALL</code> is searching, as on the original
+ZX interpreter, and the object on each pass is in flag 51. jDAAD and
+msx2daad keep the object number in flag 50 instead, and jDAAD saves and
+restores flag 50 around a <code>PROCESS</code> call. Read the object from flag
+51, and do not carry a value in flag 50 across a <code>PROCESS</code> call - see
+<a href="reference/flags.html#flag-50-the-doall-location">Flags</a>.</p>
 <h3 id="flags-25-27-and-39-40-are-not-free">Flags 25-27 and 39-40 are not free</h3>
 <p>The DAAD manual lists these flags as unused, and classic games have
-treated them as scratch. NextDAAD uses all five for V3 second-object
-state: flag 25 the second object's number, 26 its container, 27 its
-location, and 39-40 its attribute pair (<code>FLAG_O2NUM</code>/<code>FLAG_O2CON</code>/
-<code>FLAG_O2LOC</code>/<code>FLAG_O2ATT</code> in the interpreter source). A game that
-writes them is writing parser state, and a game that stores its own
-data there will see it overwritten whenever a sentence references a
-second object.</p>
-<p>Keep your own data in flags 64-255 (minus any an extern you ship
-claims). If you are bit-packing booleans with <code>SETAT</code> under the
-default attribute bank, flag 28 is the only byte in that bank the
-interpreter leaves free - and both DAAD Ready's TEST.DSF convention
-and the kit's own STARTER.DSF already claim it, so check before
-building on it.</p>
+treated them as scratch. Here they hold the second object of a
+sentence, so data a game keeps there is overwritten - see
+<a href="reference/flags.html#flags-25-27-and-39-40-the-second-object">Flags</a>.</p>
 <h2 id="externs">Externs</h2>
 <h3 id="extern-and-call-do-not-consume-extra-bytes-from-the-condact-stream">EXTERN and CALL do not consume extra bytes from the condact stream</h3>
 <p>Some classic interpreters let an extern advance past its own condact and

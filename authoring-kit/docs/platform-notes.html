@@ -282,25 +282,11 @@ convertible nouns are converted inside a quoted section exactly as they
 are outside one.</p>
 <h2 id="flags-the-interpreter-publishes">Flags the interpreter publishes</h2>
 <h3 id="flags-29-and-62-describe-this-machine">Flags 29 and 62 describe this machine</h3>
-<ul>
-<li><strong>Flag 29</strong>, the graphics capability byte, reads <strong>129</strong>: bit 7
-  because Layer 2 location graphics exist, bit 0 because the <code>MOUSE</code>
-  condact is implemented. <code>HASAT GMODE</code> is therefore true here, so a
-  period game that gates its picture drawing on <code>HASAT GMODE</code> does draw
-  its pictures. Bit 0 is set whether or not a mouse is plugged in.</li>
-<li><strong>Flag 62</strong>, the screen mode byte, reads <strong>144</strong>: bit 7 for "palette
-  switching is available", bit 4 for "a native machine mode, not one of
-  the original ST or PC values", and the low four bits naming the mode -
-  0 here, for Layer 2 at 256x192 in 256 colours. Test the bit you care
-  about rather than comparing the whole byte against a number; every
-  machine puts a different value in it.</li>
-</ul>
-<p>Both are written once when the game starts and are not rewritten if the
-game switches Layer 2 mode later.</p>
-<p>A save file made before these flags were published carries the old
-values, so an old save restores flag 29 as 0 and takes the no-graphics
-branch of <code>HASAT GMODE</code> until something rewrites it. Start a fresh game
-to pick up the current values.</p>
+<p>Flag 29 reads 129, so <code>HASAT GMODE</code> is true and a period game that
+gates its pictures on it draws them; flag 62 reads 144. Test the bit you
+care about rather than the whole byte. What each bit means, and why an
+old save can bring back a flag 29 of 0, is in
+<a href="reference/flags.html#flags-29-and-62-describe-this-machine">Flags</a>.</p>
 <h2 id="debug-builds">Debug builds</h2>
 <h3 id="a-game-built-with-debug-plays-exactly-like-a-normal-one">A game built with <code>#debug</code> plays exactly like a normal one</h3>
 <p>A <code>DEBUG</code> line in a process entry is compiled into the game as a marker

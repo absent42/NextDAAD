@@ -825,7 +825,8 @@ no service in between - the interpreter simply exposes the memory.</p>
   count, the last object referenced, and so on. Reading one is fine;
   writing one changes engine behaviour, not just your own bookkeeping,
   so treat that range as read-mostly unless you specifically mean to
-  affect the parser. Flags 64-255 are yours to use freely.</li>
+  affect the parser. Flags 64-255 are yours to use freely; the
+  <a href="reference/flags.html#flag-map">flag map</a> shows every owner.</li>
 <li><strong>The object table</strong> sits at <code>XBN_OBJTABLE</code> (<code>$A300</code>, also frozen),
   one six-byte entry per object: location at offset 0, weight and
   container/wearable attribute bits at offset 1, two bytes of extended

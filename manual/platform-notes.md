@@ -347,25 +347,11 @@ are outside one.
 
 ### Flags 29 and 62 describe this machine
 
-- **Flag 29**, the graphics capability byte, reads **129**: bit 7
-  because Layer 2 location graphics exist, bit 0 because the `MOUSE`
-  condact is implemented. `HASAT GMODE` is therefore true here, so a
-  period game that gates its picture drawing on `HASAT GMODE` does draw
-  its pictures. Bit 0 is set whether or not a mouse is plugged in.
-- **Flag 62**, the screen mode byte, reads **144**: bit 7 for "palette
-  switching is available", bit 4 for "a native machine mode, not one of
-  the original ST or PC values", and the low four bits naming the mode -
-  0 here, for Layer 2 at 256x192 in 256 colours. Test the bit you care
-  about rather than comparing the whole byte against a number; every
-  machine puts a different value in it.
-
-Both are written once when the game starts and are not rewritten if the
-game switches Layer 2 mode later.
-
-A save file made before these flags were published carries the old
-values, so an old save restores flag 29 as 0 and takes the no-graphics
-branch of `HASAT GMODE` until something rewrites it. Start a fresh game
-to pick up the current values.
+Flag 29 reads 129, so `HASAT GMODE` is true and a period game that
+gates its pictures on it draws them; flag 62 reads 144. Test the bit you
+care about rather than the whole byte. What each bit means, and why an
+old save can bring back a flag 29 of 0, is in
+[Flags](reference/flags.md#flags-29-and-62-describe-this-machine).
 
 ## Debug builds
 

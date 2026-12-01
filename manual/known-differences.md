@@ -79,41 +79,19 @@ NextDAAD.
 
 ### Flag 50 holds the `DOALL` location, not the object
 
-As on the original ZX interpreter, flag 50 holds the location a `DOALL`
-is searching, with 255 already turned into the player's location. It
-is set even when the `DOALL` finds nothing and keeps its value after
-the loop ends. The loop reads its location back from flag 50 on every
-pass, so writing flag 50 inside the loop moves the rest of the loop to
-that location.
-
-The object on the current pass is the referenced object: flag 51, with
-its location, weight, container and wearable state and attributes in
-flags 54-59, as after `GET` or `WHATO`. Read the object from flag 51,
-which the original ZX interpreter and jDAAD also set on every pass.
-jDAAD and msx2daad keep the object number in flag 50 instead.
-
-Flag 50 is a plain global. After `PROCESS n`, where process n ran a
-`DOALL` of its own, flag 50 holds that `DOALL`'s location. jDAAD saves
-and restores it around the call. Do not carry a value in flag 50 across
-a `PROCESS` call.
+Flag 50 holds the location a `DOALL` is searching, as on the original
+ZX interpreter, and the object on each pass is in flag 51. jDAAD and
+msx2daad keep the object number in flag 50 instead, and jDAAD saves and
+restores flag 50 around a `PROCESS` call. Read the object from flag
+51, and do not carry a value in flag 50 across a `PROCESS` call - see
+[Flags](reference/flags.md#flag-50-the-doall-location).
 
 ### Flags 25-27 and 39-40 are not free
 
 The DAAD manual lists these flags as unused, and classic games have
-treated them as scratch. NextDAAD uses all five for V3 second-object
-state: flag 25 the second object's number, 26 its container, 27 its
-location, and 39-40 its attribute pair (`FLAG_O2NUM`/`FLAG_O2CON`/
-`FLAG_O2LOC`/`FLAG_O2ATT` in the interpreter source). A game that
-writes them is writing parser state, and a game that stores its own
-data there will see it overwritten whenever a sentence references a
-second object.
-
-Keep your own data in flags 64-255 (minus any an extern you ship
-claims). If you are bit-packing booleans with `SETAT` under the
-default attribute bank, flag 28 is the only byte in that bank the
-interpreter leaves free - and both DAAD Ready's TEST.DSF convention
-and the kit's own STARTER.DSF already claim it, so check before
-building on it.
+treated them as scratch. Here they hold the second object of a
+sentence, so data a game keeps there is overwritten - see
+[Flags](reference/flags.md#flags-25-27-and-39-40-the-second-object).
 
 ## Externs
 

@@ -491,13 +491,9 @@ Author against your chosen width from the start, not as an afterthought:
   mode (4 in 80-column mode), so the same `WINAT` puts it twice as far
   from the screen's left edge.
 
-**Flag 29 and flag 62 are unaffected by the width.** The 1991 DAAD
-manual's classic inference - flag 29 under 128 means an 80-column
-text-only machine - is a period-hardware correlation this interpreter
-does not honour: flag 29 stays 129 and flag 62 stays 144 in both
-widths, because graphics remain available whichever width the game is
-running at. A game knows its own width because it chose it with `GFX n
-18`, not by reading these flags.
+**Flag 29 and flag 62 are unaffected by the width** - a game knows its
+own width because it chose it with `GFX n 18`. See
+[Flags](reference/flags.md#flags-29-and-62-describe-this-machine).
 
 ## GFX sub-commands
 
