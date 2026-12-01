@@ -18,7 +18,7 @@ It runs inside the CSpect emulator, as a second window beside the game.
 
 - **CSpect 4.0 or later** (4.5.9.0 or later for the game itself to run
   correctly), installed as described in
-  [Getting started](getting-started.md#what-you-need). Older CSpect
+  [Getting started](installing.md#what-you-need). Older CSpect
   builds cannot run the debugger; below 4.5.9.0 the game misbehaves.
 - **`EMULATOR=cspect`**, which is what you get when `EMULATOR` is blank.
   The debugger does not run in jNext. If `CONFIG.local.BAT` sets
@@ -385,7 +385,7 @@ is running and `waiting for NextDAAD` before the game starts, and the
   `inc/rooms.dsf` is not one on `inc/ROOMS.DSF`. The Linux build already
   insists that every `#include` matches the file's case.
 - It needs `pwsh` and mono, as `run.sh` does. See
-  [Getting started](getting-started.md#linux-setup).
+  [Getting started](installing.md#linux-setup).
 
 ## When DEBUG.BAT stops
 
@@ -394,7 +394,7 @@ waits for a key before closing the window so you can read it.
 
 | Message | What to do |
 |---|---|
-| (the game could not be chosen) | Same cause and fix as for `BUILD.BAT`: see [Choosing the game](getting-started.md#choosing-the-game). |
+| (the game could not be chosen) | Same cause and fix as for `BUILD.BAT`: see [Choosing the game](first-game.md#choosing-the-game). |
 | `ERROR: the debugger runs in CSpect - set EMULATOR=cspect in CONFIG.local.BAT (RUN.BAT still runs jNext)` | `EMULATOR=jnext` is set. Change it, or remove the line. On Linux the message names `run.sh`. |
 | `ERROR: EMULATOR=<name> - use cspect or jnext` | `EMULATOR` holds something else. Set it to `cspect`. |
 | `ERROR: CSpect not found at <path>` | CSpect is not installed there. Install it in `tools\CSpect\`, or set `CSPECTDIR` in `CONFIG.local.BAT` to the folder you have it in. |
@@ -405,8 +405,8 @@ waits for a key before closing the window so you can read it.
 | `ERROR: could not read the CSpect version in <folder> - the debugger needs CSpect 4.0 or later` | The version of `CSpect.exe` could not be read, and the folder lacks the files CSpect 4.0 brings. The debugger itself needs CSpect 4.0 or later, and the game needs 4.5.9.0 or later: install that. |
 | `note: could not read the CSpect version - assuming 4.0 or later` | Not an error. The version could not be read, but the folder has the files CSpect 4.0 brings. The debugger carries on. |
 | `ERROR: <file> not found - the kit is incomplete` | `NEXTDAAD.SYM` or `lib\NextDAADDebug.dll` is missing from the kit folder. Unzip the kit again over the folder. |
-| `ERROR: pwsh (PowerShell 7) not found - see docs/getting-started.html, Linux setup` | Linux only, printed by `./debug.sh` itself: install PowerShell 7 as described in [Getting started](getting-started.md#linux-setup). |
-| any build error | Same as for `BUILD.BAT`: see [Getting started](getting-started.md#when-the-build-fails). |
+| `ERROR: pwsh (PowerShell 7) not found - see docs/installing.html, Linux setup` | Linux only, printed by `./debug.sh` itself: install PowerShell 7 as described in [Installing the kit](installing.md#linux-setup). |
+| any build error | Same as for `BUILD.BAT`: see [Getting started](first-game.md#when-the-build-fails). |
 | `ERROR: could not copy NEXTDAAD.SYM into <folder>` | The game's source folder is read-only or locked. |
 | `ERROR: cannot update <path> - close CSpect and try again` | A CSpect that is still open has the plugin file locked. Quit it and run `DEBUG.BAT` again. |
 

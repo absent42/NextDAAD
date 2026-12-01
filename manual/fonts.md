@@ -4,8 +4,7 @@ A custom font is a `FONT.CHR` file dropped into your game folder - not in
 `IMAGES\` - staged to the release untouched and installed in place of
 the built-in font at boot. Up to nine further numbered variants can sit
 beside it and be switched from your source while the game runs. The
-build stages them into the game's `DATA\` folder. (A game still in the
-flat layout of kits before v0.12.0 keeps them loose in the kit folder.)
+build stages them into the game's `DATA\` folder.
 
 Custom fonts are optional. With no `FONT.CHR` the built-in font plays.
 
@@ -56,7 +55,7 @@ this only applies when you run `fontconv.ps1` yourself. Any other input
 size is an error naming both shapes it accepts.
 
 Put the resulting `FONT.CHR` (or `FONT1.CHR` to `FONT9.CHR`) in your game
-folder (in the old flat layout, the kit folder) to ship it.
+folder to ship it.
 
 ## Other font formats
 
@@ -147,7 +146,7 @@ checked, so check that one yourself if you have edited glyph 32.
 ## Numbered fonts and switching at runtime
 
 `FONT.CHR` is font 0, the base. Nine more can sit beside it in the game
-folder (in the old flat layout, the kit folder): `FONT1.CHR` to
+folder: `FONT1.CHR` to
 `FONT9.CHR` (ready-made, or converted from `FONT1.ch8` to `FONT9.ch8` as
 above). Nothing on disk selects one - `GFX n 16` in your source installs font `n` while the game runs. `GFX 3 16` switches to
 `FONT3.CHR`; `GFX 0 16` returns to the base. A missing or wrong-size

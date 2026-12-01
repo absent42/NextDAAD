@@ -66,7 +66,7 @@ SET CSPECTCMD=
 
 REM The emulator RUN launches: cspect (the default) or jnext. jNext plays
 REM video cutscenes and long streamed sounds, which CSpect cannot - see
-REM docs\getting-started.html "Running in jNext".
+REM docs\testing.html "Running in jNext".
 SET EMULATOR=
 
 REM jNext - folder holding jnext.exe (Windows). Linux: blank finds jnext on PATH.

@@ -17,7 +17,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   older one. No jNext release supports core 3.03.03 yet, so jNext shows the
   core message or misbehaves and the run launcher warns; until that changes, video
   cutscenes play on real hardware only. See
-  [Getting started](getting-started.md#what-you-need).
+  [Getting started](installing.md#what-you-need).
 - **Extern API version 4.** `SVC_VERSION` returns 4, meaning the
   interpreter requires core 3.03.03. `xbn.inc` gains an `NRGET n` macro that
   reads Next register `n` (it needs core 3.03.03); an extern that uses it
@@ -302,7 +302,7 @@ game behaves, how it builds, or what the kit gives you, it is here.
   hundred pictures rebuilds in a couple of seconds instead of over a
   minute. Removing a source still removes its file from `RELEASE\`.
   `CLEAN.BAT` forces everything to convert again. See
-  [Getting started](getting-started.md#build-and-run).
+  [Getting started](first-game.md#build-and-run).
 - **New extern: playername.** Asks for the player's name, keeps it with
   saved games and prints it back, and can test it against a message -
   for example a word that skips the introduction. Part of

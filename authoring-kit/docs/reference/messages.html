@@ -21,7 +21,7 @@
 <tbody>
 <tr>
 <td><code>set GAME in CONFIG.local.BAT (found ... .DSF files and ... game folders here, need exactly one)</code></td>
-<td><code>GAME</code> is blank and the build cannot pick a game by itself: there is more than one game folder, or none, or more than one loose <code>.DSF</code> in the kit folder. Add <code>SET GAME=</code> with your game folder's name to <code>CONFIG.local.BAT</code> - see <a href="../getting-started.html#choosing-the-game">Choosing the game</a>.</td>
+<td><code>GAME</code> is blank and the build cannot pick a game by itself: there is more than one game folder, or none, or more than one loose <code>.DSF</code> in the kit folder. Add <code>SET GAME=</code> with your game folder's name to <code>CONFIG.local.BAT</code> - see <a href="../first-game.html#choosing-the-game">Choosing the game</a>.</td>
 </tr>
 <tr>
 <td><code>MYGAME\ has no MYGAME.DSF</code> / <code>MYGAME.DSF not found in MYGAME\ or this folder</code></td>
@@ -29,11 +29,11 @@
 </tr>
 <tr>
 <td><code>WARNING: STARTER\ is replaced by every kit update</code></td>
-<td>You are building the shipped starter. Fine for a first try; to write a game, copy it first - see <a href="../getting-started.html#starting-a-new-game">Starting a new game</a>.</td>
+<td>You are building the shipped starter. Fine for a first try; to write a game, copy it first - see <a href="../first-game.html#starting-a-new-game">Starting a new game</a>.</td>
 </tr>
 <tr>
 <td><code>WARNING: AUDIO\STARTER.aks is not used</code> / <code>WARNING: AUDIO\STARTER_FX.aks is not used</code></td>
-<td>Your game folder is a copy of the starter and its music or sound effects still carry the starter's name, so the build leaves them out. Rename them to <code>AUDIO\&lt;GAME&gt;.aks</code> and <code>AUDIO\&lt;GAME&gt;_FX.aks</code> - see <a href="../getting-started.html#starting-a-new-game">Starting a new game</a>.</td>
+<td>Your game folder is a copy of the starter and its music or sound effects still carry the starter's name, so the build leaves them out. Rename them to <code>AUDIO\&lt;GAME&gt;.aks</code> and <code>AUDIO\&lt;GAME&gt;_FX.aks</code> - see <a href="../first-game.html#starting-a-new-game">Starting a new game</a>.</td>
 </tr>
 <tr>
 <td><code>WARNING: GAME in ... .CFG is ignored</code></td>
@@ -41,7 +41,7 @@
 </tr>
 <tr>
 <td><code>WARNING: RELEASE\ holds ... item(s) from an older kit build</code></td>
-<td>Files left loose in <code>RELEASE\</code> by a kit before v0.12.0. Delete them - see <a href="../getting-started.html#updating-the-kit">Updating the kit</a>.</td>
+<td>Files left loose in <code>RELEASE\</code> by a kit before v0.12.0. Delete them - see <a href="../updating.html#older-kits">Older kits</a>.</td>
 </tr>
 <tr>
 <td><code>differ only by case - keep one</code></td>
@@ -81,7 +81,7 @@
 </tr>
 <tr>
 <td><code>ERROR: jNext not found at ...</code></td>
-<td>Install jNext 1.1.87 or later at the path shown, or set <code>JNEXTDIR</code> in <code>CONFIG.local.BAT</code>. On Linux, installing the <code>.deb</code> or <code>.rpm</code> package puts <code>jnext</code> on your PATH. See <a href="../getting-started.html#running-in-jnext">Running in jNext</a>.</td>
+<td>Install jNext 1.1.87 or later at the path shown, or set <code>JNEXTDIR</code> in <code>CONFIG.local.BAT</code>. On Linux, installing the <code>.deb</code> or <code>.rpm</code> package puts <code>jnext</code> on your PATH. See <a href="../testing.html#running-in-jnext">Running in jNext</a>.</td>
 </tr>
 <tr>
 <td><code>ERROR: no jNext SD-card image at ...</code></td>
@@ -173,7 +173,7 @@ and the game still ships.</p>
 <code>NextDAAD needs core 3.03.03 or later</code>; started from the Browser or a
 <code>.nexload</code>, NextZXOS's own loader shows <code>Your core is ..., but this file
 needs 003.003.003.</code> instead. Update the core either way - see
-<a href="../getting-started.html#what-you-need">Getting started</a>.</p>
+<a href="../installing.html#what-you-need">Getting started</a>.</p>
 <p>A build that finished can still fail on the card. These are the
 interpreter's own messages. Each one paints a magenta bar right across
 the top row of the screen and prints itself into it in white, so it is

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Updating the kit - NextDAAD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1 id="updating-the-kit">Updating the kit</h1>
+<p>To update, unzip the new kit over your existing kit folder and let it
+replace files. Moving up from v0.11.x or earlier is the one exception:
+see <a href="#moving-from-v011-to-v0120">Moving from v0.11 to v0.12.0</a> below.</p>
+<p>An update replaces the kit's own files and leaves yours alone.</p>
+<p><strong>Replaced by every update (the kit's files):</strong></p>
+<ul>
+<li><code>CONFIG.BAT</code> and <code>CONFIG.local.BAT.sample</code></li>
+<li>the launchers: <code>BUILD.BAT</code>, <code>RUN.BAT</code>, <code>CLEAN.BAT</code>, <code>EXTERNS.BAT</code>,
+  <code>VIDTUNE.BAT</code>, <code>DEBUG.BAT</code> (Linux: <code>build.sh</code>, <code>run.sh</code>, <code>clean.sh</code>,
+  <code>externs.sh</code>, <code>vidtune.sh</code>, <code>debug.sh</code>)</li>
+<li>the folders <code>lib\</code>, <code>docs\</code>, <code>externs\</code> and <code>.agents\</code></li>
+<li><code>AGENTS.md</code>, <code>README.txt</code>, <code>NEXTDAAD.SYM</code>, <code>xbn.inc</code>, <code>xbnmod.inc</code></li>
+<li><code>nextdaad.nex</code> and <code>intro.nex</code></li>
+<li><code>tools\gfx2next\</code> and <code>tools\vidtools\</code></li>
+<li><code>STARTER\</code>, the starter game</li>
+</ul>
+<p><strong>Never shipped, so never touched (your files):</strong></p>
+<ul>
+<li><code>CONFIG.local.BAT</code></li>
+<li>every game folder of your own, including any extern module sources
+  you keep inside it</li>
+<li><code>RELEASE\</code></li>
+<li>the other tools you installed under <code>tools\</code> (Arkos Tracker, CSpect,
+  ffmpeg, sjasmplus)</li>
+</ul>
+<p><strong>Where your settings belong:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>File</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A game's own settings (<code>COLS</code>, <code>COMPRESS</code>, intro and video options, <code>VIDOPTS_NNN</code>)</td>
+<td><code>&lt;GAME&gt;\&lt;GAME&gt;.CFG</code></td>
+</tr>
+<tr>
+<td>Machine settings (<code>TOOLSDIR</code>, tool folders, <code>RUN</code>) and the <code>GAME</code> selector</td>
+<td><code>CONFIG.local.BAT</code></td>
+</tr>
+<tr>
+<td>Nothing</td>
+<td><code>CONFIG.BAT</code> - the update replaces it</td>
+</tr>
+</tbody>
+</table>
+<p>Do not edit anything in <code>STARTER\</code>: copy it (see
+<a href="first-game.html#starting-a-new-game">Starting a new game</a>).</p>
+<h2 id="older-kits">Older kits</h2>
+<p>A game in the layout of kits before v0.12.0 - its <code>.DSF</code> loose in the
+kit folder, with no game folder of its own - still builds, with these
+differences:</p>
+<ul>
+<li>Its <code>FONT*</code> and <code>POINTER*</code> files sit loose in the kit folder, not in
+  a game folder.</li>
+<li>It has no <code>&lt;GAME&gt;.CFG</code>, so its video settings live in
+  <code>CONFIG.local.BAT</code>, and the tuner saves there.</li>
+<li>A game built that way has no <code>DATA\</code> folder on the card: an extern's
+  files, and save games, are opened beside the launched file.</li>
+</ul>
+<p>Games built by kits before v0.12.0 put every file loose at the card
+root. The interpreter still runs a game laid out that way: it looks for
+<code>GAME.DDB</code> in the game's folder first and then in <code>DATA\</code>, so do not
+leave an old <code>GAME.DDB</code> in the root of a game folder.</p>
+<p><strong>A game still in the old layout.</strong> A game whose <code>.DSF</code> sits loose in
+the kit folder, as every game did before v0.12.0, still builds. But
+its pictures, audio and other files sit in the kit folder too, among the
+kit's own files, and any setting you changed in <code>CONFIG.BAT</code> is lost at
+the next update. The safe course is to move the game into a game folder
+of its own, and any <code>VIDOPTS_NNN</code> lines into its <code>.CFG</code>, before you rely
+on updates - the steps below do exactly that.</p>
+<p>The build also warns when <code>RELEASE\</code> still holds loose files from a
+build made by an older kit:</p>
+<pre><code>WARNING: RELEASE\ holds 12 item(s) from an older kit build (001.NX2, 002.NX2, 003.NX2, FONT.CHR, GAME.AKY and 7 more) - delete them; each game now builds into RELEASE\MYGAME\
+</code></pre>
+<p>The build never deletes them for you. Delete them yourself, so they do
+not end up on your card.</p>
+<h3 id="moving-from-v011-to-v0120">Moving from v0.11 to v0.12.0</h3>
+<p>Do this one update into a <strong>new, empty folder</strong>, not over the old kit.
+Unzipped over a v0.11 kit, v0.12.0 would leave the old starter files
+(<code>STARTER.DSF</code>, <code>IMAGES\</code> and the rest) loose in the kit folder, and
+with <code>GAME</code> blank a loose <code>.DSF</code> makes the build use the old layout.</p>
+<ol>
+<li>Unzip v0.12.0 into a new folder beside your old kit.</li>
+<li>In the new kit folder, make a folder named after your game, matching
+   its <code>.DSF</code> - for <code>MYGAME.DSF</code>, make <code>MYGAME\</code>. From the old kit
+   folder, copy into it: the <code>.DSF</code> and any source files it includes,
+   <code>IMAGES\</code>, <code>AUDIO\</code>, <code>VIDEO\</code>, <code>INTRO.TXT</code>, <code>HINTS.TXT</code>, the <code>DAAD.*</code>
+   title files, the <code>FONT*</code> and <code>POINTER*</code> files, <code>GAME.XBN</code>, and any
+   <code>PART2\</code> to <code>PART9\</code> folders. Copy only the ones your game has.</li>
+<li>Compare your old <code>CONFIG.BAT</code> with the <code>CONFIG.BAT</code> from the v0.11
+   kit zip as it was shipped (re-download the v0.11 kit zip from the
+   releases page if you no longer have it), and copy across only the
+   lines you changed. Game settings (<code>COLS</code>, <code>COMPRESS</code>, intro and video options)
+   go into a new <code>MYGAME\MYGAME.CFG</code>. Machine settings (<code>TOOLSDIR</code>, the
+   tool folders, <code>RUN</code>) go into a new <code>CONFIG.local.BAT</code>, made from
+   <code>CONFIG.local.BAT.sample</code>. The v0.11 <code>CONFIG.BAT</code> shipped
+   <code>VIDOPTS_001</code> and <code>VIDOPTS_002</code> lines for the starter's demo clips;
+   leave those behind unless your game uses them.</li>
+<li>From your old <code>CONFIG.local.BAT</code>, if you had one: the <code>VIDOPTS_NNN</code>
+   lines go into <code>MYGAME\MYGAME.CFG</code>, and machine settings go into the
+   new <code>CONFIG.local.BAT</code>. Then add <code>SET GAME=MYGAME</code> to the new
+   <code>CONFIG.local.BAT</code>.</li>
+<li>Copy across the tools you installed under the old kit's <code>tools\</code>
+   folder (Arkos Tracker, CSpect, ffmpeg, sjasmplus), unless they live
+   somewhere else and <code>CONFIG.local.BAT</code> points at them.</li>
+<li>Build. The video encode cache is kept in <code>VIDEO\</code> beside your clips
+   (<code>NNN.vid</code> with its <code>NNN.vid.args</code>), so it moved with <code>VIDEO\</code> in
+   step 2: your cutscenes do not re-encode, as long as the
+   <code>VIDOPTS_NNN</code> lines you moved give the same encoder settings.</li>
+<li>On the SD card, delete your game's old loose files from the card
+   root, then copy the new <code>MYGAME\</code> folder from <code>RELEASE\</code>. Save games
+   made with the old layout go into <code>MYGAME\DATA\</code> to stay loadable.</li>
+<li>Once the new kit builds and runs your game, you can retire the old
+   kit folder.</li>
+</ol>
+<p>If you would rather keep your game in the old layout, do step 2 without
+the game folder: copy the same loose game files straight into the new
+kit folder. Skip steps 3 and 4 and keep every setting you changed in
+<code>CONFIG.local.BAT</code>, the one settings file an update leaves alone. It
+still builds, but moving the game into its own folder is the better
+choice.</p>
+</main>
+</body>
+</html>

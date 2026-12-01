@@ -225,25 +225,13 @@ alone. Stop or change it yourself with `SFX n 7` / `SFX 0 8` and
 declining the play-again prompt, `EXIT 0`, a fatal error - silences
 everything.
 
-**A streamed effect needs real hardware to hear in full.** An
-effect up to 24K - about one and a half seconds at the recommended rates
-- plays completely under CSpect, so short effects develop and test fine
-there. A longer effect streams from the card as it plays: under CSpect it
-plays only that opening ~1.5 seconds, then stops cleanly; under
-ZEsarUX it is inaudible entirely - nothing plays. A real Next plays it
-through, however long the effect runs. No jNext release runs a core
-3.03.03 game yet (see [Running in jNext](getting-started.md#running-in-jnext)).
-Judge the final timing on a real Next.
-
-**Testing samples in an emulator.** A sample playing over music drags
-the music's tempo down under CSpect. That is the emulator, not your
-game - on real hardware the tune holds its tempo while a sample plays.
-Judge the mix on hardware before you change anything.
+How sampled sound behaves in an emulator, and what to judge on a real
+Next, is in [Testing your game](testing.md#emulators-and-real-hardware).
 
 ## BEEP tones
 
 `BEEP` plays a single tone through the AY. Write it the way the DAAD
-manual documents (see [Getting started](getting-started.md)) - duration
+manual documents (see [Learning DAAD itself](installing.md#learning-daad-itself)) - duration
 first, then tone - and let the compiler handle the rest.
 
 Three rules turn a `BEEP` you wrote into silence, and none of them

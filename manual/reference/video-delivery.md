@@ -117,6 +117,5 @@ delta-layout clip small enough to play from RAM (exactly 32 is fine,
 Defragment the card (or re-copy the file to a freshly formatted card)
 if a video will not start or stutters.
 
-**60Hz displays.** NXV is 50Hz-designed (frames present on the 50Hz
-vblank cadence); on a 60Hz display, expect slower playback and audio
-popping - an accepted limitation, not a bug to report.
+**60Hz displays.** Playback is designed for a 50 Hz display - see
+[Testing your game](../testing.md#50-hz-and-60-hz-displays).

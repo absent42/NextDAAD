@@ -1,7 +1,7 @@
 # Kit workflow
 
 How a DSF and its assets become a folder that boots on a ZX Spectrum Next.
-The manual page is [getting started](../../../../docs/getting-started.html).
+The manual pages are [installing the kit](../../../../docs/installing.html), [your first game](../../../../docs/first-game.html) and [configuration](../../../../docs/configuration.html).
 
 ## Where things go
 

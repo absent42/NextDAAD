@@ -122,8 +122,8 @@ tables.
 
 A bare filename given to `SVC_FOPEN` opens in the game's `DATA\` folder,
 beside `GAME.DDB` - the folder the interpreter reads its own files from
-and writes save games to. A game in the flat layout of kits before
-v0.12.0, with no `DATA\` folder, opens it beside the launched file.
+and writes save games to. For a game in an older kit's layout, see
+[Older kits](../updating.md#older-kits).
 
 Error convention throughout is esxDOS style: carry flag set, error code
 in A. A row's Corrupts column is its contract; only the registers its

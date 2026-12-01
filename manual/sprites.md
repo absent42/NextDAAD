@@ -243,9 +243,5 @@ with no sets running. Start the ones you want again after the video.
 
 Frame delays are counted in frame interrupts, so a set plays at the
 machine's frame rate: 50 ticks a second in a 50 Hz display mode, 60 in a
-60 Hz one, and a set authored to look right at 50 Hz runs about a fifth
-faster at 60.
-
-At 60 Hz a frame change on a large multi-cell set can also show a single
-torn frame, where part of the set has changed and part has not. It lasts
-one frame and does not accumulate. Small sets are unaffected.
+60 Hz one. What that does to a set authored at 50 Hz is in
+[Testing your game](testing.md#50-hz-and-60-hz-displays).

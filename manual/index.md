@@ -4,7 +4,11 @@ Everything you need to build a DAAD game for the ZX Spectrum Next.
 
 ## Start here
 
-- [Getting started](getting-started.md) - what you need, your game files, building and running
+- [Installing the kit](installing.md) - what you need, Windows and Linux setup
+- [Your first game](first-game.md) - your game folder, building and running, what comes out
+- [Configuration](configuration.md) - every setting and where it goes
+- [Testing your game](testing.md) - emulators and real hardware
+- [Updating the kit](updating.md) - what an update replaces, and older kits
 
 ## Adding things to your game
 

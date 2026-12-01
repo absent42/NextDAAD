@@ -30,7 +30,7 @@ Writing your own game:
      card and launch MYGAME\MYGAME.NEX.
 
 Updating from v0.11 or earlier: unzip this kit into a new folder, not over
-the old one - see "Updating the kit" in docs\getting-started.html.
+the old one - see "Older kits" in docs\updating.html.
 
 STARTER\STARTER.DSF contains some examples of NextDAAD features and externs.
 Type HINT to get some pointers.

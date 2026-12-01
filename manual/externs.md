@@ -540,8 +540,8 @@ A few things worth knowing about specific rows:
   `SVC_FOPEN` is the raw esxDOS open mode byte; the error convention
   throughout is esxDOS style - carry flag set, A holds the error code.
   A bare filename opens in the game's `DATA\` folder, beside `GAME.DDB`,
-  where save games go too (in an older flat-layout game with no
-  `DATA\`, beside the launched file).
+  where save games go too (for a game in an older kit's layout, see
+  [Older kits](updating.md#older-kits)).
   Like the underlying wrappers, every file service may clobber AF, BC,
   DE, HL, IX and IY; only the columns the table above lists are
   meaningful on return.

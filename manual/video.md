@@ -325,7 +325,7 @@ settings with video 001 in another. A line in `CONFIG.local.BAT` would
 also work, but that file is read last and applies to every game you
 build, so it masks the same line in every game's `.CFG`. Do not put
 them in `CONFIG.BAT`, which a kit update replaces. See
-[Getting started](getting-started.md#configuration) for how the three
+[Getting started](configuration.md) for how the three
 files combine.
 
 **By hand**, for a one-off encode or to cut a clip from a longer source:
@@ -358,14 +358,12 @@ The tuner refuses to save in two cases, and says why:
 - **The game is the shipped `STARTER\`.** A kit update would replace
   the file and lose your tuning. Copy the starter to your own game
   folder and tune the copy - see
-  [Starting a new game](getting-started.md#starting-a-new-game).
+  [Starting a new game](first-game.md#starting-a-new-game).
 - **`CONFIG.local.BAT` already sets that `VIDOPTS_NNN`.** That file is
   read last, so its line would hide what the tuner saved. Move the line
   from `CONFIG.local.BAT` into `<GAME>.CFG`, then accept again.
 
-A game still in the flat layout of kits before v0.12.0, with its
-`.DSF` loose in the kit folder, has no `.CFG`; there the tuner saves in
-`CONFIG.local.BAT` instead.
+For a game in an older kit's layout, see [Older kits](updating.md#older-kits).
 
 **Before you drop your own footage into `VIDEO\001.mp4` or `002.mp4`,
 read the `VIDOPTS_NNN` lines already in your `<GAME>.CFG`.** A game
@@ -809,8 +807,9 @@ lower `--fps`, check that no `VIDFPS` or `VIDOPTS` line in your `<GAME>.CFG` or
 `CONFIG.local.BAT` is setting it for every clip.
 
 **The whole clip runs slow, with the audio popping.** That is a 60Hz
-display, not the encode. Playback is designed for a 50Hz display; on a
-60Hz one, expect slower playback and audio popping. No setting fixes it.
+display, not the encode: playback is designed for a 50 Hz display, and
+no setting fixes it. See
+[Testing your game](testing.md#50-hz-and-60-hz-displays).
 
 **A pause, or a frame that holds, in the middle of an uncompressed
 clip.** A single held frame at a quick pair of cuts is the scene-cut
@@ -889,7 +888,7 @@ its source with this kit.
 ## 9. Encoding tools
 
 The build's encode pass needs an encoder and ffmpeg, both resolved from
-`TOOLSDIR` (see [Getting started](getting-started.md)):
+`TOOLSDIR` (see [Configuration](configuration.md)):
 
 - **`videnc.exe`** (`tools\vidtools\videnc.exe`) - the standalone encoder,
   which ships with the kit. No Python needed, nothing to download, and

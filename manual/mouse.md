@@ -7,9 +7,7 @@ artwork in place of the default arrow.
 A custom pointer is a `POINTER.SPR` file dropped into your game folder,
 staged to the release untouched. Up to nine further numbered variants
 can sit beside it and be switched from your source while the game runs.
-The build stages them into the game's `DATA\` folder. (A game still in
-the flat layout of kits before v0.12.0 keeps them loose in the kit
-folder.) This is optional - with no `POINTER.SPR` the default arrow plays.
+The build stages them into the game's `DATA\` folder. This is optional - with no `POINTER.SPR` the default arrow plays.
 
 The pointer moves over the whole 320x256 display, border included, in
 both picture modes; `RESETMS` parks it at the display's centre. Its tip

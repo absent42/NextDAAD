@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installing the kit - NextDAAD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1 id="installing-the-kit">Installing the kit</h1>
+<p>The authoring kit turns your DAAD source into a folder you copy straight
+onto an SD card. It compiles the database, converts your artwork and
+audio, stages the interpreter beside them, and can launch an emulator (CSpect, or jNext) on
+the result. There is nothing to assemble by hand.</p>
+<h2 id="what-you-need">What you need</h2>
+<p>The kit runs on Windows and on Linux. The build scripts, the compiler
+and the picture converter ship in the kit; the emulator, the music
+converters, ffmpeg and the assembler are third-party downloads. Pick
+your platform below, then read <a href="#already-have-some-of-these">Already have some of these?</a>.</p>
+<p>On either platform, keep the kit folder on a local drive: NTFS on
+Windows; ext4, btrfs or xfs on Linux. A FAT or exFAT USB stick, a
+network share or a Docker bind mount cannot keep the precise file times
+the incremental build relies on, and the build refuses to run there.</p>
+<p>NextDAAD needs core 3.03.03 or later. On real hardware, update the
+core if a game shows <code>NextDAAD needs core 3.03.03 or later</code> at start.
+On real hardware started from the Browser or a <code>.nexload</code>, NextZXOS's loader shows its own message instead (<code>Your core is ..., but this file needs 003.003.003. Please update your core.</code>); update the core either way.
+To run the game in an emulator, see <a href="testing.html">Testing your game</a>.</p>
+<h3 id="windows-setup">Windows setup</h3>
+<p>Windows 10 or 11. Windows PowerShell, which is part of Windows, runs the
+build; nothing else needs installing for a text-only game.</p>
+<p>The interpreter, <code>nextdaad.nex</code>, and the DAAD compiler,
+<a href="https://condact.xyz/ndrc"><code>NDRC</code></a>, as <code>lib\ndrc.exe</code>, are in the kit.
+Gfx2Next and the video encoder are too. Download the rest and extract
+each into the kit's <code>tools\</code> folder at the path shown:</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Provides</th>
+<th>Extract into</th>
+<th>Needed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Arkos Tracker 3</td>
+<td><code>SongToAky.exe</code>, <code>SongToSoundEffects.exe</code>, <code>SongToYm.exe</code></td>
+<td><code>tools\ArkosTracker3\tools\</code></td>
+<td>only with <code>.aks</code> audio</td>
+</tr>
+<tr>
+<td>CSpect</td>
+<td>emulator, to play the result without hardware</td>
+<td><code>tools\CSpect\</code></td>
+<td>to run the build</td>
+</tr>
+<tr>
+<td>jNext</td>
+<td>optional second emulator; no release yet runs a core 3.03.03 game (see <a href="testing.html#running-in-jnext">Running in jNext</a>)</td>
+<td><code>tools\jnext\</code></td>
+<td>to run the build in jNext</td>
+</tr>
+<tr>
+<td>ffmpeg</td>
+<td>reads your video sources</td>
+<td><code>tools\ffmpeg\</code></td>
+<td>only when encoding an <code>.mp4</code> cutscene</td>
+</tr>
+<tr>
+<td>sjasmplus</td>
+<td>Z80 assembler</td>
+<td><code>tools\sjasmplus\</code></td>
+<td>only to rebuild an extern with <code>EXTERNS.BAT</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>tools\README.txt</code> lists the download addresses and the exact executable
+paths the build checks for.</p>
+<p>Double-click <code>BUILD.BAT</code> to build, <code>RUN.BAT</code> to play the result in
+CSpect (or jNext, see <code>EMULATOR</code>), <code>CLEAN.BAT</code> to start over. <code>DEBUG.BAT</code>
+builds and plays the game in the <a href="debugger.html">debugger</a>. On a fresh kit the first build makes
+the starter game; read <a href="first-game.html#where-your-files-go">Where your files go</a>
+before you start your own.</p>
+<h3 id="linux-setup">Linux setup</h3>
+<p>x86_64 Linux with glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora
+36 and later. Follow the steps below in order, in a terminal. First the
+programs the later steps use:</p>
+<pre><code>sudo apt install unzip wget ca-certificates
+</code></pre>
+<p>Then install <strong>PowerShell 7.4 or newer</strong> (<code>pwsh</code>), which runs the build
+scripts. Microsoft publishes packages for every major distribution:
+https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux</p>
+<p>Unzip the kit into its own folder and go into it. Every command from
+here on runs in that folder:</p>
+<pre><code>unzip NextDAAD-AuthoringKit-&lt;version&gt;-linux.zip -d NextDAAD-AuthoringKit
+cd NextDAAD-AuthoringKit
+</code></pre>
+<p>The interpreter, the compiler (<code>lib/ndrc</code>) and Gfx2Next
+(<code>tools/gfx2next/gfx2next</code>) ship in the Linux kit. A tool that is on
+your <code>PATH</code> is found without any setting; a tool under <code>tools/</code> is
+found there; a setting in <code>CONFIG.local.BAT</code> points anywhere else
+(see <a href="configuration.html">Configuration</a>). Install only the
+optional tools your game uses:</p>
+<ul>
+<li><strong>Arkos Tracker 3</strong> Linux release from https://www.julien-nevo.com/arkostracker/,
+  for <code>.aks</code> music only. Extract the Arkos zip into <code>tools/</code>: its own
+  top folder is <code>ArkosTracker3/</code>, giving
+  <code>tools/ArkosTracker3/tools/SongToAky</code>. Or set <code>ARKOSDIR</code>.</li>
+<li><strong>ffmpeg</strong> from your distribution (<code>sudo apt install ffmpeg</code>), for
+  video cutscenes and <code>MUSIC PCM</code> intros only.</li>
+<li><strong>CSpect</strong> Linux build from https://mdf200.itch.io/cspect plus mono
+  (<code>sudo apt install mono-devel</code>), to play the result. Extract into
+  <code>tools/CSpect/</code>; <code>run.sh</code> starts it as <code>mono CSpect.exe</code>, or set
+  <code>CSPECTCMD</code> in <code>CONFIG.local.BAT</code> to run it some other way (Linux only,
+  ignored on Windows). The kit ends the card folder it gives CSpect in
+  <code>//</code>, which works around a CSpect bug on Linux; see
+  <a href="debugger.html#differences-on-linux">Debugger</a>.</li>
+<li><strong>jNext</strong>, optional, runs natively on Linux (no mono). See
+  <a href="testing.html#running-in-jnext">Running in jNext</a>.</li>
+<li><strong>sjasmplus</strong>, only to rebuild an extern with <code>externs.sh</code>: a
+  distribution package where one exists (<code>sudo apt install sjasmplus</code>
+  on Debian), otherwise build it from
+  https://github.com/z00m128/sjasmplus.</li>
+<li><strong>Python 3.10 or newer</strong> with <code>Pillow</code> and <code>numpy</code>, for video cutscenes
+  only, in a virtual environment - see below.</li>
+</ul>
+<p>Debian and Ubuntu do not allow pip to install into the system Python,
+and <code>python3 -m venv</code> needs the <code>python3-venv</code> package, so create a
+virtual environment once, from inside the kit folder:</p>
+<pre><code>sudo apt install python3 python3-venv
+python3 -m venv ~/nextdaad-venv
+~/nextdaad-venv/bin/pip install -r lib/requirements.txt
+. ~/nextdaad-venv/bin/activate      # optional: only to run python3 yourself
+</code></pre>
+<p><code>lib/requirements.txt</code> pins the <code>Pillow</code> and <code>numpy</code> versions the kit
+is tested with. The scripts find <code>~/nextdaad-venv</code> on their own, so
+activating it is optional; a <code>python3</code> on your PATH that already has
+the packages is used first.</p>
+<p>The video tuning window (<code>./vidtune.sh</code>) also needs PySide6. Install it
+into the same venv, from inside the kit folder:</p>
+<pre><code>~/nextdaad-venv/bin/pip install -r lib/requirements-vidtune.txt
+</code></pre>
+<p>A minimal install may lack the system libraries Qt needs; on Debian
+and Ubuntu, add them with:</p>
+<pre><code>sudo apt install libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+</code></pre>
+<p>Then build and play:</p>
+<pre><code>chmod +x build.sh run.sh clean.sh externs.sh vidtune.sh debug.sh lib/ndrc tools/gfx2next/gfx2next   # only if your unzip dropped the execute bits
+./build.sh
+./run.sh
+</code></pre>
+<p>The shipped <code>CONFIG.BAT</code> has <code>RUN=1</code>, so until CSpect is installed each
+build ends with <code>ERROR: CSpect not found</code> after the build succeeds; set
+<code>RUN=0</code> in <code>CONFIG.local.BAT</code> to build without an emulator.</p>
+<p>On a fresh kit the first build makes the starter game; read
+<a href="first-game.html#where-your-files-go">Where your files go</a> before you start your own.</p>
+<p><code>build.sh</code>, <code>run.sh</code>, <code>clean.sh</code>, <code>externs.sh</code>, <code>vidtune.sh</code> and <code>debug.sh</code>
+are the Linux names of the six <code>.BAT</code> launchers and take the same
+arguments.</p>
+<p>Two things differ from Windows:</p>
+<ul>
+<li><strong>File names are case-sensitive.</strong> Use the names this manual shows:
+  <code>IMAGES/</code>, <code>AUDIO/</code>, <code>VIDEO/</code>, <code>001.png</code>, <code>STARTER.DSF</code>, <code>FONT.CHR</code>.
+  An <code>#include</code> or <code>#incbin</code> in your source must match the file's case
+  exactly and use <code>/</code> between folders.</li>
+<li><strong><code>CONFIG.BAT</code> keeps its name</strong>, and so does <code>CONFIG.local.BAT</code>.
+  They are plain settings files of <code>SET NAME=value</code> lines that the
+  scripts read; nothing executes them. Paths in them may use <code>/</code>.</li>
+</ul>
+<h3 id="already-have-some-of-these">Already have some of these?</h3>
+<p>Arkos Tracker, CSpect and ffmpeg are general-purpose tools you may well
+have installed already, and there is no need for a second copy.
+There is a directory setting per tool - <code>ARKOSDIR</code>, <code>CSPECTDIR</code>,
+<code>FFMPEGDIR</code>, <code>GFXDIR</code>, <code>SJASMPLUSDIR</code>, <code>JNEXTDIR</code> - and each one you set in
+<code>CONFIG.local.BAT</code> is used
+instead of the folder under <code>TOOLSDIR</code>. Anything you leave blank still
+comes from <code>TOOLSDIR</code>, so mixing the two is fine: keep the small stuff
+in <code>tools\</code> and point the big installs wherever they already are.
+Absolute paths, including ones with spaces, are fine:</p>
+<pre><code>SET CSPECTDIR=C:\Emulators\CSpect
+SET ARKOSDIR=C:\Program Files\Arkos Tracker 3
+SET FFMPEGDIR=/usr/bin
+</code></pre>
+<p>Point each at the folder the tool was installed into. Arkos Tracker and
+ffmpeg keep their programs in a subfolder (<code>tools\</code> and <code>bin\</code>); either
+the install root or that subfolder is accepted. If you keep every tool
+somewhere else, point <code>TOOLSDIR</code> at that folder instead.</p>
+<h2 id="learning-daad-itself">Learning DAAD itself</h2>
+<p>This manual covers what is specific to the Next: the kit, the build,
+and how each condact behaves on this target. It does not teach the DAAD
+language. For that:</p>
+<ul>
+<li><strong>The <a href="https://www.ngpaws.com/daadready/doc_en.html">DAAD Ready manual</a></strong>
+  covers the DSF source format, the condact set, the system flags and
+  the symbol tables. It is the go-to reference to write your adventure against.</li>
+<li><strong>The original DAAD manual</strong> is in the <code>Docs</code> folder of the
+  <a href="https://github.com/daad-adventure-writer/daad">DAAD project</a> (or a hardcopy is available <a href="https://www.lulu.com/shop/tim-gilberts/aventuras-ad-daad/paperback/product-186692n7.html">here</a>), it is
+  the fuller treatment of the language, worth reading once you know your
+  way around the DAAD Ready manual.</li>
+</ul>
+<p>The kit compiles your DSF with its own bundled
+<code>NDRC</code> (Next DAAD Reborn Compiler). If a <code>CONFIG.local.BAT</code> from an older kit still sets <code>DAADDIR</code> or
+<code>DRCDIR</code>, it is safe to delete those lines - neither setting is read
+any more since it migrated from DRC to NDRC.</p>
+<h2 id="setting-up-an-editor">Setting up an editor</h2>
+<p>Any text editor can write a <code>.DSF</code> file, but a few tools make the job
+easier:</p>
+<ul>
+<li><strong><a href="https://code.visualstudio.com/">VS Code</a></strong> is a good general-purpose
+  editor for DAAD source - free, cross-platform, and with an extension
+  marketplace covering the two tools below.</li>
+<li><strong><a href="https://condact.xyz/daad-vs">DAAD-DSF</a></strong> is a VS Code
+  extension for the DSF source format: syntax highlighting for the
+  condact set, messages and object definitions, plus checking that flags
+  potential compiler and structural problems before you run a
+  build. Install it from Github releases page in the repository
+  above.</li>
+<li><strong><a href="https://git-scm.com/">git</a></strong> tracks changes to your source as you
+  write it, giving you a history to fall back on and, if you keep it on
+  GitHub or similar, a backup off your own machine. In VS Code's terminal 
+  type <code>git init</code> initialise the tracking.</li>
+</ul>
+<p>None of this is required - the build only reads the files described
+below, however they were written.</p>
+<p>For a step-by-step tutorial on setting up a dev environment, please 
+see the <a href="https://condact.xyz/nextdaad/tutorials/dev-environment">condact.xyz</a> website.</p>
+</main>
+</body>
+</html>

@@ -6,12 +6,12 @@ Every message the kit and the interpreter print, by when you see it.
 
 | Message | What to do |
 |---|---|
-| `set GAME in CONFIG.local.BAT (found ... .DSF files and ... game folders here, need exactly one)` | `GAME` is blank and the build cannot pick a game by itself: there is more than one game folder, or none, or more than one loose `.DSF` in the kit folder. Add `SET GAME=` with your game folder's name to `CONFIG.local.BAT` - see [Choosing the game](../getting-started.md#choosing-the-game). |
+| `set GAME in CONFIG.local.BAT (found ... .DSF files and ... game folders here, need exactly one)` | `GAME` is blank and the build cannot pick a game by itself: there is more than one game folder, or none, or more than one loose `.DSF` in the kit folder. Add `SET GAME=` with your game folder's name to `CONFIG.local.BAT` - see [Choosing the game](../first-game.md#choosing-the-game). |
 | `MYGAME\ has no MYGAME.DSF` / `MYGAME.DSF not found in MYGAME\ or this folder` | `GAME` names a game that is not there. The folder and the `.DSF` inside it must both carry the name `GAME` gives. |
-| `WARNING: STARTER\ is replaced by every kit update` | You are building the shipped starter. Fine for a first try; to write a game, copy it first - see [Starting a new game](../getting-started.md#starting-a-new-game). |
-| `WARNING: AUDIO\STARTER.aks is not used` / `WARNING: AUDIO\STARTER_FX.aks is not used` | Your game folder is a copy of the starter and its music or sound effects still carry the starter's name, so the build leaves them out. Rename them to `AUDIO\<GAME>.aks` and `AUDIO\<GAME>_FX.aks` - see [Starting a new game](../getting-started.md#starting-a-new-game). |
+| `WARNING: STARTER\ is replaced by every kit update` | You are building the shipped starter. Fine for a first try; to write a game, copy it first - see [Starting a new game](../first-game.md#starting-a-new-game). |
+| `WARNING: AUDIO\STARTER.aks is not used` / `WARNING: AUDIO\STARTER_FX.aks is not used` | Your game folder is a copy of the starter and its music or sound effects still carry the starter's name, so the build leaves them out. Rename them to `AUDIO\<GAME>.aks` and `AUDIO\<GAME>_FX.aks` - see [Starting a new game](../first-game.md#starting-a-new-game). |
 | `WARNING: GAME in ... .CFG is ignored` | A game's `.CFG` cannot select the game. Move the `SET GAME=` line into `CONFIG.local.BAT`. |
-| `WARNING: RELEASE\ holds ... item(s) from an older kit build` | Files left loose in `RELEASE\` by a kit before v0.12.0. Delete them - see [Updating the kit](../getting-started.md#updating-the-kit). |
+| `WARNING: RELEASE\ holds ... item(s) from an older kit build` | Files left loose in `RELEASE\` by a kit before v0.12.0. Delete them - see [Older kits](../updating.md#older-kits). |
 | `differ only by case - keep one` | Two files in the kit folder have names that differ only in letter case. Windows treats them as one file and Linux as two; rename one. |
 | `does not keep sub-microsecond file times` | The kit folder is on a FAT, exFAT, network or bind-mounted drive. Move it to a local NTFS or ext4 folder. |
 | `required tool missing` | The named path does not exist. Install that tool there, or fix `TOOLSDIR` / `NEXFILE`. |
@@ -21,7 +21,7 @@ Every message the kit and the interpreter print, by when you see it.
 | `WARNING: CSpect ... is older than 4.5.9.0 - NextDAAD needs 4.5.9.0 or later and may misbehave` | The CSpect found may lack `NEXTREG A,n` or the zxnDDMA blitter, which the interpreter uses. Install CSpect 4.5.9.0 or later. |
 | `WARNING: could not read the CSpect version - NextDAAD needs CSpect 4.5.9.0 or later` | The version of `CSpect.exe` could not be read. The game starts anyway; use CSpect 4.5.9.0 or later. |
 | `WARNING: no jNext release supports core 3.03.03 yet - the game is refused at load (NextZXOS's 'Please update your core' or NextDAAD's own core message). Video cutscenes need real hardware for now.` | jNext cannot yet provide the core the interpreter needs, so the game is refused at load, with NextZXOS's loader message or NextDAAD's own. Run with CSpect 4.5.9.0 or later, or on real hardware. |
-| `ERROR: jNext not found at ...` | Install jNext 1.1.87 or later at the path shown, or set `JNEXTDIR` in `CONFIG.local.BAT`. On Linux, installing the `.deb` or `.rpm` package puts `jnext` on your PATH. See [Running in jNext](../getting-started.md#running-in-jnext). |
+| `ERROR: jNext not found at ...` | Install jNext 1.1.87 or later at the path shown, or set `JNEXTDIR` in `CONFIG.local.BAT`. On Linux, installing the `.deb` or `.rpm` package puts `jnext` on your PATH. See [Running in jNext](../testing.md#running-in-jnext). |
 | `ERROR: no jNext SD-card image at ...` | Start jNext once and let it download its SD-card image, or set `JNEXTIMG` in `CONFIG.local.BAT`. |
 | `ERROR: jNext is running - close it before running the game` | Close jNext and run again. |
 | `ERROR: jNext could not write the SD-card image (step N, exit CODE)` | The kit could not add your game to its copy of the SD card. Step 1 adds `AUTOEXEC.BAS`; steps 2 and 3 add your game. Look up CODE in the list below the table. |
@@ -66,7 +66,7 @@ On a core older than 3.03.03 the game stops at start with
 `NextDAAD needs core 3.03.03 or later`; started from the Browser or a
 `.nexload`, NextZXOS's own loader shows `Your core is ..., but this file
 needs 003.003.003.` instead. Update the core either way - see
-[Getting started](../getting-started.md#what-you-need).
+[Getting started](../installing.md#what-you-need).
 
 A build that finished can still fail on the card. These are the
 interpreter's own messages. Each one paints a magenta bar right across
