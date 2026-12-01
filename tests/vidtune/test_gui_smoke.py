@@ -1104,7 +1104,7 @@ def test_preview_pane_defaults_to_2x_scale(qtbot):
     pane.set_frames(encoded=_frames(3), source=None, fps=25, column_major=False)
     pixmap = pane._image_label.pixmap()
     assert not pixmap.isNull()
-    assert pixmap.width() == 8 * 2 and pixmap.height() == 8 * 2
+    assert pixmap.width() == 17 and pixmap.height() == 8 * 2     # pixels 16:15 wide
 
 
 # -- zoom 1x-5x, drag pan, wheel and key zoom -------------------------------
@@ -1126,15 +1126,40 @@ def test_zoom_buttons_scale_pixmap_one_to_five(qtbot):
     qtbot.addWidget(pane)
     pane.set_frames(encoded=_frames(3), source=None, fps=25, column_major=False)
     assert list(pane._zoom_buttons) == [1, 2, 3, 4, 5]
+    widths = {1: 9, 2: 17, 3: 26, 4: 34, 5: 43}          # 8 * n * 16 / 15, rounded
     for n, btn in pane._zoom_buttons.items():
         btn.click()
         assert pane.scale == n
-        assert pane._image_label.pixmap().size().toTuple() == (8 * n, 8 * n)
+        assert pane._image_label.pixmap().size().toTuple() == (widths[n], 8 * n)
         assert [z for z, b in pane._zoom_buttons.items() if b.isChecked()] == [n]
     pane.set_scale(9)
     assert pane.scale == 5
     pane.set_scale(0)
     assert pane.scale == 1
+
+
+@pytest.mark.parametrize("w, h, scale, size", [
+    (320, 256, 1, (341, 256)),       # 4:3 as the Next shows it
+    (320, 256, 2, (683, 512)),
+    (256, 192, 2, (546, 384)),       # about 1.42:1
+])
+def test_picture_drawn_with_next_pixel_shape(qtbot, w, h, scale, size):
+    from vidtune.previewpane import display_size
+    assert display_size(w, h, scale) == size
+    pane = PreviewPane()
+    qtbot.addWidget(pane)
+    pane.set_frames(encoded=_frames(2, h, w), source=_frames(2, h, w), fps=25,
+                    column_major=False)
+    pane.set_scale(scale)
+    assert pane._image_label.pixmap().size().toTuple() == size
+    # the source frame in Flicker and the heatmap are drawn on the same grid
+    pane.set_mode("Flicker")
+    pane.toggle_flicker()
+    assert pane._image_label.pixmap().size().toTuple() == size
+    pane.set_mode("Heatmap")
+    assert pane._image_label.pixmap().size().toTuple() == size
+    # display only: the frames themselves keep their stored size
+    assert pane.encoded[0].shape[:2] == (h, w) and pane.source[0].shape[:2] == (h, w)
 
 
 def test_zoom_buttons_sit_in_mode_row(qtbot):

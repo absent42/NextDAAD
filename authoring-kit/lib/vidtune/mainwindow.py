@@ -59,7 +59,7 @@ from .kitmodel import (KitConfig, clip_state, config_warnings, duplicate_sources
                        list_clips, parse_config, read_generation_stamp)
 from .preview import (extract_source, probe_banner, probe_source_aspect, probe_source_seconds,
                       sound_form)
-from .previewpane import PreviewPane, SOURCE_PREVIEW_HINT
+from .previewpane import DEFAULT_ZOOM, PreviewPane, SOURCE_PREVIEW_HINT, display_size
 from .settingsmodel import KNOBS, SHAPE_PRESETS, VidprofileUnsupported, effective_settings
 
 __all__ = ["MainWindow", "MetricsBar", "PreviewPane", "SettingsPanel"]
@@ -982,7 +982,7 @@ class MainWindow(QMainWindow):
     # needing a manual resize to clear the settings panel's scroll area
     # of scrollbars. See _compute_initial_width.
     _CLIP_LIST_WIDTH = 220
-    _PREVIEW_WIDTH = 320 * 2 + 40   # 320-wide clip at PreviewPane's 2x default + margins
+    _PREVIEW_WIDTH = display_size(320, 256, DEFAULT_ZOOM)[0] + 40   # 2x default + margins
     _SPLITTER_SLACK = 24            # splitter handles + central layout margins
     _SCROLLBAR_ALLOWANCE = 24       # headroom for a vertical scrollbar once the form is tall
     _MIN_HEIGHT = 700
