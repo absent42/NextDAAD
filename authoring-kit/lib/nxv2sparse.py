@@ -147,6 +147,40 @@ def _runs(pos, start, gap, height=SURFACE_H, minlen=1):
             a += n
 
 
+def _run_breaks(pos, gap, height=SURFACE_H):
+    """(posf, first): `pos` less the changes below a short picture, and the
+    indices into it where a run of _runs(..., minlen=1) starts."""
+    pos = np.asarray(pos, np.int64)
+    unit = PAGE
+    if height < SURFACE_H:
+        pos = pos[pos % SURFACE_H < height]
+        unit = SURFACE_H                        # one column
+    brk = (np.diff(pos) > max(gap, 1)) | (pos[1:] // unit != pos[:-1] // unit)
+    first = np.concatenate((np.zeros(min(len(pos), 1), np.int64), np.flatnonzero(brk) + 1))
+    return pos, first
+
+
+def _runs_fast(posf, first, start):
+    """_runs(pos, start, gap, height, 1) from the _run_breaks index."""
+    i = int(np.searchsorted(posf, start))
+    n = len(posf)
+    if i >= n:
+        return
+    k = int(np.searchsorted(first, i, "right"))  # next run's start
+    a = int(posf[i])
+    while True:
+        e = int(first[k]) if k < len(first) else n
+        b = int(posf[e - 1]) + 1
+        while a < b:
+            m = min(READ_MAX, b - a)
+            yield a, m
+            a += m
+        if e >= n:
+            return
+        a = int(posf[e])
+        k += 1
+
+
 def _move(ops, lin, page, a, page_ops):
     """Advances (and page ops) from linear `lin` toward read target `a`;
     returns (skip of the read, page)."""
@@ -167,12 +201,16 @@ def _move(ops, lin, page, a, page_ops):
     return delta, page
 
 
-def _fill_sector(pos, flat, cursor, state, gap, page_ops, height=SURFACE_H, minlen=1):
+def _fill_sector(pos, flat, cursor, state, gap, page_ops, height=SURFACE_H, minlen=1,
+                 index=None):
     """One pixel sector from `cursor`: (ops, data, cursor, state); state is
-    (linear position after the last read, page)."""
+    (linear position after the last read, page). index: _run_breaks of
+    (pos, gap, height), used while minlen is 1."""
     ops, data, budget = [], bytearray(), SECTOR
     lin, page = state
-    for a, n in _runs(pos, cursor, gap, height, minlen):
+    runs = (_runs_fast(*index, cursor) if index is not None and minlen == 1
+            else _runs(pos, cursor, gap, height, minlen))
+    for a, n in runs:
         take = min(n, budget)
         skip, page = _move(ops, lin, page, a, page_ops)
         ops.append(("read", skip, take))
@@ -184,13 +222,13 @@ def _fill_sector(pos, flat, cursor, state, gap, page_ops, height=SURFACE_H, minl
     return ops, bytes(data), SURFACE, (lin, page)
 
 
-def plan_picture(hidden, tgt, gap=GAP, page_ops=True, height=SURFACE_H):
+def plan_picture(hidden, tgt, gap=GAP, page_ops=True, height=SURFACE_H, fast=True):
     """The sparse picture turning `hidden` into `tgt`. A sector whose ops pass
     SECTOR_OPS is redone with the gap widened (2g + 1) until it fits.
     height < SURFACE_H: no read leaves rows 0..height-1 of its column; past a
     column-wide gap, reads lengthen instead (doubling); None when no list fits
     (the picture goes full). page_ops=False: the list without page ops (old
-    bench log refits only)."""
+    bench log refits only). fast=False: runs found byte by byte (the reference)."""
     hidden = np.ascontiguousarray(hidden, np.uint8).reshape(-1)
     flat = np.ascontiguousarray(tgt, np.uint8).reshape(-1)
     if hidden.size != SURFACE or flat.size != SURFACE:
@@ -200,10 +238,20 @@ def plan_picture(hidden, tgt, gap=GAP, page_ops=True, height=SURFACE_H):
     sectors = []                                # (ops, data) per pixel sector
     height = int(height)
     short = height < SURFACE_H
+    indices = {}                                # gap -> _run_breaks, once a picture
+
+    def index(g):
+        if not fast:
+            return None
+        if g not in indices:
+            indices[g] = _run_breaks(pos, g, height)
+        return indices[g]
+
     cursor, state = 0, (0, 0)
     while cursor < SURFACE and np.searchsorted(pos, cursor) < len(pos):
         g, m = gap, 1
-        ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops, height, m)
+        ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops, height, m,
+                                              index(g))
         if len(ops) > SECTOR_OPS:
             plan.widened += 1
             while len(ops) > SECTOR_OPS:
@@ -214,7 +262,7 @@ def plan_picture(hidden, tgt, gap=GAP, page_ops=True, height=SURFACE_H):
                 else:
                     g = g * 2 + 1
                 ops, data, nxt, nstate = _fill_sector(pos, flat, cursor, state, g, page_ops,
-                                                      height, m)
+                                                      height, m, index(g) if m == 1 else None)
         sectors.append((ops, data))
         cursor, state = nxt, nstate
     if not sectors:                             # no change: an end op and one zero sector

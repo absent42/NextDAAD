@@ -9831,6 +9831,83 @@ def t17_sparse3_change_below_picture():
     expect(runs == [(1280 + 3, 4)], f"runs {runs}")
 
 
+def _fast_run_starts(sps, pos, ref):
+    """Starts for the run finder: 0, a change, inside a merged gap, strictly
+    inside a run longer than READ_MAX off a piece boundary, past the last change."""
+    starts = [0, int(pos[len(pos) // 2])] if len(pos) else [0]
+    chg = set(pos.tolist())
+    for a, n in ref:
+        hole = next((x for x in range(a, a + n) if x not in chg), None)
+        if hole is not None:
+            starts.append(hole)
+            break
+    for (a, n), (a2, _n2) in zip(ref, ref[1:]):
+        if n == sps.READ_MAX and a2 == a + n:
+            starts.append(a + 50)
+            break
+    starts.append(int(pos[-1]) + 1 if len(pos) else sps.SURFACE - 1)
+    return starts
+
+
+@case(17, "sparse3 layout - fast runs equal the reference")
+def t17_sparse3_fast_runs():
+    import nxv2sparse as sps
+    sets = []
+    for d in (0.001, 0.01, 0.1, 0.6):
+        for seed in range(10):
+            rng = np.random.default_rng(1000 * seed + int(d * 1000))
+            sets.append((d, np.flatnonzero(rng.random(sps.SURFACE) < d)))
+    sets += [("single", np.array([5000])), ("empty", np.array([], np.intp))]
+    for d, pos in sets:
+        plist = pos.tolist()                    # list: the reference runs faster, same output
+        for height in (256, 240, 192):
+            for gap in (sps.GAP, 2 * sps.GAP + 1, 1000):
+                posf, first = sps._run_breaks(pos, gap, height)
+                ref0 = list(sps._runs(plist, 0, gap, height, 1))
+                for start in _fast_run_starts(sps, pos, ref0):
+                    ref = ref0 if start == 0 else list(sps._runs(plist, start, gap, height, 1))
+                    expect(list(sps._runs_fast(posf, first, start)) == ref,
+                           f"density {d} height {height} gap {gap} start {start}")
+
+
+def _plan_fields(sps, plan):
+    if plan is None:
+        return None
+    return (sps.picture_bytes(plan), plan.entries, plan.read_bytes, plan.page_ops,
+            plan.pixel_sectors, plan.list_sectors, plan.widened)
+
+
+@case(17, "sparse3 layout - fast plan equals the reference plan")
+def t17_sparse3_fast_plan():
+    import nxv2sparse as sps
+    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex" / \
+        "demo-files_Big_Buck_Bunny_1080_10s_30MB_ex.npz"
+    if not cache.exists():
+        skip(f"extraction cache absent: {cache}")
+    rgb = np.load(cache)["orig"][60:72].astype(np.uint8)     # (12, 256, 320, 3) [y][x]
+    q = (rgb[..., 0] & 0xE0) | ((rgb[..., 1] >> 3) & 0x1C) | (rgb[..., 2] >> 6)
+    frames = np.ascontiguousarray(q.transpose(0, 2, 1))      # [x][y] surfaces
+    pairs = []
+    for w, h in ((320, 256), (320, 240), (256, 192)):
+        x0 = sps.picture_x0(w)
+        mem = [sps.to_memory(f[x0:x0 + w, :h], w, h) for f in frames]
+        pairs += [(f"{w}x{h} {j - k}->{j}", mem[j - k], mem[j], h)
+                  for j in range(3, len(mem)) for k in (1, 3)]
+    # every other row down each 192-high column, and two rows 150 apart (widening past a column)
+    z = np.zeros((320, 256), np.uint8)
+    alt, far = z.copy(), z.copy()
+    alt[:, 0:192:2] = 1
+    far[:, (0, 150)] = 1
+    pairs += [("alternate rows", z, alt, 192), ("rows 150 apart", z, far, 192)]
+    widened = 0
+    for tag, hidden, tgt, h in pairs:
+        fast = sps.plan_picture(hidden, tgt, height=h, fast=True)
+        ref = sps.plan_picture(hidden, tgt, height=h, fast=False)
+        expect(_plan_fields(sps, fast) == _plan_fields(sps, ref), f"{tag}: plans differ")
+        widened += 0 if ref is None else ref.widened
+    expect(widened > 0, "no pair widened")
+
+
 @case(17, "sparse3 layout - refusals")
 def t17_sparse3_refusals():
     import nxv2sparse as sps
