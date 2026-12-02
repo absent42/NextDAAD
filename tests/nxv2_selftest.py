@@ -8332,6 +8332,73 @@ def t18_extract_raw_no_ceilings():
            "delta extraction keeps them")
 
 
+@case(18, "extract - reuse equals a fresh extraction")
+def t18_extract_reuse():
+    import subprocess
+    import videnc
+    if not FFMPEG.exists():
+        skip("ffmpeg not available")
+    real = videnc.extract_video
+    calls = []
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "tones.mkv"
+        r = subprocess.run(
+            [str(FFMPEG), "-y", "-v", "error", "-f", "lavfi", "-i",
+             "testsrc=size=320x240:rate=25:duration=1", "-f", "lavfi", "-i",
+             "sine=frequency=440:sample_rate=44100:duration=1", "-f", "lavfi", "-i",
+             "sine=frequency=1320:sample_rate=44100:duration=1", "-filter_complex",
+             "[1:a][2:a]amerge=inputs=2[a]", "-map", "0:v", "-map", "[a]",
+             "-c:v", "mpeg4", "-c:a", "pcm_s16le", str(src)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        expect(r.returncode == 0, r.stderr.decode("utf-8", "replace"))
+        st = enc._extract_source(src, 256, 192, 25.0, None, "1", str(FFMPEG), None,
+                                 raw=True, channels=2)
+        videnc.extract_video = counting
+        try:
+            m1 = enc._extract_source(src, 256, 192, 25.0, None, "1", str(FFMPEG), None,
+                                     raw=True, channels=1, reuse=st)
+        finally:
+            videnc.extract_video = real
+        expect(not calls, "picture extracted again")
+        m2 = enc._extract_source(src, 256, 192, 25.0, None, "1", str(FFMPEG), None,
+                                 raw=True, channels=1)
+    expect(m1["audio_bytes"] == m2["audio_bytes"], "mono sound differs")
+    expect(all(m1[k] == m2[k] for k in ("channels", "rate", "abytes_real", "abytes_pad",
+                                        "nframes")), "layout")
+    expect(m1["orig"] is st["orig"] and st["channels"] == 2, "frames shared, source dict untouched")
+    expect(set(m1) == set(m2), "keys")
+
+
+@case(18, "route - the mono turn extracts the picture once")
+def t18_route_mono_turn_one_picture():
+    import videnc
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real, real_auto = videnc.extract_video, enc.SPARSE_AUTO_STEREO
+    calls = []
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    videnc.extract_video = counting
+    enc.SPARSE_AUTO_STEREO = 1.01
+    try:
+        with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+            rep, _ = _quiet(enc.encode, BBB, Path(td) / "m.vid", shape=None, start="00:00:00",
+                            duration="1", ffmpeg=str(FFMPEG), route="compressed", fallback=False)
+    finally:
+        videnc.extract_video = real
+        enc.SPARSE_AUTO_STEREO = real_auto
+    expect(rep.sparse_sound == "mono", f"sound {rep.sparse_sound!r}")
+    expect(len(calls) == 1, f"picture extracted {len(calls)} times")
+
+
 # =======================================================================
 # Step 16 (raw direct video): raw layout writer, header fields, mono
 # layout, gate equation

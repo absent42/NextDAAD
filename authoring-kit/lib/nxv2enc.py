@@ -4455,8 +4455,10 @@ def _duration_note(duration, nframes, fps):
 
 def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dither,
                     dither_mode=None, retime=None, prefilter=None,
-                    raw=False, channels=2, ceilings=None):
+                    raw=False, channels=2, ceilings=None, reuse=None):
     """ceilings: compute po_ceil/po_ceil_lm (None = not raw).
+    reuse: an earlier result for the same source and picture settings; only
+    the sound is extracted again and the frames and ceilings are shared.
     Extracts (orig (N,H,W,3) uint8 RGB frames, po_ceil, chg,
     audio_bytes, channels, rate) from a source file, reusing videnc.py's
     own ffmpeg plumbing (probe/crop/extract) - the canonical location
@@ -4500,25 +4502,28 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
     # already at it. Free to detect (same banner as the dimensions above),
     # and a source already at the target takes no filter at all - so a 25p
     # source encodes to exactly the bytes it did before retiming existed.
-    src_fps = _videnc.probe_source_fps(ffmpeg_path, input_path, stderr=probe_stderr)
-    stages, retime_line = _videnc.retime_plan(src_fps, fps_frac, width, height,
-                                               mode=retime)
-    print(retime_line)
-    # W4 --prefilter (opt-in, default OFF = filter chain untouched):
-    # light temporal denoise at SOURCE resolution, before any scaling,
-    # so grain is removed while its full-resolution structure is still
-    # separable from content. A measured option for the sitting, not a
-    # default (see videnc --prefilter's own help text).
-    if prefilter:
-        stages = [prefilter] + list(stages)
-        print(f"  prefilter: {prefilter} (before scale/retime)")
-    video_bytes, nframes = _videnc.extract_video(
-        ffmpeg_path, input_path, start, duration, width, height, fps_frac,
-        crop=crop, stages=stages)
-    if nframes == 0:
-        raise SystemExit("error: no frames decoded - check input/--start/--duration")
-    if duration:
-        _duration_note(duration, nframes, fps_frac)
+    if reuse is None:
+        src_fps = _videnc.probe_source_fps(ffmpeg_path, input_path, stderr=probe_stderr)
+        stages, retime_line = _videnc.retime_plan(src_fps, fps_frac, width, height,
+                                                   mode=retime)
+        print(retime_line)
+        # W4 --prefilter (opt-in, default OFF = filter chain untouched):
+        # light temporal denoise at SOURCE resolution, before any scaling,
+        # so grain is removed while its full-resolution structure is still
+        # separable from content. A measured option for the sitting, not a
+        # default (see videnc --prefilter's own help text).
+        if prefilter:
+            stages = [prefilter] + list(stages)
+            print(f"  prefilter: {prefilter} (before scale/retime)")
+        video_bytes, nframes = _videnc.extract_video(
+            ffmpeg_path, input_path, start, duration, width, height, fps_frac,
+            crop=crop, stages=stages)
+        if nframes == 0:
+            raise SystemExit("error: no frames decoded - check input/--start/--duration")
+        if duration:
+            _duration_note(duration, nframes, fps_frac)
+    else:
+        nframes = reuse["nframes"]
     needed = nframes * abytes_real
     if not has_audio:
         # Source has no audio stream at all (both SP15 research demo
@@ -4544,6 +4549,10 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
     elif len(audio_bytes) > needed:
         audio_bytes = audio_bytes[:needed]
 
+    if reuse is not None:
+        out = dict(reuse, audio_bytes=audio_bytes, channels=channels, rate=rate,
+                   abytes_real=abytes_real, abytes_pad=abytes_pad)
+        return out
     orig = np.frombuffer(video_bytes, dtype=np.uint8).reshape(nframes, height, width, 3)
     # po_ceil: per-frame quality ceiling in DISPLAY space (palette-
     # collapse fix - the old 24-bit ADAPTIVE reference over-stated the
@@ -6430,10 +6439,10 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                    direct_transport_factor=direct_transport_factor if raw_kw else None,
                    stall_budget=raw_kw.get("stall_budget", "off"))
 
-    def extract(channels):
+    def extract(channels, **kw):
         return _extract_source(src_path, width, height, fps_val, start, duration, ffmpeg, amp,
                                dither_mode=dmode, retime=retime, prefilter=prefilter, raw=True,
-                               channels=channels)
+                               channels=channels, **kw)
 
     # auto sound: mono where stereo leaves no pad bytes, stereo where mono leaves none
     form = "mono" if sound == "mono" or (sound == "auto" and "stereo" in pad) else "stereo"
@@ -6448,7 +6457,7 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     if sound == "auto" and form == "stereo" and "mono" not in pad \
             and tl.on_time < SPARSE_AUTO_STEREO:
         mono_from, form = tl, "mono"
-        ex = extract(1)
+        ex = extract(1, reuse=ex)
         tl = sparse_timeline(ex["orig"], scenes[0], form, amp, hold, palettes=scenes[1],
                              dither_mode=dmode, fps=fps_val)
     poor = typed and (_route_below(tl.avg_fps, fps_val) or tl.on_time < ROUTE_ON_TIME_MIN)
