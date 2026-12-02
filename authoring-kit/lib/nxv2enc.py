@@ -6390,9 +6390,20 @@ def _encode_allfull_route(src_path, out_path, width, height, fps, *, start, dura
                           route_info={"route": "allfull", **(route_info or {})})
 
 
-def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration, ffmpeg,
-                         dither, dither_mode, retime, prefilter, sound, hold,
-                         direct_transport_factor, route=None, fallback=False, stall_budget="off"):
+def _encode_sparse_route(*args, **kw):
+    """_encode_sparse_route_walks with the nearest-colour memo on for the
+    whole encode, so each frame is solved once across the sound walks."""
+    _quant_memo_enable()
+    try:
+        return _encode_sparse_route_walks(*args, **kw)
+    finally:
+        _quant_memo_disable()
+
+
+def _encode_sparse_route_walks(src_path, out_path, shape, fps, report_path, start, duration,
+                               ffmpeg, dither, dither_mode, retime, prefilter, sound, hold,
+                               direct_transport_factor, route=None, fallback=False,
+                               stall_budget="off"):
     """encode() without direct: extract, walk, pick the sound, write sparse.
     route None: sparse, no comparison. "compressed": the plan (after auto
     sound) against uncompressed_best_fit: below its rate, or under
@@ -6470,6 +6481,8 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     elif typed:
         info["uncompressed_fps"] = best[0]
         if poor:
+            if best[0] != fps_val:
+                _quant_memo_disable()   # another rate: no stored solve can hit
             keeps = f"the uncompressed route keeps {shape_txt} at"
             if _route_below(tl.avg_fps, fps_val):
                 reason = "rate"
@@ -6507,6 +6520,8 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
             print(f"  warning: {body}.")
         elif body:
             # decided before announced: the all-full attempt's lines are held
+            if best[0] != fps_val:
+                _quant_memo_disable()   # another rate: no stored solve can hit
             report, held = _try_allfull_route(src_path, out_path, width, height, best,
                                               dict(route_fallback=True, uncompressed_fps=best[0],
                                                    route_reason=reason), **full_kw)

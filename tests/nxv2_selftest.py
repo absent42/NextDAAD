@@ -8399,6 +8399,80 @@ def t18_route_mono_turn_one_picture():
     expect(len(calls) == 1, f"picture extracted {len(calls)} times")
 
 
+def _mono_turn_encode(out):
+    """The 1 s BBB encode that takes the mono turn; returns the report."""
+    real_auto = enc.SPARSE_AUTO_STEREO
+    enc.SPARSE_AUTO_STEREO = 1.01
+    try:
+        with _layout("sparse"):
+            rep, _ = _quiet(enc.encode, BBB, out, shape=None, start="00:00:00", duration="1",
+                            ffmpeg=str(FFMPEG), route="compressed", fallback=False)
+    finally:
+        enc.SPARSE_AUTO_STEREO = real_auto
+    return rep
+
+
+@case(18, "route - the second walk solves nothing")
+def t18_route_second_walk_solves_nothing():
+    import threading
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real, lock, n = enc._nearest, threading.Lock(), [0]
+
+    def counting(*a, **k):
+        with lock:
+            n[0] += 1
+        return real(*a, **k)
+
+    enc._nearest = counting
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            rep = _mono_turn_encode(Path(td) / "m.vid")
+    finally:
+        enc._nearest = real
+    expect(rep.sparse_sound == "mono", f"sound {rep.sparse_sound!r}")
+    expect(n[0] == rep.frames, f"{n[0]} solves for {rep.frames} frames")
+
+
+@case(18, "route - the memo is off after an encode")
+def t18_route_memo_off_after_encode():
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real = enc._encode_sparse
+    with tempfile.TemporaryDirectory() as td:
+        _mono_turn_encode(Path(td) / "m.vid")
+        expect(enc._QUANT_MEMO is None, "memo left on after an encode")
+
+        def boom(*a, **k):
+            raise SystemExit("error: x")
+
+        enc._encode_sparse = boom
+        try:
+            try:
+                _mono_turn_encode(Path(td) / "x.vid")
+            except SystemExit:
+                pass
+        finally:
+            enc._encode_sparse = real
+    expect(enc._QUANT_MEMO is None and enc._QUANT_MEMO_BYTES == 0, "memo left on after a refusal")
+
+
+@case(18, "route - a clip past the memo bound still matches")
+def t18_route_memo_bound_same_bytes():
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real = enc.QUANT_MEMO_MAX_BYTES
+    with tempfile.TemporaryDirectory() as td:
+        a, b = Path(td) / "a.vid", Path(td) / "b.vid"
+        _mono_turn_encode(a)
+        enc.QUANT_MEMO_MAX_BYTES = 5 * (320 * 256 * 5)
+        try:
+            _mono_turn_encode(b)
+        finally:
+            enc.QUANT_MEMO_MAX_BYTES = real
+        expect(a.read_bytes() == b.read_bytes(), "bytes differ past the bound")
+
+
 # =======================================================================
 # Step 16 (raw direct video): raw layout writer, header fields, mono
 # layout, gate equation
