@@ -9899,8 +9899,11 @@ def t17_sparse3_fast_plan():
     far[:, (0, 150)] = 1
     short = z.copy()
     short[:, 0] = 1
+    cols = z.copy()
+    cols[::2, 0] = 1                             # 511-byte skips
     pairs = [("alternate rows", z, alt, 192), ("rows 150 apart", z, far, 192),
-             ("short columns", z, short, 4)]     # 4 high: a read a column, past the sector's ops
+             ("short columns", z, short, 4),     # 4 high: a read a column, past the sector's ops
+             ("every other column", z, cols, 256)]
     cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex" / (
         "demo-files_Big_Buck_Bunny_1080_10s_30MB_ex.npz")
     if cache.exists():
@@ -9913,25 +9916,50 @@ def t17_sparse3_fast_plan():
             pairs += [(f"{w}x{h} {j - k}->{j}", mem[j - k], mem[j], h)
                       for j in range(3, len(mem)) for k in (1, 3)]
     real_runs, lengthened = sps._runs, [0]
+    real_fill, real_move = sps._fill_sector_fast, sps._move
+    reached = {"skip256": 0, "page": 0, "cut": 0}
+    inside = [False]
 
     def counting(pos, start, gap, height=sps.SURFACE_H, minlen=1):
         lengthened[0] += minlen > 1
         return real_runs(pos, start, gap, height, minlen)
 
+    def moving(ops, lin, page, a, page_ops):
+        out = real_move(ops, lin, page, a, page_ops)
+        if inside[0]:
+            reached["skip256"] += a - lin >= 256
+            reached["page"] += out[1] > page
+        return out
+
+    def filling(posf, first, fb, cursor, state, page_ops):
+        inside[0] = True
+        try:
+            out = real_fill(posf, first, fb, cursor, state, page_ops)
+        finally:
+            inside[0] = False
+        left = sps.SECTOR                       # a piece the budget cuts
+        for _, m in sps._runs_fast(posf, first, cursor):
+            if m >= left:
+                reached["cut"] += m > left
+                break
+            left -= m
+        return out
+
     widened = 0
     for tag, hidden, tgt, h in pairs:
-        sps._runs = counting
+        sps._runs, sps._fill_sector_fast, sps._move = counting, filling, moving
         before = lengthened[0]
         try:
             fast = sps.plan_picture(hidden, tgt, height=h, fast=True)
         finally:
-            sps._runs = real_runs
+            sps._runs, sps._fill_sector_fast, sps._move = real_runs, real_fill, real_move
         if tag == "short columns":
             expect(lengthened[0] > before, "short columns: no sector reached the lengthening stage")
         ref = sps.plan_picture(hidden, tgt, height=h, fast=False)
         expect(_plan_fields(sps, fast) == _plan_fields(sps, ref), f"{tag}: plans differ")
         widened += 0 if ref is None else ref.widened
     expect(widened > 0, "no pair widened")
+    expect(all(reached.values()), f"fast fill paths reached {reached}")
     if not cache.exists():
         skip(f"extraction cache absent, frame pairs not run: {cache}")
 
@@ -10472,9 +10500,9 @@ def t18_nearest_chunk_sizes():
     expect(enc.NEAREST_CHUNK == 2048, "chunk default")
 
 
-def _ahead_sweep(tag, walk):
-    """walk() under QUANT_AHEAD 0, 4 and 32: the same sections, the store empty
-    after each, and at 32 some solves made on the pool's threads."""
+def _ahead_sweep(tag, walk, sizes=(0, 4, 32)):
+    """walk() under each QUANT_AHEAD in sizes (0 first): the same sections, the
+    store empty after each, and at 32 some solves made on the pool's threads."""
     import threading
     real_ahead, real_nearest, real_cpu = enc.QUANT_AHEAD, enc._nearest, enc.os.cpu_count
     main, pooled = threading.main_thread(), [0]
@@ -10488,7 +10516,7 @@ def _ahead_sweep(tag, walk):
     enc._nearest = counting
     enc.os.cpu_count = lambda: 4        # the look-ahead runs whatever the host has
     try:
-        for ahead in (0, 4, 32):
+        for ahead in sizes:
             enc.QUANT_AHEAD = ahead
             pooled[0] = 0
             tl = walk()
@@ -10498,7 +10526,7 @@ def _ahead_sweep(tag, walk):
                 expect(pooled[0] > 0, f"{tag}: nothing solved ahead")
     finally:
         enc.QUANT_AHEAD, enc._nearest, enc.os.cpu_count = real_ahead, real_nearest, real_cpu
-    expect(got[0] == got[4] == got[32], f"{tag}: sections differ with solving ahead")
+    expect(all(got[a] == got[0] for a in sizes), f"{tag}: sections differ with solving ahead")
 
 
 def _allfull_walk(n, cuts):
@@ -10513,6 +10541,36 @@ def _allfull_walk(n, cuts):
                                        all_full=True)
 
 
+def _ahead_windows(frames, walk, ahead):
+    """walk() at QUANT_AHEAD ahead: the frames quantised in order, and each
+    (frame, window start) quantised below the latest filled window's start."""
+    real_fill, real_dq = enc._quant_ahead_fill, enc.dither_quantize
+    real_ahead, real_cpu = enc.QUANT_AHEAD, enc.os.cpu_count
+    keys = [f.tobytes() for f in frames]
+    dkeys = [enc.ordered_dither(f, enc._dither_amp(None)).tobytes() for f in frames]
+    seen, behind, start = [], [], [None]
+
+    def filling(targets, pals):
+        start[0] = dkeys.index(targets[0].tobytes())
+        return real_fill(targets, pals)
+
+    def counting(rgb, *a, **k):
+        i = keys.index(rgb.tobytes())
+        seen.append(i)
+        if start[0] is not None and i < start[0]:
+            behind.append((i, start[0]))
+        return real_dq(rgb, *a, **k)
+
+    enc._quant_ahead_fill, enc.dither_quantize = filling, counting
+    enc.QUANT_AHEAD, enc.os.cpu_count = ahead, (lambda: 4)
+    try:
+        walk()
+    finally:
+        enc._quant_ahead_fill, enc.dither_quantize = real_fill, real_dq
+        enc.QUANT_AHEAD, enc.os.cpu_count = real_ahead, real_cpu
+    return seen, behind
+
+
 @case(18, "sparse3 timeline - solving ahead changes nothing")
 def t18_sparse3_solving_ahead():
     frames = _blocky(40, 5, h=144)
@@ -10524,20 +10582,26 @@ def t18_sparse3_solving_ahead():
     frames = _blocky(12, 5, h=256)
     scene_of = [0] * 5 + [1] * 2 + [2] * 5
     revisit = lambda: _walk(frames, scene_of, "mono", fps=25.0, all_full=True)
-    _ahead_sweep("step-back to an earlier frame", revisit)
-    real_dq, real_ahead, seen = enc.dither_quantize, enc.QUANT_AHEAD, []
-    keys = [f.tobytes() for f in frames]
-
-    def counting(rgb, *a, **k):
-        seen.append(keys.index(rgb.tobytes()))
-        return real_dq(rgb, *a, **k)
-
-    enc.dither_quantize, enc.QUANT_AHEAD = counting, 4
-    try:
-        revisit()
-    finally:
-        enc.dither_quantize, enc.QUANT_AHEAD = real_dq, real_ahead
+    _ahead_sweep("step-back to an earlier frame", revisit, (0, 1, 2, 3, 4, 32))
+    seen, _ = _ahead_windows(frames, revisit, 4)
     expect(any(seen.count(i) > 1 for i in set(seen)), f"no frame quantised twice: {seen}")
+    # there the revisit is the latest window's start at every size; frame 7 forced
+    # out too, the step-back from frame 8 revisits frame 6 behind a window filled at 7
+    real_pic = enc.SparseClock.picture
+
+    def late7(self, kind, work, release, due):
+        r = real_pic(self, kind, work, release, due)
+        return dict(r, ret=float("inf")) if abs(release - 7 * self.P) < 1e-6 else r
+
+    behind_scenes = [0] * 5 + [1] * 3 + [2] * 4
+    walk = lambda: _walk(frames, behind_scenes, "mono", fps=25.0, all_full=True)
+    enc.SparseClock.picture = late7
+    try:
+        _ahead_sweep("step-back behind the window", walk, (0, 1, 2, 3, 4, 32))
+        behind = {a: _ahead_windows(frames, walk, a)[1] for a in (1, 2, 3)}
+    finally:
+        enc.SparseClock.picture = real_pic
+    expect(any(behind.values()), f"no frame quantised behind its window: {behind}")
 
 
 @case(18, "sparse3 timeline - the look-ahead store empties when the walk fails")
