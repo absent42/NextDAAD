@@ -3483,8 +3483,9 @@ def _nearest_rgbl(vecs, cb, chunk=NEAREST_CHUNK):
 # EXACTNESS. This is a cache, not an approximation: a hit returns the
 # bytes _nearest() would have computed, so a searched encode is
 # byte-identical to the same budget encoded straight. The memo is OFF
-# (None) outside auto_stream_budget - an explicit --stream-budget runs
-# the untouched path, which is what the wire-byte identity check pins.
+# (None) except inside auto_stream_budget and for the length of a sparse
+# route encode; an explicit --stream-budget runs the untouched path,
+# which is what the wire-byte identity check pins.
 _QUANT_MEMO = None            # None = disabled; else {key: (idx, dist)}
 _QUANT_MEMO_BYTES = 0
 QUANT_MEMO_MAX_BYTES = 320 * 1024 * 1024   # stop caching past this;
@@ -4513,14 +4514,14 @@ def _duration_note(duration, nframes, fps):
 def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dither,
                     dither_mode=None, retime=None, prefilter=None,
                     raw=False, channels=2, ceilings=None, reuse=None):
-    """ceilings: compute po_ceil/po_ceil_lm (None = not raw).
-    reuse: an earlier result for the same source and picture settings; only
-    the sound is extracted again and the frames and ceilings are shared.
-    Extracts (orig (N,H,W,3) uint8 RGB frames, po_ceil, chg,
+    """Extracts (orig (N,H,W,3) uint8 RGB frames, po_ceil, chg,
     audio_bytes, channels, rate) from a source file, reusing videnc.py's
     own ffmpeg plumbing (probe/crop/extract) - the canonical location
     for that logic per the kit's own docstring. Imported lazily to
     avoid a module-load cycle (videnc.py imports nxv2enc at top level).
+    ceilings: compute po_ceil/po_ceil_lm (None = not raw).
+    reuse: an earlier result for the same source and picture settings; only
+    the sound is extracted again and the frames and ceilings are shared.
     dither: the dither amplitude (0.0-1.0, None/legacy-bool ->
     DITHER_AMP_DEFAULT); dither_mode: "mixture" or "offset" - po_ceil
     must be measured at the encode's own amplitude AND mode or the
@@ -4607,24 +4608,20 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
         audio_bytes = audio_bytes[:needed]
 
     if reuse is not None:
-        out = dict(reuse, audio_bytes=audio_bytes, channels=channels, rate=rate,
-                   abytes_real=abytes_real, abytes_pad=abytes_pad)
-        return out
+        return dict(reuse, audio_bytes=audio_bytes, channels=channels, rate=rate,
+                    abytes_real=abytes_real, abytes_pad=abytes_pad)
     orig = np.frombuffer(video_bytes, dtype=np.uint8).reshape(nframes, height, width, 3)
-    # po_ceil: per-frame quality ceiling in DISPLAY space (palette-
-    # collapse fix - the old 24-bit ADAPTIVE reference over-stated the
-    # ceiling by the whole lattice truncation, so drift never saw it;
-    # the legacy --dither/FS reference flag is subsumed: ordered
-    # dithering into the lattice is now integral to the pipeline, and
-    # --dither instead sets its amplitude - see _dither_amp).
     # Only the delta route reads the ceilings (drift and deficit triggers).
     if ceilings is None:
         ceilings = not raw
     chg = np.zeros(nframes)
     if ceilings:
+        # po_ceil: per-frame quality ceiling in DISPLAY space, measured at
+        # the encode's own dither amplitude and mode (see _dither_amp).
         po_ceil = np.empty(nframes)
-        po_ceil_lm = np.empty(nframes)   # 4x4 local-mean ceiling (W4 trigger
-    for i in range(nframes):             # re-base) - same decode, second space
+        # po_ceil_lm: the 4x4 local-mean ceiling (W4 trigger re-base)
+        po_ceil_lm = np.empty(nframes)
+    for i in range(nframes):
         if ceilings:
             po_ceil[i], po_ceil_lm[i] = display_ceilings(
                 orig[i], amplitude=dither_amp, mode=dither_mode)
@@ -6054,7 +6051,8 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
     sections = [SparseSection(sp.KIND_NONE)]
     k = 0
     lone = None         # all-full: state before the last shown picture while it is a kind 1
-    ahead = mode == DITHER_MODE_OFFSET and QUANT_AHEAD > 0
+    ahead = (mode == DITHER_MODE_OFFSET and QUANT_AHEAD > 0
+             and min(QUANT_WORKERS, os.cpu_count() or 1) >= 2)
     filled = 0          # frames before this one were filled ahead
     try:
         while k < n:
@@ -6549,7 +6547,7 @@ def _encode_sparse_route_walks(src_path, out_path, shape, fps, report_path, star
         info["uncompressed_fps"] = best[0]
         if poor:
             if best[0] != fps_val:
-                _quant_memo_disable()   # another rate: no stored solve can hit
+                _quant_memo_disable()   # another rate: free the memo, its frames differ
             keeps = f"the uncompressed route keeps {shape_txt} at"
             if _route_below(tl.avg_fps, fps_val):
                 reason = "rate"
@@ -6588,7 +6586,7 @@ def _encode_sparse_route_walks(src_path, out_path, shape, fps, report_path, star
         elif body:
             # decided before announced: the all-full attempt's lines are held
             if best[0] != fps_val:
-                _quant_memo_disable()   # another rate: no stored solve can hit
+                _quant_memo_disable()   # another rate: free the memo, its frames differ
             report, held = _try_allfull_route(src_path, out_path, width, height, best,
                                               dict(route_fallback=True, uncompressed_fps=best[0],
                                                    route_reason=reason), **full_kw)

@@ -8461,16 +8461,23 @@ def t18_route_memo_off_after_encode():
 def t18_route_memo_bound_same_bytes():
     if not BBB.exists() or not FFMPEG.exists():
         skip("Big Buck Bunny source or ffmpeg not available")
-    real = enc.QUANT_MEMO_MAX_BYTES
+    real, real_off, held = enc.QUANT_MEMO_MAX_BYTES, enc._quant_memo_disable, []
+
+    def watching():
+        held.append(len(enc._QUANT_MEMO or ()))
+        real_off()
+
     with tempfile.TemporaryDirectory() as td:
         a, b = Path(td) / "a.vid", Path(td) / "b.vid"
         _mono_turn_encode(a)
         enc.QUANT_MEMO_MAX_BYTES = 5 * (320 * 256 * 5)
+        enc._quant_memo_disable = watching
         try:
-            _mono_turn_encode(b)
+            rep = _mono_turn_encode(b)
         finally:
-            enc.QUANT_MEMO_MAX_BYTES = real
+            enc.QUANT_MEMO_MAX_BYTES, enc._quant_memo_disable = real, real_off
         expect(a.read_bytes() == b.read_bytes(), "bytes differ past the bound")
+        expect(held and 0 < held[0] < rep.frames, f"bound not reached: stored {held}, frames {rep.frames}")
 
 
 # =======================================================================
@@ -9834,18 +9841,20 @@ def t17_sparse3_change_below_picture():
 def _fast_run_starts(sps, pos, ref):
     """Starts for the run finder: 0, a change, inside a merged gap, strictly
     inside a run longer than READ_MAX off a piece boundary, past the last change."""
-    starts = [0, int(pos[len(pos) // 2])] if len(pos) else [0]
+    starts = [("zero", 0)]
+    if len(pos):
+        starts.append(("change", int(pos[len(pos) // 2])))
     chg = set(pos.tolist())
     for a, n in ref:
         hole = next((x for x in range(a, a + n) if x not in chg), None)
         if hole is not None:
-            starts.append(hole)
+            starts.append(("hole", hole))
             break
     for (a, n), (a2, _n2) in zip(ref, ref[1:]):
         if n == sps.READ_MAX and a2 == a + n:
-            starts.append(a + 50)
+            starts.append(("piece", a + 50))
             break
-    starts.append(int(pos[-1]) + 1 if len(pos) else sps.SURFACE - 1)
+    starts.append(("past", int(pos[-1]) + 1 if len(pos) else sps.SURFACE - 1))
     return starts
 
 
@@ -9858,16 +9867,19 @@ def t17_sparse3_fast_runs():
             rng = np.random.default_rng(1000 * seed + int(d * 1000))
             sets.append((d, np.flatnonzero(rng.random(sps.SURFACE) < d)))
     sets += [("single", np.array([5000])), ("empty", np.array([], np.intp))]
+    used = set()
     for d, pos in sets:
         plist = pos.tolist()                    # list: the reference runs faster, same output
         for height in (256, 240, 192):
             for gap in (sps.GAP, 2 * sps.GAP + 1, 1000):
                 posf, first = sps._run_breaks(pos, gap, height)
                 ref0 = list(sps._runs(plist, 0, gap, height, 1))
-                for start in _fast_run_starts(sps, pos, ref0):
+                for kind, start in _fast_run_starts(sps, pos, ref0):
+                    used.add(kind)
                     ref = ref0 if start == 0 else list(sps._runs(plist, start, gap, height, 1))
                     expect(list(sps._runs_fast(posf, first, start)) == ref,
                            f"density {d} height {height} gap {gap} start {start}")
+    expect(used == {"zero", "change", "hole", "piece", "past"}, f"start kinds used {sorted(used)}")
 
 
 def _plan_fields(sps, plan):
@@ -9880,32 +9892,47 @@ def _plan_fields(sps, plan):
 @case(17, "sparse3 layout - fast plan equals the reference plan")
 def t17_sparse3_fast_plan():
     import nxv2sparse as sps
-    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex" / \
-        "demo-files_Big_Buck_Bunny_1080_10s_30MB_ex.npz"
-    if not cache.exists():
-        skip(f"extraction cache absent: {cache}")
-    rgb = np.load(cache)["orig"][60:72].astype(np.uint8)     # (12, 256, 320, 3) [y][x]
-    q = (rgb[..., 0] & 0xE0) | ((rgb[..., 1] >> 3) & 0x1C) | (rgb[..., 2] >> 6)
-    frames = np.ascontiguousarray(q.transpose(0, 2, 1))      # [x][y] surfaces
-    pairs = []
-    for w, h in ((320, 256), (320, 240), (256, 192)):
-        x0 = sps.picture_x0(w)
-        mem = [sps.to_memory(f[x0:x0 + w, :h], w, h) for f in frames]
-        pairs += [(f"{w}x{h} {j - k}->{j}", mem[j - k], mem[j], h)
-                  for j in range(3, len(mem)) for k in (1, 3)]
     # every other row down each 192-high column, and two rows 150 apart (widening past a column)
     z = np.zeros((320, 256), np.uint8)
     alt, far = z.copy(), z.copy()
     alt[:, 0:192:2] = 1
     far[:, (0, 150)] = 1
-    pairs += [("alternate rows", z, alt, 192), ("rows 150 apart", z, far, 192)]
+    short = z.copy()
+    short[:, 0] = 1
+    pairs = [("alternate rows", z, alt, 192), ("rows 150 apart", z, far, 192),
+             ("short columns", z, short, 4)]     # 4 high: a read a column, past the sector's ops
+    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex" /         "demo-files_Big_Buck_Bunny_1080_10s_30MB_ex.npz"
+    if cache.exists():
+        rgb = np.load(cache)["orig"][60:72].astype(np.uint8)     # (12, 256, 320, 3) [y][x]
+        q = (rgb[..., 0] & 0xE0) | ((rgb[..., 1] >> 3) & 0x1C) | (rgb[..., 2] >> 6)
+        frames = np.ascontiguousarray(q.transpose(0, 2, 1))      # [x][y] surfaces
+        for w, h in ((320, 256), (320, 240), (256, 192)):
+            x0 = sps.picture_x0(w)
+            mem = [sps.to_memory(f[x0:x0 + w, :h], w, h) for f in frames]
+            pairs += [(f"{w}x{h} {j - k}->{j}", mem[j - k], mem[j], h)
+                      for j in range(3, len(mem)) for k in (1, 3)]
+    real_runs, lengthened = sps._runs, [0]
+
+    def counting(pos, start, gap, height=sps.SURFACE_H, minlen=1):
+        lengthened[0] += minlen > 1
+        return real_runs(pos, start, gap, height, minlen)
+
     widened = 0
     for tag, hidden, tgt, h in pairs:
-        fast = sps.plan_picture(hidden, tgt, height=h, fast=True)
+        sps._runs = counting
+        before = lengthened[0]
+        try:
+            fast = sps.plan_picture(hidden, tgt, height=h, fast=True)
+        finally:
+            sps._runs = real_runs
+        if tag == "short columns":
+            expect(lengthened[0] > before, "short columns: no sector reached the lengthening stage")
         ref = sps.plan_picture(hidden, tgt, height=h, fast=False)
         expect(_plan_fields(sps, fast) == _plan_fields(sps, ref), f"{tag}: plans differ")
         widened += 0 if ref is None else ref.widened
     expect(widened > 0, "no pair widened")
+    if not cache.exists():
+        skip(f"extraction cache absent, frame pairs not run: {cache}")
 
 
 @case(17, "sparse3 layout - refusals")
@@ -10486,20 +10513,42 @@ def t18_sparse3_solving_ahead():
     _ahead_sweep("stereo", lambda: _walk(frames, scene_of, "stereo"))
     _ahead_sweep("one-frame scene", _allfull_walk(7, (3, 4)))
     _ahead_sweep("run of one-frame scenes", _allfull_walk(9, (3, 4, 5, 6)))
+    # a kind 1 picture whose next frame is left out: the step-back revisits frame 6
+    frames = _blocky(12, 5, h=256)
+    scene_of = [0] * 5 + [1] * 2 + [2] * 5
+    revisit = lambda: _walk(frames, scene_of, "mono", fps=25.0, all_full=True)
+    _ahead_sweep("step-back to an earlier frame", revisit)
+    real_dq, real_ahead, seen = enc.dither_quantize, enc.QUANT_AHEAD, []
+    keys = [f.tobytes() for f in frames]
+
+    def counting(rgb, *a, **k):
+        seen.append(keys.index(rgb.tobytes()))
+        return real_dq(rgb, *a, **k)
+
+    enc.dither_quantize, enc.QUANT_AHEAD = counting, 4
+    try:
+        revisit()
+    finally:
+        enc.dither_quantize, enc.QUANT_AHEAD = real_dq, real_ahead
+    expect(any(seen.count(i) > 1 for i in set(seen)), f"no frame quantised twice: {seen}")
 
 
 @case(18, "sparse3 timeline - the look-ahead store empties when the walk fails")
 def t18_sparse3_ahead_store_empties():
     frames = _blocky(10, 5)
-    real, calls = enc.SparseClock.picture, [0]
+    real, calls, seen = enc.SparseClock.picture, [0], []
+    real_cpu, real_ahead = enc.os.cpu_count, enc.QUANT_AHEAD
 
     def failing(self, *a, **k):
         calls[0] += 1
+        seen.append(len(enc._QUANT_AHEAD))
         if calls[0] == 3:
             raise RuntimeError("boom")
         return real(self, *a, **k)
 
     enc.SparseClock.picture = failing
+    enc.os.cpu_count = lambda: 4        # the fill runs whatever the host has
+    enc.QUANT_AHEAD = 4
     try:
         try:
             _walk(frames, [0] * 10, "stereo")
@@ -10507,7 +10556,8 @@ def t18_sparse3_ahead_store_empties():
         except RuntimeError:
             pass
     finally:
-        enc.SparseClock.picture = real
+        enc.SparseClock.picture, enc.os.cpu_count, enc.QUANT_AHEAD = real, real_cpu, real_ahead
+    expect(max(seen) > 0, "the store was never filled before the failure")
     expect(enc._QUANT_AHEAD == {}, "store left filled after a failed walk")
 
 
