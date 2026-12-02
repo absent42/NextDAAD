@@ -8311,6 +8311,27 @@ def t22_prefilter():
            "a set prefilter must actually filter the frames")
 
 
+@case(18, "extract - a raw extraction computes no ceilings")
+def t18_extract_raw_no_ceilings():
+    if not SINTEL.exists() or not FFMPEG.exists():
+        skip("Sintel source or ffmpeg not available")
+    real = enc.display_ceilings
+
+    def boom(*a, **k):
+        raise AssertionError("display_ceilings called on a raw extraction")
+    enc.display_ceilings = boom
+    try:
+        ex = enc._extract_source(SINTEL, 256, 144, 25.0, None, "0.4", str(FFMPEG), None,
+                                 raw=True, channels=2)
+    finally:
+        enc.display_ceilings = real
+    expect("po_ceil" not in ex and "po_ceil_lm" not in ex, "raw extraction carries ceilings")
+    expect(len(ex["chg"]) == ex["nframes"] and ex["chg"][0] == 0.0, "chg kept")
+    ex = enc._extract_source(SINTEL, 256, 144, 25.0, None, "0.4", str(FFMPEG), None)
+    expect(len(ex["po_ceil"]) == ex["nframes"] == len(ex["po_ceil_lm"]),
+           "delta extraction keeps them")
+
+
 # =======================================================================
 # Step 16 (raw direct video): raw layout writer, header fields, mono
 # layout, gate equation

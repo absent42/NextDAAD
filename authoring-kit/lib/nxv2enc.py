@@ -4455,8 +4455,9 @@ def _duration_note(duration, nframes, fps):
 
 def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dither,
                     dither_mode=None, retime=None, prefilter=None,
-                    raw=False, channels=2):
-    """Extracts (orig (N,H,W,3) uint8 RGB frames, po_ceil, chg,
+                    raw=False, channels=2, ceilings=None):
+    """ceilings: compute po_ceil/po_ceil_lm (None = not raw).
+    Extracts (orig (N,H,W,3) uint8 RGB frames, po_ceil, chg,
     audio_bytes, channels, rate) from a source file, reusing videnc.py's
     own ffmpeg plumbing (probe/crop/extract) - the canonical location
     for that logic per the kit's own docstring. Imported lazily to
@@ -4550,18 +4551,25 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
     # the legacy --dither/FS reference flag is subsumed: ordered
     # dithering into the lattice is now integral to the pipeline, and
     # --dither instead sets its amplitude - see _dither_amp).
-    po_ceil = np.empty(nframes)
-    po_ceil_lm = np.empty(nframes)   # 4x4 local-mean ceiling (W4 trigger
-    chg = np.zeros(nframes)           # re-base) - same decode, second space
-    for i in range(nframes):
-        po_ceil[i], po_ceil_lm[i] = display_ceilings(
-            orig[i], amplitude=dither_amp, mode=dither_mode)
+    # Only the delta route reads the ceilings (drift and deficit triggers).
+    if ceilings is None:
+        ceilings = not raw
+    chg = np.zeros(nframes)
+    if ceilings:
+        po_ceil = np.empty(nframes)
+        po_ceil_lm = np.empty(nframes)   # 4x4 local-mean ceiling (W4 trigger
+    for i in range(nframes):             # re-base) - same decode, second space
+        if ceilings:
+            po_ceil[i], po_ceil_lm[i] = display_ceilings(
+                orig[i], amplitude=dither_amp, mode=dither_mode)
         if i:
             d = np.abs(orig[i].astype(np.int16) - orig[i - 1].astype(np.int16)).max(axis=2)
             chg[i] = float((d > 10).mean())
-    return dict(orig=orig, po_ceil=po_ceil, po_ceil_lm=po_ceil_lm,
-                chg=chg, audio_bytes=audio_bytes, channels=channels, rate=rate,
-                abytes_real=abytes_real, abytes_pad=abytes_pad, nframes=nframes)
+    out = dict(orig=orig, chg=chg, audio_bytes=audio_bytes, channels=channels, rate=rate,
+               abytes_real=abytes_real, abytes_pad=abytes_pad, nframes=nframes)
+    if ceilings:
+        out.update(po_ceil=po_ceil, po_ceil_lm=po_ceil_lm)
+    return out
 
 
 # ---------------------------------------------------------------------
