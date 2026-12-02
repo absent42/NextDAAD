@@ -1,7 +1,7 @@
 # Index
 
-Every page of the manual, A to Z. New to the kit? Start at the
-[Introduction](introduction.md).
+Every page of the manual, A to Z. New to the kit? Start at
+[Getting started](getting-started.md).
 
 - [ANI format](reference/ani-format.md) - the animated sprite set file, for tool writers
 - [Animated sprites](sprites.md) - sprite sheets, starting and stopping sets, budgets
@@ -12,8 +12,8 @@ Every page of the manual, A to Z. New to the kit? Start at the
 - [Debugger](debugger.md) - stop a running game, step through your source, watch and change flags and objects
 - [Flags](reference/flags.md) - who owns each flag, and what the interpreter sets
 - [Fonts](fonts.md) - custom fonts, numbered fonts
+- [Getting started](getting-started.md) - where to start, and the manual by topic
 - [Installing the kit](installing.md) - what you need, Windows and Linux setup
-- [Introduction](introduction.md) - where to start, and the manual by topic
 - [Limits](reference/limits.md) - every size and ceiling
 - [Loader intro](intro.md) - a slideshow with music before the game starts
 - [Messages and errors](reference/messages.md) - every build, start, runtime and debugger message
@@ -41,7 +41,6 @@ These pages were split up or merged. Each still opens, with links to
 where its contents now live.
 
 - [Colours](colours.md) - now in [Screen and text](screen-and-text.md#colours)
-- [Getting started](getting-started.md) - now [Installing the kit](installing.md), [Your first game](first-game.md), [Configuration](configuration.md), [Testing your game](testing.md) and [Updating the kit](updating.md)
 - [Graphics](graphics.md) - now [Pictures](pictures.md), [Screen and text](screen-and-text.md) and [Picture effects](picture-effects.md)
 - [Known differences](known-differences.md) - now in [Porting from other interpreters](porting.md)
 - [Platform notes](platform-notes.md) - now in [Porting from other interpreters](porting.md)
