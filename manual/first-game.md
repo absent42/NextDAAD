@@ -145,9 +145,34 @@ Updating the kit or a conversion tool also converts everything again.
 The build deletes the output of any picture or tune you remove from the
 game folder, so nothing lingers on the card from an earlier build.
 
-Your database is compiled as DAAD version 3. If you are bringing in a
-game written for version 2, three behaviours change silently - see
-[DAAD V3](daad-v3.md).
+### How your database is compiled
+
+The build compiles your `.DSF` with NDRC, the DAAD compiler in `lib\`,
+straight into `RELEASE\<GAME>\DATA\GAME.DDB` (and each part of a
+[multi-part game](multi-part-games.md) the same way). You never run it
+yourself; the command is always:
+
+    ndrc NEXTDAAD EN MYGAME.DSF GAME.DDB -v3 -auto-tokens -nxtext
+
+| Part | What it means for your game | Changed by |
+|---|---|---|
+| `NEXTDAAD` | Compiled for this interpreter. | - |
+| `EN` | English rules for object names and the `@` escape. | - |
+| `-v3` | DAAD version 3. If you are bringing in a game written for version 2, three behaviours change silently - see [DAAD V3](daad-v3.md). | `DAADVER=2` leaves it out - see [Configuration](configuration.md) |
+| `-auto-tokens` | Text is compressed with words chosen from your own game, not a fixed list. | - |
+| `-nxtext` | Text format 2: faster printing, and text gets a 64K budget of its own beside the game logic's - see [Limits](reference/limits.md#ddb-size-two-64k-budgets). | - |
+| `-cols=40` | Added for a 40-column game. | `COLS=40` - see [40-column games](screen-and-text.md#40-column-games) |
+| `-srcmap=` | Added by `DEBUG.BAT`: writes the source map the debugger reads. The database is the same either way. | `DEBUG.BAT` |
+
+**The database runs only in NextDAAD.** Text format 2 marks
+`GAME.DDB` so that every other DAAD interpreter, and NextDAAD before
+0.13.0, refuses it. (A game with no repeated text at all is the one
+exception: it compiles as before, in a single 64K image.) To try the
+same source in another interpreter, compile it separately for that
+interpreter's machine.
+
+The compiler's own options are documented with
+[NDRC](https://condact.xyz/ndrc).
 
 ## What comes out
 

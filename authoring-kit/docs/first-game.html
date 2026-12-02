@@ -139,9 +139,67 @@ modified time differs, including a file replaced by an older copy.
 Updating the kit or a conversion tool also converts everything again.
 The build deletes the output of any picture or tune you remove from the
 game folder, so nothing lingers on the card from an earlier build.</p>
-<p>Your database is compiled as DAAD version 3. If you are bringing in a
-game written for version 2, three behaviours change silently - see
-<a href="daad-v3.html">DAAD V3</a>.</p>
+<h3 id="how-your-database-is-compiled">How your database is compiled</h3>
+<p>The build compiles your <code>.DSF</code> with NDRC, the DAAD compiler in <code>lib\</code>,
+straight into <code>RELEASE\&lt;GAME&gt;\DATA\GAME.DDB</code> (and each part of a
+<a href="multi-part-games.html">multi-part game</a> the same way). You never run it
+yourself; the command is always:</p>
+<pre><code>ndrc NEXTDAAD EN MYGAME.DSF GAME.DDB -v3 -auto-tokens -nxtext
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>What it means for your game</th>
+<th>Changed by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NEXTDAAD</code></td>
+<td>Compiled for this interpreter.</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>EN</code></td>
+<td>English rules for object names and the <code>@</code> escape.</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>-v3</code></td>
+<td>DAAD version 3. If you are bringing in a game written for version 2, three behaviours change silently - see <a href="daad-v3.html">DAAD V3</a>.</td>
+<td><code>DAADVER=2</code> leaves it out - see <a href="configuration.html">Configuration</a></td>
+</tr>
+<tr>
+<td><code>-auto-tokens</code></td>
+<td>Text is compressed with words chosen from your own game, not a fixed list.</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>-nxtext</code></td>
+<td>Text format 2: faster printing, and text gets a 64K budget of its own beside the game logic's - see <a href="reference/limits.html#ddb-size-two-64k-budgets">Limits</a>.</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>-cols=40</code></td>
+<td>Added for a 40-column game.</td>
+<td><code>COLS=40</code> - see <a href="screen-and-text.html#40-column-games">40-column games</a></td>
+</tr>
+<tr>
+<td><code>-srcmap=</code></td>
+<td>Added by <code>DEBUG.BAT</code>: writes the source map the debugger reads. The database is the same either way.</td>
+<td><code>DEBUG.BAT</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The database runs only in NextDAAD.</strong> Text format 2 marks
+<code>GAME.DDB</code> so that every other DAAD interpreter, and NextDAAD before
+0.13.0, refuses it. (A game with no repeated text at all is the one
+exception: it compiles as before, in a single 64K image.) To try the
+same source in another interpreter, compile it separately for that
+interpreter's machine.</p>
+<p>The compiler's own options are documented with
+<a href="https://condact.xyz/ndrc">NDRC</a>.</p>
 <h2 id="what-comes-out">What comes out</h2>
 <p>Each game builds into its own folder, <code>RELEASE\&lt;GAME&gt;\</code>. Copy the
 <strong>contents</strong> of <code>RELEASE\</code> (not the <code>RELEASE</code> folder itself) to the
