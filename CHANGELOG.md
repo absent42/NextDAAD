@@ -120,6 +120,8 @@ All notable changes to NextDAAD are recorded here.
   part switch or a cross-part `LOAD`, `SFX n` of a number the last part
   had played reused that part's sample instead of the new part's own
   `PART<n>\NNN.WAV`. Each part now loads its own.
+- **Video encodes are several times faster** and write exactly the same
+  files.
 
 ## v0.13.0 - 30/10/2026
 

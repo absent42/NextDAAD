@@ -28,7 +28,9 @@ flip+palette-swap atomically on KFLIP.
 import functools
 import hashlib
 import math
+import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -3430,7 +3432,12 @@ HYSTERESIS_EPS = 150.0
 HYSTERESIS_EPS_RGBL = 150.0 * 0.0985 / (255.0 * 255.0)
 
 
-def _nearest(vecs, cb, chunk=32768, want_dist=False):
+# rows a solve step: a 2048 x 256 float32 distance block stays in cache;
+# indices and distances measured bit-identical at every chunk size
+NEAREST_CHUNK = 2048
+
+
+def _nearest(vecs, cb, chunk=NEAREST_CHUNK, want_dist=False):
     """Nearest-colour solve, PLAIN squared-Euclidean RGB. This is the
     shipped default path and it is deliberately NOT the RGBL metric -
     see the RGBL block above for the measurement that kept it that
@@ -3454,7 +3461,7 @@ def _nearest(vecs, cb, chunk=32768, want_dist=False):
     return out
 
 
-def _nearest_rgbl(vecs, cb, chunk=32768):
+def _nearest_rgbl(vecs, cb, chunk=NEAREST_CHUNK):
     """Nearest-colour solve under the RGBL metric: both sides are
     embedded into the 4-D space whose squared Euclidean distance IS
     color_compare(), so this is the same matmul + argmin at 4/3 the
@@ -3476,8 +3483,9 @@ def _nearest_rgbl(vecs, cb, chunk=32768):
 # EXACTNESS. This is a cache, not an approximation: a hit returns the
 # bytes _nearest() would have computed, so a searched encode is
 # byte-identical to the same budget encoded straight. The memo is OFF
-# (None) outside auto_stream_budget - an explicit --stream-budget runs
-# the untouched path, which is what the wire-byte identity check pins.
+# (None) except inside auto_stream_budget and for the length of a sparse
+# route encode; an explicit --stream-budget runs the untouched path,
+# which is what the wire-byte identity check pins.
 _QUANT_MEMO = None            # None = disabled; else {key: (idx, dist)}
 _QUANT_MEMO_BYTES = 0
 QUANT_MEMO_MAX_BYTES = 320 * 1024 * 1024   # stop caching past this;
@@ -3495,17 +3503,67 @@ def _quant_memo_disable():
     _QUANT_MEMO, _QUANT_MEMO_BYTES = None, 0
 
 
+# Look-ahead store: sparse_timeline solves the next QUANT_AHEAD frames
+# on QUANT_WORKERS threads (numpy releases the GIL in the matmul); more
+# workers measured slower, competing with numpy's own BLAS threads.
+QUANT_AHEAD = 32
+QUANT_WORKERS = 4
+_QUANT_AHEAD = {}             # keyed as _QUANT_MEMO; {key: (idx uint8, dist)}
+
+
+def _quant_key(rgb, pal):
+    return (hashlib.blake2b(rgb.tobytes(), digest_size=16).digest(),
+            hashlib.blake2b(pal.tobytes(), digest_size=16).digest())
+
+
+def _quant_solve_one(rgb, pal):
+    idx, dist = _nearest(rgb.reshape(-1, 3).astype(np.float32), pal.astype(np.float32),
+                         want_dist=True)
+    return idx.astype(np.uint8), dist
+
+
+def _quant_ahead_fill(targets, pals):
+    """Replace the look-ahead store with the solves of (target, palette)
+    pairs the memo does not hold. Threads only compute; this thread writes
+    the store once every solve is done."""
+    _QUANT_AHEAD.clear()
+    workers = min(QUANT_WORKERS, os.cpu_count() or 1)
+    if workers < 2:
+        return
+    todo = {}
+    for rgb, pal in zip(targets, pals):
+        key = _quant_key(rgb, pal)
+        if key not in todo and (_QUANT_MEMO is None or key not in _QUANT_MEMO):
+            todo[key] = (rgb, pal)
+    if not todo:
+        return
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {key: ex.submit(_quant_solve_one, rgb, pal) for key, (rgb, pal) in todo.items()}
+        done = {key: f.result() for key, f in futs.items()}
+    _QUANT_AHEAD.update(done)
+
+
 def _quant_memo_solve(v, palf, rgb, pal):
-    """_nearest(v, palf, want_dist=True) through the memo when it is
-    enabled. Always solves WITH distances so one entry serves both the
-    hysteresis (delta) and plain (keyframe) call sites."""
+    """_nearest(v, palf, want_dist=True) through the look-ahead store and
+    the memo when either is in use. Always solves WITH distances so one
+    entry serves both the hysteresis (delta) and plain (keyframe) call
+    sites."""
     global _QUANT_MEMO_BYTES
+    if _QUANT_MEMO is None and not _QUANT_AHEAD:
+        idx, dist = _nearest(v, palf, want_dist=True)
+        return idx, dist
+    key = _quant_key(rgb, pal)
+    hit = _QUANT_AHEAD.get(key)
+    if hit is not None:
+        if _QUANT_MEMO is not None and key not in _QUANT_MEMO:
+            cost = hit[0].nbytes + hit[1].nbytes
+            if _QUANT_MEMO_BYTES + cost <= QUANT_MEMO_MAX_BYTES:
+                _QUANT_MEMO[key] = hit
+                _QUANT_MEMO_BYTES += cost
+        return hit
     if _QUANT_MEMO is None:
         idx, dist = _nearest(v, palf, want_dist=True)
         return idx, dist
-    import hashlib
-    key = (hashlib.blake2b(rgb.tobytes(), digest_size=16).digest(),
-           hashlib.blake2b(pal.tobytes(), digest_size=16).digest())
     hit = _QUANT_MEMO.get(key)
     if hit is not None:
         return hit
@@ -3538,7 +3596,7 @@ def quantize_to_palette(rgb, pal, prev_idx=None, hysteresis_eps=None):
         prev_d = np.sum(diff * diff, axis=1)
         keep = prev_d <= best_d + hysteresis_eps
         idx = np.where(keep, pv, idx).astype(np.uint8)
-    elif _QUANT_MEMO is not None:
+    elif _QUANT_MEMO is not None or _QUANT_AHEAD:
         idx = _quant_memo_solve(v, palf, rgb, pal)[0].astype(np.uint8)
     else:
         idx = _nearest(v, palf).astype(np.uint8)
@@ -3547,7 +3605,8 @@ def quantize_to_palette(rgb, pal, prev_idx=None, hysteresis_eps=None):
 
 
 # Dither-plan memo: same contract and same store as the quantization
-# memo above (enabled only inside auto_stream_budget, exact on hit).
+# memo above (enabled inside auto_stream_budget and for the length of a
+# sparse route encode, exact on hit).
 # Keyed on (frame bytes, palette bytes, amplitude, mode) - everything
 # the plan is a function of.
 # Small ALWAYS-ON plan cache. encode_clip asks for the same (frame,
@@ -4455,12 +4514,15 @@ def _duration_note(duration, nframes, fps):
 
 def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dither,
                     dither_mode=None, retime=None, prefilter=None,
-                    raw=False, channels=2):
+                    raw=False, channels=2, ceilings=None, reuse=None):
     """Extracts (orig (N,H,W,3) uint8 RGB frames, po_ceil, chg,
     audio_bytes, channels, rate) from a source file, reusing videnc.py's
     own ffmpeg plumbing (probe/crop/extract) - the canonical location
     for that logic per the kit's own docstring. Imported lazily to
     avoid a module-load cycle (videnc.py imports nxv2enc at top level).
+    ceilings: compute po_ceil/po_ceil_lm (None = not raw).
+    reuse: an earlier result for the same source and picture settings; only
+    the sound is extracted again and the frames and ceilings are shared.
     dither: the dither amplitude (0.0-1.0, None/legacy-bool ->
     DITHER_AMP_DEFAULT); dither_mode: "mixture" or "offset" - po_ceil
     must be measured at the encode's own amplitude AND mode or the
@@ -4499,25 +4561,28 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
     # already at it. Free to detect (same banner as the dimensions above),
     # and a source already at the target takes no filter at all - so a 25p
     # source encodes to exactly the bytes it did before retiming existed.
-    src_fps = _videnc.probe_source_fps(ffmpeg_path, input_path, stderr=probe_stderr)
-    stages, retime_line = _videnc.retime_plan(src_fps, fps_frac, width, height,
-                                               mode=retime)
-    print(retime_line)
-    # W4 --prefilter (opt-in, default OFF = filter chain untouched):
-    # light temporal denoise at SOURCE resolution, before any scaling,
-    # so grain is removed while its full-resolution structure is still
-    # separable from content. A measured option for the sitting, not a
-    # default (see videnc --prefilter's own help text).
-    if prefilter:
-        stages = [prefilter] + list(stages)
-        print(f"  prefilter: {prefilter} (before scale/retime)")
-    video_bytes, nframes = _videnc.extract_video(
-        ffmpeg_path, input_path, start, duration, width, height, fps_frac,
-        crop=crop, stages=stages)
-    if nframes == 0:
-        raise SystemExit("error: no frames decoded - check input/--start/--duration")
-    if duration:
-        _duration_note(duration, nframes, fps_frac)
+    if reuse is None:
+        src_fps = _videnc.probe_source_fps(ffmpeg_path, input_path, stderr=probe_stderr)
+        stages, retime_line = _videnc.retime_plan(src_fps, fps_frac, width, height,
+                                                   mode=retime)
+        print(retime_line)
+        # W4 --prefilter (opt-in, default OFF = filter chain untouched):
+        # light temporal denoise at SOURCE resolution, before any scaling,
+        # so grain is removed while its full-resolution structure is still
+        # separable from content. A measured option for the sitting, not a
+        # default (see videnc --prefilter's own help text).
+        if prefilter:
+            stages = [prefilter] + list(stages)
+            print(f"  prefilter: {prefilter} (before scale/retime)")
+        video_bytes, nframes = _videnc.extract_video(
+            ffmpeg_path, input_path, start, duration, width, height, fps_frac,
+            crop=crop, stages=stages)
+        if nframes == 0:
+            raise SystemExit("error: no frames decoded - check input/--start/--duration")
+        if duration:
+            _duration_note(duration, nframes, fps_frac)
+    else:
+        nframes = reuse["nframes"]
     needed = nframes * abytes_real
     if not has_audio:
         # Source has no audio stream at all (both SP15 research demo
@@ -4543,25 +4608,32 @@ def _extract_source(src_path, width, height, fps, start, duration, ffmpeg, dithe
     elif len(audio_bytes) > needed:
         audio_bytes = audio_bytes[:needed]
 
+    if reuse is not None:
+        return dict(reuse, audio_bytes=audio_bytes, channels=channels, rate=rate,
+                    abytes_real=abytes_real, abytes_pad=abytes_pad)
     orig = np.frombuffer(video_bytes, dtype=np.uint8).reshape(nframes, height, width, 3)
-    # po_ceil: per-frame quality ceiling in DISPLAY space (palette-
-    # collapse fix - the old 24-bit ADAPTIVE reference over-stated the
-    # ceiling by the whole lattice truncation, so drift never saw it;
-    # the legacy --dither/FS reference flag is subsumed: ordered
-    # dithering into the lattice is now integral to the pipeline, and
-    # --dither instead sets its amplitude - see _dither_amp).
-    po_ceil = np.empty(nframes)
-    po_ceil_lm = np.empty(nframes)   # 4x4 local-mean ceiling (W4 trigger
-    chg = np.zeros(nframes)           # re-base) - same decode, second space
+    # Only the delta route reads the ceilings (drift and deficit triggers).
+    if ceilings is None:
+        ceilings = not raw
+    chg = np.zeros(nframes)
+    if ceilings:
+        # po_ceil: per-frame quality ceiling in DISPLAY space, measured at
+        # the encode's own dither amplitude and mode (see _dither_amp).
+        po_ceil = np.empty(nframes)
+        # po_ceil_lm: the 4x4 local-mean ceiling (W4 trigger re-base)
+        po_ceil_lm = np.empty(nframes)
     for i in range(nframes):
-        po_ceil[i], po_ceil_lm[i] = display_ceilings(
-            orig[i], amplitude=dither_amp, mode=dither_mode)
+        if ceilings:
+            po_ceil[i], po_ceil_lm[i] = display_ceilings(
+                orig[i], amplitude=dither_amp, mode=dither_mode)
         if i:
             d = np.abs(orig[i].astype(np.int16) - orig[i - 1].astype(np.int16)).max(axis=2)
             chg[i] = float((d > 10).mean())
-    return dict(orig=orig, po_ceil=po_ceil, po_ceil_lm=po_ceil_lm,
-                chg=chg, audio_bytes=audio_bytes, channels=channels, rate=rate,
-                abytes_real=abytes_real, abytes_pad=abytes_pad, nframes=nframes)
+    out = dict(orig=orig, chg=chg, audio_bytes=audio_bytes, channels=channels, rate=rate,
+               abytes_real=abytes_real, abytes_pad=abytes_pad, nframes=nframes)
+    if ceilings:
+        out.update(po_ceil=po_ceil, po_ceil_lm=po_ceil_lm)
+    return out
 
 
 # ---------------------------------------------------------------------
@@ -5980,70 +6052,81 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
     sections = [SparseSection(sp.KIND_NONE)]
     k = 0
     lone = None         # all-full: state before the last shown picture while it is a kind 1
-    while k < n:
-        R, D = k * P, (k + 1) * P
-        sc = int(scene_of[k])
-        pal = palettes[sc]
-        slot = j % nscr
-        under = info[slot]
-        last = info[(j - 1) % nscr] if j else None
-        if all_full and lone is not None and (last is None or last[0] != sc):
-            # a kind 1 would follow a kind 1 (a one-frame scene): that one is left out
-            k0, t_cpu, prev, ns, j, s0, scr0, info0 = lone
-            lone = None
-            clock.t_cpu, clock.prev = t_cpu, prev
-            del sections[ns:]
-            screens[s0], info[s0] = scr0, info0
-            st, en = clock.none(k0 * P)
-            sections.append(SparseSection(sp.KIND_NONE, src=k0, start=st, end=en, ret=en))
-            k = k0 + 1
-            continue
-        ref = under if hold == "hidden" else last
-        prev = ref[1] if ref is not None and ref[0] == sc and not all_full else None
-        idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
-                                    hysteresis_eps=HYSTERESIS_EPS if prev is not None else None)
-        tgt = sp.to_memory(idx.T, w, h, base=screens[slot])
-        forced = under is None or under[0] != sc
-        new_pal = last is None or last[0] != sc
-        if forced or all_full:
-            kind = sp.KIND_FULL_PAL if new_pal else sp.KIND_FULL
-            work = c["full"][new_pal]
-            picture = None
-        else:
-            plan = sp.plan_picture(screens[slot], tgt, gap=sp.GAP, height=h)
-            ws = sparse_picture_t(plan, form, k_) if plan is not None else None
-            if plan is None or c["full"][False] <= ws or plan.sectors > full_sectors:
-                kind, work, picture = sp.KIND_FULL, c["full"][False], None
+    ahead = (mode == DITHER_MODE_OFFSET and QUANT_AHEAD > 0
+             and min(QUANT_WORKERS, os.cpu_count() or 1) >= 2)
+    filled = 0          # frames before this one were filled ahead
+    try:
+        while k < n:
+            R, D = k * P, (k + 1) * P
+            sc = int(scene_of[k])
+            pal = palettes[sc]
+            slot = j % nscr
+            under = info[slot]
+            last = info[(j - 1) % nscr] if j else None
+            if all_full and lone is not None and (last is None or last[0] != sc):
+                # a kind 1 would follow a kind 1 (a one-frame scene): that one is left out
+                k0, t_cpu, prev, ns, j, s0, scr0, info0 = lone
+                lone = None
+                clock.t_cpu, clock.prev = t_cpu, prev
+                del sections[ns:]
+                screens[s0], info[s0] = scr0, info0
+                st, en = clock.none(k0 * P)
+                sections.append(SparseSection(sp.KIND_NONE, src=k0, start=st, end=en, ret=en))
+                k = k0 + 1
+                continue
+            ref = under if hold == "hidden" else last
+            prev = ref[1] if ref is not None and ref[0] == sc and not all_full else None
+            if ahead and k >= filled:
+                # the targets dither_quantize builds, so the keys match
+                filled = min(n, k + QUANT_AHEAD)
+                _quant_ahead_fill([ordered_dither(frames_rgb[i], amp) for i in range(k, filled)],
+                                  [palettes[int(scene_of[i])] for i in range(k, filled)])
+            idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
+                                        hysteresis_eps=HYSTERESIS_EPS if prev is not None else None)
+            tgt = sp.to_memory(idx.T, w, h, base=screens[slot])
+            forced = under is None or under[0] != sc
+            new_pal = last is None or last[0] != sc
+            if forced or all_full:
+                kind = sp.KIND_FULL_PAL if new_pal else sp.KIND_FULL
+                work = c["full"][new_pal]
+                picture = None
             else:
-                kind, work, picture = sp.KIND_SPARSE, ws, sp.picture_bytes(plan)
-        r = clock.picture(kind, work, R, D)
-        if leave_rule == "switch":
-            out = max(r["s"], r["ret"]) - D > bound
-        else:
-            out = r["ret"] - D > bound or r["s"] > D + P + _SPARSE_EPS
-        if out:
-            st, en = clock.none(R)
-            sections.append(SparseSection(sp.KIND_NONE, src=k, start=st, end=en, ret=en))
+                plan = sp.plan_picture(screens[slot], tgt, gap=sp.GAP, height=h)
+                ws = sparse_picture_t(plan, form, k_) if plan is not None else None
+                if plan is None or c["full"][False] <= ws or plan.sectors > full_sectors:
+                    kind, work, picture = sp.KIND_FULL, c["full"][False], None
+                else:
+                    kind, work, picture = sp.KIND_SPARSE, ws, sp.picture_bytes(plan)
+            r = clock.picture(kind, work, R, D)
+            if leave_rule == "switch":
+                out = max(r["s"], r["ret"]) - D > bound
+            else:
+                out = r["ret"] - D > bound or r["s"] > D + P + _SPARSE_EPS
+            if out:
+                st, en = clock.none(R)
+                sections.append(SparseSection(sp.KIND_NONE, src=k, start=st, end=en, ret=en))
+                k += 1
+                continue
+            if all_full:
+                lone = ((k, clock.t_cpu, clock.prev, len(sections), j, slot, screens[slot], info[slot])
+                        if kind == sp.KIND_FULL_PAL else None)
+            clock.commit(r)
+            if picture is None:
+                picture = idx.T.tobytes()
+            sections.append(SparseSection(
+                kind, src=k, picture=picture,
+                pal=build_palette_block(pal) if kind == sp.KIND_FULL_PAL else None,
+                idx=idx, start=r["start"], end=r["end"], switch=r["s"], ret=r["ret"],
+                late=(r["s"] - D) / P, forced=forced, on_time=r["end"] <= D + _SPARSE_EPS,
+                changed=int(np.count_nonzero(screens[slot] != tgt)),
+                psnr=psnr(frames_rgb[k], decd), how=r["how"], window=r["window"],
+                wait_screen=r["wait_screen"], wait_pal=r["wait_pal"]))
+            screens[slot] = tgt
+            info[slot] = (sc, idx)
+            j += 1
             k += 1
-            continue
-        if all_full:
-            lone = ((k, clock.t_cpu, clock.prev, len(sections), j, slot, screens[slot], info[slot])
-                    if kind == sp.KIND_FULL_PAL else None)
-        clock.commit(r)
-        if picture is None:
-            picture = idx.T.tobytes()
-        sections.append(SparseSection(
-            kind, src=k, picture=picture,
-            pal=build_palette_block(pal) if kind == sp.KIND_FULL_PAL else None,
-            idx=idx, start=r["start"], end=r["end"], switch=r["s"], ret=r["ret"],
-            late=(r["s"] - D) / P, forced=forced, on_time=r["end"] <= D + _SPARSE_EPS,
-            changed=int(np.count_nonzero(screens[slot] != tgt)),
-            psnr=psnr(frames_rgb[k], decd), how=r["how"], window=r["window"],
-            wait_screen=r["wait_screen"], wait_pal=r["wait_pal"]))
-        screens[slot] = tgt
-        info[slot] = (sc, idx)
-        j += 1
-        k += 1
+    finally:
+        _QUANT_AHEAD.clear()
     tl = SparseTimeline(sections, form, hold, float(fps), P, n, all_full=all_full)
     pics = [s for s in sections if s.kind != sp.KIND_NONE]
     timed = pics if all_full else [s for s in pics if not s.forced]
@@ -6373,9 +6456,20 @@ def _encode_allfull_route(src_path, out_path, width, height, fps, *, start, dura
                           route_info={"route": "allfull", **(route_info or {})})
 
 
-def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, duration, ffmpeg,
-                         dither, dither_mode, retime, prefilter, sound, hold,
-                         direct_transport_factor, route=None, fallback=False, stall_budget="off"):
+def _encode_sparse_route(*args, **kw):
+    """_encode_sparse_route_walks with the nearest-colour memo on for the
+    whole encode, so each frame is solved once across the sound walks."""
+    _quant_memo_enable()
+    try:
+        return _encode_sparse_route_walks(*args, **kw)
+    finally:
+        _quant_memo_disable()
+
+
+def _encode_sparse_route_walks(src_path, out_path, shape, fps, report_path, start, duration,
+                               ffmpeg, dither, dither_mode, retime, prefilter, sound, hold,
+                               direct_transport_factor, route=None, fallback=False,
+                               stall_budget="off"):
     """encode() without direct: extract, walk, pick the sound, write sparse.
     route None: sparse, no comparison. "compressed": the plan (after auto
     sound) against uncompressed_best_fit: below its rate, or under
@@ -6422,10 +6516,10 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
                    direct_transport_factor=direct_transport_factor if raw_kw else None,
                    stall_budget=raw_kw.get("stall_budget", "off"))
 
-    def extract(channels):
+    def extract(channels, **kw):
         return _extract_source(src_path, width, height, fps_val, start, duration, ffmpeg, amp,
                                dither_mode=dmode, retime=retime, prefilter=prefilter, raw=True,
-                               channels=channels)
+                               channels=channels, **kw)
 
     # auto sound: mono where stereo leaves no pad bytes, stereo where mono leaves none
     form = "mono" if sound == "mono" or (sound == "auto" and "stereo" in pad) else "stereo"
@@ -6440,7 +6534,7 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     if sound == "auto" and form == "stereo" and "mono" not in pad \
             and tl.on_time < SPARSE_AUTO_STEREO:
         mono_from, form = tl, "mono"
-        ex = extract(1)
+        ex = extract(1, reuse=ex)
         tl = sparse_timeline(ex["orig"], scenes[0], form, amp, hold, palettes=scenes[1],
                              dither_mode=dmode, fps=fps_val)
     poor = typed and (_route_below(tl.avg_fps, fps_val) or tl.on_time < ROUTE_ON_TIME_MIN)
@@ -6453,6 +6547,8 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
     elif typed:
         info["uncompressed_fps"] = best[0]
         if poor:
+            if best[0] != fps_val:
+                _quant_memo_disable()   # another rate: free the memo, its frames differ
             keeps = f"the uncompressed route keeps {shape_txt} at"
             if _route_below(tl.avg_fps, fps_val):
                 reason = "rate"
@@ -6490,6 +6586,8 @@ def _encode_sparse_route(src_path, out_path, shape, fps, report_path, start, dur
             print(f"  warning: {body}.")
         elif body:
             # decided before announced: the all-full attempt's lines are held
+            if best[0] != fps_val:
+                _quant_memo_disable()   # another rate: free the memo, its frames differ
             report, held = _try_allfull_route(src_path, out_path, width, height, best,
                                               dict(route_fallback=True, uncompressed_fps=best[0],
                                                    route_reason=reason), **full_kw)

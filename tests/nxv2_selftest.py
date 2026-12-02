@@ -8311,6 +8311,175 @@ def t22_prefilter():
            "a set prefilter must actually filter the frames")
 
 
+@case(18, "extract - a raw extraction computes no ceilings")
+def t18_extract_raw_no_ceilings():
+    if not SINTEL.exists() or not FFMPEG.exists():
+        skip("Sintel source or ffmpeg not available")
+    real = enc.display_ceilings
+
+    def boom(*a, **k):
+        raise AssertionError("display_ceilings called on a raw extraction")
+    enc.display_ceilings = boom
+    try:
+        ex = enc._extract_source(SINTEL, 256, 144, 25.0, None, "0.4", str(FFMPEG), None,
+                                 raw=True, channels=2)
+    finally:
+        enc.display_ceilings = real
+    expect("po_ceil" not in ex and "po_ceil_lm" not in ex, "raw extraction carries ceilings")
+    expect(len(ex["chg"]) == ex["nframes"] and ex["chg"][0] == 0.0, "chg kept")
+    ex = enc._extract_source(SINTEL, 256, 144, 25.0, None, "0.4", str(FFMPEG), None)
+    expect(len(ex["po_ceil"]) == ex["nframes"] == len(ex["po_ceil_lm"]),
+           "delta extraction keeps them")
+
+
+@case(18, "extract - reuse equals a fresh extraction")
+def t18_extract_reuse():
+    import subprocess
+    import videnc
+    if not FFMPEG.exists():
+        skip("ffmpeg not available")
+    real = videnc.extract_video
+    calls = []
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "tones.mkv"
+        r = subprocess.run(
+            [str(FFMPEG), "-y", "-v", "error", "-f", "lavfi", "-i",
+             "testsrc=size=320x240:rate=25:duration=1", "-f", "lavfi", "-i",
+             "sine=frequency=440:sample_rate=44100:duration=1", "-f", "lavfi", "-i",
+             "sine=frequency=1320:sample_rate=44100:duration=1", "-filter_complex",
+             "[1:a][2:a]amerge=inputs=2[a]", "-map", "0:v", "-map", "[a]",
+             "-c:v", "mpeg4", "-c:a", "pcm_s16le", str(src)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        expect(r.returncode == 0, r.stderr.decode("utf-8", "replace"))
+        st = enc._extract_source(src, 256, 192, 25.0, None, "1", str(FFMPEG), None,
+                                 raw=True, channels=2)
+        videnc.extract_video = counting
+        try:
+            m1 = enc._extract_source(src, 256, 192, 25.0, None, "1", str(FFMPEG), None,
+                                     raw=True, channels=1, reuse=st)
+        finally:
+            videnc.extract_video = real
+        expect(not calls, "picture extracted again")
+        m2 = enc._extract_source(src, 256, 192, 25.0, None, "1", str(FFMPEG), None,
+                                 raw=True, channels=1)
+    expect(m1["audio_bytes"] == m2["audio_bytes"], "mono sound differs")
+    expect(all(m1[k] == m2[k] for k in ("channels", "rate", "abytes_real", "abytes_pad",
+                                        "nframes")), "layout")
+    expect(m1["orig"] is st["orig"] and st["channels"] == 2, "frames shared, source dict untouched")
+    expect(set(m1) == set(m2), "keys")
+
+
+@case(18, "route - the mono turn extracts the picture once")
+def t18_route_mono_turn_one_picture():
+    import videnc
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real, real_auto = videnc.extract_video, enc.SPARSE_AUTO_STEREO
+    calls = []
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    videnc.extract_video = counting
+    enc.SPARSE_AUTO_STEREO = 1.01
+    try:
+        with tempfile.TemporaryDirectory() as td, _layout("sparse"):
+            rep, _ = _quiet(enc.encode, BBB, Path(td) / "m.vid", shape=None, start="00:00:00",
+                            duration="1", ffmpeg=str(FFMPEG), route="compressed", fallback=False)
+    finally:
+        videnc.extract_video = real
+        enc.SPARSE_AUTO_STEREO = real_auto
+    expect(rep.sparse_sound == "mono", f"sound {rep.sparse_sound!r}")
+    expect(len(calls) == 1, f"picture extracted {len(calls)} times")
+
+
+def _mono_turn_encode(out):
+    """The 1 s BBB encode that takes the mono turn; returns the report."""
+    real_auto = enc.SPARSE_AUTO_STEREO
+    enc.SPARSE_AUTO_STEREO = 1.01
+    try:
+        with _layout("sparse"):
+            rep, _ = _quiet(enc.encode, BBB, out, shape=None, start="00:00:00", duration="1",
+                            ffmpeg=str(FFMPEG), route="compressed", fallback=False)
+    finally:
+        enc.SPARSE_AUTO_STEREO = real_auto
+    return rep
+
+
+@case(18, "route - the second walk solves nothing")
+def t18_route_second_walk_solves_nothing():
+    import threading
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real, lock, n = enc._nearest, threading.Lock(), [0]
+
+    def counting(*a, **k):
+        with lock:
+            n[0] += 1
+        return real(*a, **k)
+
+    enc._nearest = counting
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            rep = _mono_turn_encode(Path(td) / "m.vid")
+    finally:
+        enc._nearest = real
+    expect(rep.sparse_sound == "mono", f"sound {rep.sparse_sound!r}")
+    expect(n[0] == rep.frames, f"{n[0]} solves for {rep.frames} frames")
+
+
+@case(18, "route - the memo is off after an encode")
+def t18_route_memo_off_after_encode():
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real = enc._encode_sparse
+    with tempfile.TemporaryDirectory() as td:
+        _mono_turn_encode(Path(td) / "m.vid")
+        expect(enc._QUANT_MEMO is None, "memo left on after an encode")
+
+        def boom(*a, **k):
+            raise SystemExit("error: x")
+
+        enc._encode_sparse = boom
+        try:
+            try:
+                _mono_turn_encode(Path(td) / "x.vid")
+            except SystemExit:
+                pass
+        finally:
+            enc._encode_sparse = real
+    expect(enc._QUANT_MEMO is None and enc._QUANT_MEMO_BYTES == 0, "memo left on after a refusal")
+
+
+@case(18, "route - a clip past the memo bound still matches")
+def t18_route_memo_bound_same_bytes():
+    if not BBB.exists() or not FFMPEG.exists():
+        skip("Big Buck Bunny source or ffmpeg not available")
+    real, real_off, held = enc.QUANT_MEMO_MAX_BYTES, enc._quant_memo_disable, []
+
+    def watching():
+        held.append(len(enc._QUANT_MEMO or ()))
+        real_off()
+
+    with tempfile.TemporaryDirectory() as td:
+        a, b = Path(td) / "a.vid", Path(td) / "b.vid"
+        _mono_turn_encode(a)
+        enc.QUANT_MEMO_MAX_BYTES = 5 * (320 * 256 * 5)
+        enc._quant_memo_disable = watching
+        try:
+            rep = _mono_turn_encode(b)
+        finally:
+            enc.QUANT_MEMO_MAX_BYTES, enc._quant_memo_disable = real, real_off
+        expect(a.read_bytes() == b.read_bytes(), "bytes differ past the bound")
+        expect(held and 0 < held[0] < rep.frames, f"bound not reached: stored {held}, frames {rep.frames}")
+
+
 # =======================================================================
 # Step 16 (raw direct video): raw layout writer, header fields, mono
 # layout, gate equation
@@ -9669,6 +9838,132 @@ def t17_sparse3_change_below_picture():
     expect(runs == [(1280 + 3, 4)], f"runs {runs}")
 
 
+def _fast_run_starts(sps, pos, ref):
+    """Starts for the run finder: 0, a change, inside a merged gap, strictly
+    inside a run longer than READ_MAX off a piece boundary, past the last change."""
+    starts = [("zero", 0)]
+    if len(pos):
+        starts.append(("change", int(pos[len(pos) // 2])))
+    chg = set(pos.tolist())
+    for a, n in ref:
+        hole = next((x for x in range(a, a + n) if x not in chg), None)
+        if hole is not None:
+            starts.append(("hole", hole))
+            break
+    for (a, n), (a2, _n2) in zip(ref, ref[1:]):
+        if n == sps.READ_MAX and a2 == a + n:
+            starts.append(("piece", a + 50))
+            break
+    starts.append(("past", int(pos[-1]) + 1 if len(pos) else sps.SURFACE - 1))
+    return starts
+
+
+@case(17, "sparse3 layout - fast runs equal the reference")
+def t17_sparse3_fast_runs():
+    import nxv2sparse as sps
+    sets = []
+    for d in (0.001, 0.01, 0.1, 0.6):
+        for seed in range(10):
+            rng = np.random.default_rng(1000 * seed + int(d * 1000))
+            sets.append((d, np.flatnonzero(rng.random(sps.SURFACE) < d)))
+    sets += [("single", np.array([5000])), ("empty", np.array([], np.intp))]
+    used = set()
+    for d, pos in sets:
+        plist = pos.tolist()                    # list: the reference runs faster, same output
+        for height in (256, 240, 192):
+            for gap in (sps.GAP, 2 * sps.GAP + 1, 1000):
+                posf, first = sps._run_breaks(pos, gap, height)
+                ref0 = list(sps._runs(plist, 0, gap, height, 1))
+                for kind, start in _fast_run_starts(sps, pos, ref0):
+                    used.add(kind)
+                    ref = ref0 if start == 0 else list(sps._runs(plist, start, gap, height, 1))
+                    expect(list(sps._runs_fast(posf, first, start)) == ref,
+                           f"density {d} height {height} gap {gap} start {start}")
+    expect(used == {"zero", "change", "hole", "piece", "past"}, f"start kinds used {sorted(used)}")
+
+
+def _plan_fields(sps, plan):
+    if plan is None:
+        return None
+    return (sps.picture_bytes(plan), plan.entries, plan.read_bytes, plan.page_ops,
+            plan.pixel_sectors, plan.list_sectors, plan.widened)
+
+
+@case(17, "sparse3 layout - fast plan equals the reference plan")
+def t17_sparse3_fast_plan():
+    import nxv2sparse as sps
+    # every other row down each 192-high column, and two rows 150 apart (widening past a column)
+    z = np.zeros((320, 256), np.uint8)
+    alt, far = z.copy(), z.copy()
+    alt[:, 0:192:2] = 1
+    far[:, (0, 150)] = 1
+    short = z.copy()
+    short[:, 0] = 1
+    cols = z.copy()
+    cols[::2, 0] = 1                             # 511-byte skips
+    pairs = [("alternate rows", z, alt, 192), ("rows 150 apart", z, far, 192),
+             ("short columns", z, short, 4),     # 4 high: a read a column, past the sector's ops
+             ("every other column", z, cols, 256)]
+    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex" / (
+        "demo-files_Big_Buck_Bunny_1080_10s_30MB_ex.npz")
+    if cache.exists():
+        rgb = np.load(cache)["orig"][60:72].astype(np.uint8)     # (12, 256, 320, 3) [y][x]
+        q = (rgb[..., 0] & 0xE0) | ((rgb[..., 1] >> 3) & 0x1C) | (rgb[..., 2] >> 6)
+        frames = np.ascontiguousarray(q.transpose(0, 2, 1))      # [x][y] surfaces
+        for w, h in ((320, 256), (320, 240), (256, 192)):
+            x0 = sps.picture_x0(w)
+            mem = [sps.to_memory(f[x0:x0 + w, :h], w, h) for f in frames]
+            pairs += [(f"{w}x{h} {j - k}->{j}", mem[j - k], mem[j], h)
+                      for j in range(3, len(mem)) for k in (1, 3)]
+    real_runs, lengthened = sps._runs, [0]
+    real_fill, real_move = sps._fill_sector_fast, sps._move
+    reached = {"skip256": 0, "page": 0, "cut": 0}
+    inside = [False]
+
+    def counting(pos, start, gap, height=sps.SURFACE_H, minlen=1):
+        lengthened[0] += minlen > 1
+        return real_runs(pos, start, gap, height, minlen)
+
+    def moving(ops, lin, page, a, page_ops):
+        out = real_move(ops, lin, page, a, page_ops)
+        if inside[0]:
+            reached["skip256"] += a - lin >= 256
+            reached["page"] += out[1] > page
+        return out
+
+    def filling(posf, first, fb, cursor, state, page_ops):
+        inside[0] = True
+        try:
+            out = real_fill(posf, first, fb, cursor, state, page_ops)
+        finally:
+            inside[0] = False
+        left = sps.SECTOR                       # a piece the budget cuts
+        for _, m in sps._runs_fast(posf, first, cursor):
+            if m >= left:
+                reached["cut"] += m > left
+                break
+            left -= m
+        return out
+
+    widened = 0
+    for tag, hidden, tgt, h in pairs:
+        sps._runs, sps._fill_sector_fast, sps._move = counting, filling, moving
+        before = lengthened[0]
+        try:
+            fast = sps.plan_picture(hidden, tgt, height=h, fast=True)
+        finally:
+            sps._runs, sps._fill_sector_fast, sps._move = real_runs, real_fill, real_move
+        if tag == "short columns":
+            expect(lengthened[0] > before, "short columns: no sector reached the lengthening stage")
+        ref = sps.plan_picture(hidden, tgt, height=h, fast=False)
+        expect(_plan_fields(sps, fast) == _plan_fields(sps, ref), f"{tag}: plans differ")
+        widened += 0 if ref is None else ref.widened
+    expect(widened > 0, "no pair widened")
+    expect(all(reached.values()), f"fast fill paths reached {reached}")
+    if not cache.exists():
+        skip(f"extraction cache absent, frame pairs not run: {cache}")
+
+
 @case(17, "sparse3 layout - refusals")
 def t17_sparse3_refusals():
     import nxv2sparse as sps
@@ -10185,6 +10480,156 @@ def t18_sparse3_heavy():
         _sound_bound_ok(tl, form)
     st, mo = _walk(frames, [0] * 14, "stereo"), _walk(frames, [0] * 14, "mono")
     expect(mo.avg_fps >= st.avg_fps, f"mono {mo.avg_fps} below stereo {st.avg_fps}")
+
+
+@case(18, "nearest - every chunk size gives the same answer")
+def t18_nearest_chunk_sizes():
+    rng = np.random.default_rng(7)
+    v = rng.integers(0, 256, (81920, 3)).astype(np.float32)
+    cb = rng.integers(0, 256, (256, 3)).astype(np.float32)
+    ref = enc._nearest(v, cb, chunk=32768, want_dist=True)
+    for chunk in (enc.NEAREST_CHUNK, 512, 100000):
+        got = enc._nearest(v, cb, chunk=chunk, want_dist=True)
+        expect(np.array_equal(ref[0], got[0]) and np.array_equal(ref[1], got[1]), f"chunk {chunk}")
+    # uint8-valued RGB through the embed: rounding-sensitive float32 products
+    vu = rng.integers(0, 256, (81920, 3)).astype(np.uint8)
+    cu = rng.integers(0, 256, (256, 3)).astype(np.uint8)
+    ref = enc._nearest_rgbl(vu, cu, chunk=32768)
+    for chunk in (enc.NEAREST_CHUNK, 512, 100000):
+        expect(np.array_equal(ref, enc._nearest_rgbl(vu, cu, chunk=chunk)), f"rgbl chunk {chunk}")
+    expect(enc.NEAREST_CHUNK == 2048, "chunk default")
+
+
+def _ahead_sweep(tag, walk, sizes=(0, 4, 32)):
+    """walk() under each QUANT_AHEAD in sizes (0 first): the same sections, the
+    store empty after each, and at 32 some solves made on the pool's threads."""
+    import threading
+    real_ahead, real_nearest, real_cpu = enc.QUANT_AHEAD, enc._nearest, enc.os.cpu_count
+    main, pooled = threading.main_thread(), [0]
+
+    def counting(*a, **k):
+        if threading.current_thread() is not main:
+            pooled[0] += 1
+        return real_nearest(*a, **k)
+
+    got = {}
+    enc._nearest = counting
+    enc.os.cpu_count = lambda: 4        # the look-ahead runs whatever the host has
+    try:
+        for ahead in sizes:
+            enc.QUANT_AHEAD = ahead
+            pooled[0] = 0
+            tl = walk()
+            got[ahead] = [(s.kind, s.picture, s.src) for s in tl.sections]
+            expect(enc._QUANT_AHEAD == {}, f"{tag} ahead {ahead}: store left filled")
+            if ahead == 32:
+                expect(pooled[0] > 0, f"{tag}: nothing solved ahead")
+    finally:
+        enc.QUANT_AHEAD, enc._nearest, enc.os.cpu_count = real_ahead, real_nearest, real_cpu
+    expect(all(got[a] == got[0] for a in sizes), f"{tag}: sections differ with solving ahead")
+
+
+def _allfull_walk(n, cuts):
+    ex = _synthetic_ex(n, 320, 192)
+    real = enc.detect_scene_cuts
+    enc.detect_scene_cuts = lambda chg: list(cuts)
+    try:
+        scene_of, pals, _ = enc.sparse_scenes(ex)
+    finally:
+        enc.detect_scene_cuts = real
+    return lambda: enc.sparse_timeline(ex["orig"], scene_of, "stereo", palettes=pals, fps=25.0,
+                                       all_full=True)
+
+
+def _ahead_windows(frames, walk, ahead):
+    """walk() at QUANT_AHEAD ahead: the frames quantised in order, and each
+    (frame, window start) quantised below the latest filled window's start."""
+    real_fill, real_dq = enc._quant_ahead_fill, enc.dither_quantize
+    real_ahead, real_cpu = enc.QUANT_AHEAD, enc.os.cpu_count
+    keys = [f.tobytes() for f in frames]
+    dkeys = [enc.ordered_dither(f, enc._dither_amp(None)).tobytes() for f in frames]
+    seen, behind, start = [], [], [None]
+
+    def filling(targets, pals):
+        start[0] = dkeys.index(targets[0].tobytes())
+        return real_fill(targets, pals)
+
+    def counting(rgb, *a, **k):
+        i = keys.index(rgb.tobytes())
+        seen.append(i)
+        if start[0] is not None and i < start[0]:
+            behind.append((i, start[0]))
+        return real_dq(rgb, *a, **k)
+
+    enc._quant_ahead_fill, enc.dither_quantize = filling, counting
+    enc.QUANT_AHEAD, enc.os.cpu_count = ahead, (lambda: 4)
+    try:
+        walk()
+    finally:
+        enc._quant_ahead_fill, enc.dither_quantize = real_fill, real_dq
+        enc.QUANT_AHEAD, enc.os.cpu_count = real_ahead, real_cpu
+    return seen, behind
+
+
+@case(18, "sparse3 timeline - solving ahead changes nothing")
+def t18_sparse3_solving_ahead():
+    frames = _blocky(40, 5, h=144)
+    scene_of = [0] * 20 + [1] * 20
+    _ahead_sweep("stereo", lambda: _walk(frames, scene_of, "stereo"))
+    _ahead_sweep("one-frame scene", _allfull_walk(7, (3, 4)))
+    _ahead_sweep("run of one-frame scenes", _allfull_walk(9, (3, 4, 5, 6)))
+    # a kind 1 picture whose next frame is left out: the step-back revisits frame 6
+    frames = _blocky(12, 5, h=256)
+    scene_of = [0] * 5 + [1] * 2 + [2] * 5
+    revisit = lambda: _walk(frames, scene_of, "mono", fps=25.0, all_full=True)
+    _ahead_sweep("step-back to an earlier frame", revisit, (0, 1, 2, 3, 4, 32))
+    seen, _ = _ahead_windows(frames, revisit, 4)
+    expect(any(seen.count(i) > 1 for i in set(seen)), f"no frame quantised twice: {seen}")
+    # there the revisit is the latest window's start at every size; frame 7 forced
+    # out too, the step-back from frame 8 revisits frame 6 behind a window filled at 7
+    real_pic = enc.SparseClock.picture
+
+    def late7(self, kind, work, release, due):
+        r = real_pic(self, kind, work, release, due)
+        return dict(r, ret=float("inf")) if abs(release - 7 * self.P) < 1e-6 else r
+
+    behind_scenes = [0] * 5 + [1] * 3 + [2] * 4
+    walk = lambda: _walk(frames, behind_scenes, "mono", fps=25.0, all_full=True)
+    enc.SparseClock.picture = late7
+    try:
+        _ahead_sweep("step-back behind the window", walk, (0, 1, 2, 3, 4, 32))
+        behind = {a: _ahead_windows(frames, walk, a)[1] for a in (1, 2, 3)}
+    finally:
+        enc.SparseClock.picture = real_pic
+    expect(any(behind.values()), f"no frame quantised behind its window: {behind}")
+
+
+@case(18, "sparse3 timeline - the look-ahead store empties when the walk fails")
+def t18_sparse3_ahead_store_empties():
+    frames = _blocky(10, 5)
+    real, calls, seen = enc.SparseClock.picture, [0], []
+    real_cpu, real_ahead = enc.os.cpu_count, enc.QUANT_AHEAD
+
+    def failing(self, *a, **k):
+        calls[0] += 1
+        seen.append(len(enc._QUANT_AHEAD))
+        if calls[0] == 3:
+            raise RuntimeError("boom")
+        return real(self, *a, **k)
+
+    enc.SparseClock.picture = failing
+    enc.os.cpu_count = lambda: 4        # the fill runs whatever the host has
+    enc.QUANT_AHEAD = 4
+    try:
+        try:
+            _walk(frames, [0] * 10, "stereo")
+            expect(False, "the walk did not raise")
+        except RuntimeError:
+            pass
+    finally:
+        enc.SparseClock.picture, enc.os.cpu_count, enc.QUANT_AHEAD = real, real_cpu, real_ahead
+    expect(max(seen) > 0, "the store was never filled before the failure")
+    expect(enc._QUANT_AHEAD == {}, "store left filled after a failed walk")
 
 
 @case(18, "sparse3 timeline - leave rule")
