@@ -24,7 +24,7 @@ before starting:
 - `.agents/skills/xbn-extern-authoring/SKILL.md` - writing Z80 machine code
   that the game calls with `EXTERN`, shipped as `GAME.XBN`.
 
-The manual is `docs/introduction.html`. Do not change anything under `lib/` or
+The manual is `docs/getting-started.html`. Do not change anything under `lib/` or
 `tools/`, or `CONFIG.BAT`; they are the kit's own and an update replaces
 them. A game's settings go in `<GAME>\<GAME>.CFG`, machine settings in
 `CONFIG.local.BAT`.

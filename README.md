@@ -115,8 +115,8 @@ asset, and leaves a `RELEASE\` folder to copy straight onto an SD card. A
 DSF source file is included with it showing examples of NextDAAD multimedia condact usage.
 
 A **manual** covering the specifics of creating a game for NextDAAD is included with the authoring kit
-[`authoring-kit\docs\introduction.html`](authoring-kit/docs/introduction.html) - or
-you can read the same pages on GitHub from [`manual/introduction.md`](manual/introduction.md)
+[`authoring-kit\docs\getting-started.html`](authoring-kit/docs/getting-started.html) - or
+you can read the same pages on GitHub from [`manual/getting-started.md`](manual/getting-started.md)
 
 The kit ships a **collection of ready-made externs** in
 `authoring-kit\externs\` - a text ticker, Layer 2 palette fades, an

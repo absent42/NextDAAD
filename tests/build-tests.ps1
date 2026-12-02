@@ -1,4 +1,4 @@
-﻿# ===================================================================
+# ===================================================================
 # LEG FOLDERS
 # ===================================================================
 # Every staging switch writes into exactly ONE self-contained subfolder
@@ -1631,16 +1631,16 @@ function Assert-ManualIndexed {
     # build-out; the reverse would block incremental work.
     $src = Join-Path $root 'manual'
     if (-not (Test-Path $src)) { return }
-    $indexPath = Join-Path $src 'introduction.md'
-    if (-not (Test-Path $indexPath)) { throw "manual: no introduction.md" }
+    $indexPath = Join-Path $src 'getting-started.md'
+    if (-not (Test-Path $indexPath)) { throw "manual: no getting-started.md" }
     $index = Get-Content $indexPath -Raw
     foreach ($md in Get-ChildItem $src -Recurse -Filter *.md) {
-        if ($md.Name -eq 'introduction.md') { continue }
+        if ($md.Name -eq 'getting-started.md') { continue }
         # A moved-page stub keeps an old address working; the index links its new home.
         if ((Get-Content -LiteralPath $md.FullName -Raw) -match '(?m)^This page has moved') { continue }
         $rel = ($md.FullName.Substring($src.Length + 1) -replace '\\', '/')
         if ($index -notmatch [regex]::Escape($rel)) {
-            throw "manual: $rel is not linked from introduction.md - add it or nobody will find it"
+            throw "manual: $rel is not linked from getting-started.md - add it or nobody will find it"
         }
     }
 }
