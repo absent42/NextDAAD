@@ -6,7 +6,8 @@
                                           re-encode into a temp folder, compare with the manifest
 
 Each entry runs in a fresh subprocess. --encoder runs that executable instead of the
-source encoder and skips the delta entry. idsound.mp4 in the capture folder is part of the
+source encoder and skips the delta entry. --accept-lines is for an intended change of printed
+wording only and never rewrites hashes. idsound.mp4 in the capture folder is part of the
 baseline: regenerating it is not known to be bit-stable.
 """
 import argparse
@@ -106,6 +107,30 @@ def entries(encoder, folder):
         yield name, source, argv
 
 
+# what each entry must still cover; keys not listed are not checked
+EXPECTED = {
+    "mono": dict(route="sparse", route_fallback=False, sparse_sound="mono"),
+    "stereo": dict(route="sparse", route_fallback=False, sparse_sound="stereo"),
+    "fallback": dict(route="allfull", route_fallback=True),
+    "direct": dict(route="allfull", route_fallback=False),
+    "narrow": dict(route="sparse", route_fallback=False),
+    "mixture": dict(route="sparse", route_fallback=False),
+    "sound": dict(route="sparse", route_fallback=False, sparse_sound="mono"),
+}
+
+
+def coverage_misses(man):
+    """Entries whose route, fallback or sound no longer match EXPECTED."""
+    misses = []
+    for name, want in EXPECTED.items():
+        if name not in man:
+            continue
+        for k, v in want.items():
+            if man[name].get(k) != v:
+                misses.append(f"{name}: {k} is {man[name].get(k)!r}, expected {v!r}")
+    return misses
+
+
 def capture(folder, encoder):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -117,7 +142,10 @@ def capture(folder, encoder):
         print(f"  {man[name]['secs']} s", flush=True)
     (folder / "manifest.json").write_text(json.dumps(man, indent=1), encoding="utf-8")
     print(f"wrote {folder / 'manifest.json'}")
-    return 0
+    misses = coverage_misses(man)
+    for m in misses:
+        print(f"COVERAGE MISS {m}")
+    return 1 if misses else 0
 
 
 def compare(folder, encoder, accept_lines):

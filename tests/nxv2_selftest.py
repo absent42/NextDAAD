@@ -9901,7 +9901,8 @@ def t17_sparse3_fast_plan():
     short[:, 0] = 1
     pairs = [("alternate rows", z, alt, 192), ("rows 150 apart", z, far, 192),
              ("short columns", z, short, 4)]     # 4 high: a read a column, past the sector's ops
-    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex" /         "demo-files_Big_Buck_Bunny_1080_10s_30MB_ex.npz"
+    cache = ROOT / "tests" / "out" / "sparse" / "exp" / "flip" / "ex" / (
+        "demo-files_Big_Buck_Bunny_1080_10s_30MB_ex.npz")
     if cache.exists():
         rgb = np.load(cache)["orig"][60:72].astype(np.uint8)     # (12, 256, 320, 3) [y][x]
         q = (rgb[..., 0] & 0xE0) | ((rgb[..., 1] >> 3) & 0x1C) | (rgb[..., 2] >> 6)
@@ -10462,15 +10463,20 @@ def t18_nearest_chunk_sizes():
     for chunk in (enc.NEAREST_CHUNK, 512, 100000):
         got = enc._nearest(v, cb, chunk=chunk, want_dist=True)
         expect(np.array_equal(ref[0], got[0]) and np.array_equal(ref[1], got[1]), f"chunk {chunk}")
+    # uint8-valued RGB through the embed: rounding-sensitive float32 products
+    vu = rng.integers(0, 256, (81920, 3)).astype(np.uint8)
+    cu = rng.integers(0, 256, (256, 3)).astype(np.uint8)
+    ref = enc._nearest_rgbl(vu, cu, chunk=32768)
+    for chunk in (enc.NEAREST_CHUNK, 512, 100000):
+        expect(np.array_equal(ref, enc._nearest_rgbl(vu, cu, chunk=chunk)), f"rgbl chunk {chunk}")
     expect(enc.NEAREST_CHUNK == 2048, "chunk default")
 
 
 def _ahead_sweep(tag, walk):
     """walk() under QUANT_AHEAD 0, 4 and 32: the same sections, the store empty
     after each, and at 32 some solves made on the pool's threads."""
-    import os
     import threading
-    real_ahead, real_nearest = enc.QUANT_AHEAD, enc._nearest
+    real_ahead, real_nearest, real_cpu = enc.QUANT_AHEAD, enc._nearest, enc.os.cpu_count
     main, pooled = threading.main_thread(), [0]
 
     def counting(*a, **k):
@@ -10480,6 +10486,7 @@ def _ahead_sweep(tag, walk):
 
     got = {}
     enc._nearest = counting
+    enc.os.cpu_count = lambda: 4        # the look-ahead runs whatever the host has
     try:
         for ahead in (0, 4, 32):
             enc.QUANT_AHEAD = ahead
@@ -10487,10 +10494,10 @@ def _ahead_sweep(tag, walk):
             tl = walk()
             got[ahead] = [(s.kind, s.picture, s.src) for s in tl.sections]
             expect(enc._QUANT_AHEAD == {}, f"{tag} ahead {ahead}: store left filled")
-            if ahead == 32 and (os.cpu_count() or 1) > 1:
+            if ahead == 32:
                 expect(pooled[0] > 0, f"{tag}: nothing solved ahead")
     finally:
-        enc.QUANT_AHEAD, enc._nearest = real_ahead, real_nearest
+        enc.QUANT_AHEAD, enc._nearest, enc.os.cpu_count = real_ahead, real_nearest, real_cpu
     expect(got[0] == got[4] == got[32], f"{tag}: sections differ with solving ahead")
 
 

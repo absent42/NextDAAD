@@ -121,8 +121,7 @@ All notable changes to NextDAAD are recorded here.
   had played reused that part's sample instead of the new part's own
   `PART<n>\NNN.WAV`. Each part now loads its own.
 - **Video encodes are several times faster** and write exactly the same
-  files: a full-size 6 second clip that took about 105 seconds now takes
-  about 5.
+  files.
 
 ## v0.13.0 - 30/10/2026
 

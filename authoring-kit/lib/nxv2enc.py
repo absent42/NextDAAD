@@ -3605,7 +3605,8 @@ def quantize_to_palette(rgb, pal, prev_idx=None, hysteresis_eps=None):
 
 
 # Dither-plan memo: same contract and same store as the quantization
-# memo above (enabled only inside auto_stream_budget, exact on hit).
+# memo above (enabled inside auto_stream_budget and for the length of a
+# sparse route encode, exact on hit).
 # Keyed on (frame bytes, palette bytes, amplitude, mode) - everything
 # the plan is a function of.
 # Small ALWAYS-ON plan cache. encode_clip asks for the same (frame,
