@@ -230,12 +230,9 @@ txt_next_decoded:
 ; paging; objname.asm stays its post-anchor home if the pad is needed.
 
 ; A = '_' or '@' (a message substitution) or 0 (plain list output).
-; Prints flag-51's OTX; '@' capitalises the first emitted letter.
-; '@' only ever reaches here from a SPANISH database - print.asm's
-; prn_decoded filters it out for every other language, where '@' is an
-; ordinary printable character - so the language test at .emit below is
-; now belt-and-braces for this entry point's own contract rather than
-; the only gate. Reader bracketed by rd_push/rd_pop, window by
+; Prints flag-51's OTX. '@' reaches here only from a SPANISH database
+; (print.asm filters it elsewhere) and capitalises only a replaced article
+; (objname_subst). Reader bracketed by rd_push/rd_pop, window by
 ; data_save/data_restore. No referenced object ($FF) prints nothing.
 ;
 ; ARTICLE STRIPPING (owner ruling 2026-08-05):
@@ -276,8 +273,9 @@ txt_next_decoded:
 ;   start of the text. msx2daad does the same (strnicmp against the
 ;   raw buffer); jDAAD alone eats them, and only in the pathological
 ;   case of an /OTX authored with a leading blank.
-;   A SPANISH database never reaches this routine: objname_subst
-;   (objname.asm) replaces the article instead, as PCDAAD does.
+;   A SPANISH database never reaches this routine: objname_subst sends
+;   it to objname_es (objname.asm), which replaces the article as PCDAAD
+;   does.
 ; SP16 E3: a SUBSTITUTED name stops at the first "." (jDAAD's
 ; stopAtDot, msx2daad's Spanish path - both references agree), so an
 ; object text of "a quaint lamp. It is unlit." substitutes as "quaint
@@ -315,12 +313,9 @@ objname_chk:
     ld e, b
     ld a, 3
     push bc                     ; msg_seek clobbers BC (its own
-    call msg_seek               ; ld bc,ddbHeader+$12) and C carries the
-    pop bc                      ; mode for BOTH the '@' capitalisation
-    jr c, .out                  ; test below and the E3 dot rule - the
-                                ; capitalisation was reading a clobbered
-                                ; C and could never fire (CF from
-                                ; msg_seek survives the pop)
+    call msg_seek               ; ld bc,ddbHeader+$12); C carries the mode
+    pop bc                      ; for objname_subst and the E3 dot rule
+    jr c, .out                  ; (CF from msg_seek survives the pop)
     ld a, (tokActive)
     push af                     ; may run nested inside another stream
     xor a

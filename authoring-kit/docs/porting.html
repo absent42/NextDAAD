@@ -272,10 +272,10 @@ substituting, change those to <code>_</code>. A Spanish game needs <code>DAADLAN
 <h3 id="article-stripping-in-substituted-names">Article stripping in substituted names</h3>
 <p><em>Settled.</em> In an English database, when an object's text is substituted
 into a message, a leading <strong>"a "</strong>, <strong>"an "</strong>, <strong>"some "</strong> or <strong>"the "</strong>
-is removed - matched whatever the case - and nothing else is. A Spanish
-database replaces its articles instead - see
-<a href="#articles-in-a-substituted-name">Articles in a substituted name</a>. Any other first word survives: an object
-text of "rusty sword" substitutes as "rusty sword", not "sword".</p>
+is removed - matched whatever the case - and nothing else is. Any other
+first word survives: an object text of "rusty sword" substitutes as
+"rusty sword", not "sword". A Spanish database replaces its articles
+instead - see <a href="#articles-in-a-substituted-name">Articles in a substituted name</a>.</p>
 <p>The stock system messages supply their own article ("You now have the
 _."), so write your <code>/OTX</code> entries as "a lamp", "an axe", "some rope" or
 "the key" and all four read correctly. An <code>/OTX</code> beginning with any
@@ -417,7 +417,8 @@ whole.</p>
 - refers to the last noun the player used, as "it" does in English:
 when a word recognised as a verb ends in LO, LA, LOS or LAS and is
 longer than the ending, the order's noun 1 is filled from flags 46 and
-47 if no noun was typed before it. A noun typed after the verb is noun
+47 if no noun was typed before it. Only the first pronoun in an order
+counts. A noun typed after the verb is noun
 2: in <code>COGELO CAJA</code> the pronoun is noun 1 and <code>CAJA</code> noun 2.</p>
 <ul>
 <li>Words are recognised on their first five letters, so a short verb

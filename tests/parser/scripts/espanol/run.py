@@ -6,9 +6,10 @@
 Compiles the fixture as Spanish (language ES) for both legs, plays
 run.json on jDAAD and on NextDAAD (CSpect), and compares them turn by turn.
 
-NextDAAD follows Uto's PCDAAD 1.14. jDAAD departs from PCDAAD on four
+NextDAAD follows Uto's PCDAAD 1.14. jDAAD departs from PCDAAD on five
 points, so these turns are EXPECTED to differ and are checked against
-PCDAAD's result instead (NextDAAD's text must contain every string):
+PCDAAD's result instead (NextDAAD's text must contain every string, and
+its flags may differ only on the ones ALLOWED names for that turn):
   11  ROMPELO with flag 53 = 4: verb 241 gets no pronoun. jDAAD tests
       flag 53 against 0x40 (jdaad.js:631) and adds one.
   14  HABLA with flag 53 = 0: PCDAAD adds the pronoun (no stripped-verb
@@ -19,7 +20,9 @@ PCDAAD's result instead (NextDAAD's text must contain every string):
       '@' (jdaad.js:1649), so it never capitalises.
   18  LARGO: the substituted "la caja" sits at the 80-column edge; jDAAD's
       page has another width, so the wrap differs.
-  19  METE: PUTIN's message spacing differs (manual, Porting).
+  19  METE: PUTIN's message spacing differs (manual, Porting), and jDAAD's
+      setReferencedObject writes flags 34/35 (jdaad.js:741); PCDAAD and
+      NextDAAD leave them.
 Every other finding fails the run, except a state-only one whose flag
 differences are all object 2's flags 25-27 and 39-40: NextDAAD writes
 them (manual, Porting: "Flags 25-27 and 39-40 are not free"), jDAAD does
@@ -47,6 +50,7 @@ import symbols  # noqa: E402
 DSF = ROOT / "tests" / "espanol.dsf"
 SCRIPT = HERE / "run.json"
 OBJ2_FLAGS = {25, 26, 27, 39, 40}
+ALLOWED = {11: {34}, 14: {34}, 16: set(), 17: set(), 18: set(), 19: {34, 35}}
 EXPECTED = {
     11: ["N1=255"],
     14: ["N1=50"],
@@ -118,6 +122,13 @@ def main(argv=None):
             continue
         if f["turn"] not in EXPECTED:
             print("turn %d: unexpected finding (%s) %r" % (f["turn"], f["class"], f["command"]))
+            ok = False
+            continue
+        extra = sorted(d["flag"] for d in f["flag_diffs"]
+                       if d["flag"] not in ALLOWED[f["turn"]] | OBJ2_FLAGS)
+        if extra or f["objloc_diffs"]:
+            print("turn %d: unexpected state difference, flags %s, objects %s"
+                  % (f["turn"], extra, f["objloc_diffs"]))
             ok = False
     return 0 if ok else 1
 

@@ -333,10 +333,10 @@ substituting, change those to `_`. A Spanish game needs `DAADLANG=ES`
 
 *Settled.* In an English database, when an object's text is substituted
 into a message, a leading **"a "**, **"an "**, **"some "** or **"the "**
-is removed - matched whatever the case - and nothing else is. A Spanish
-database replaces its articles instead - see
-[Articles in a substituted name](#articles-in-a-substituted-name). Any other first word survives: an object
-text of "rusty sword" substitutes as "rusty sword", not "sword".
+is removed - matched whatever the case - and nothing else is. Any other
+first word survives: an object text of "rusty sword" substitutes as
+"rusty sword", not "sword". A Spanish database replaces its articles
+instead - see [Articles in a substituted name](#articles-in-a-substituted-name).
 
 The stock system messages supply their own article ("You now have the
 _."), so write your `/OTX` entries as "a lamp", "an axe", "some rope" or
@@ -519,7 +519,8 @@ whole.
 - refers to the last noun the player used, as "it" does in English:
 when a word recognised as a verb ends in LO, LA, LOS or LAS and is
 longer than the ending, the order's noun 1 is filled from flags 46 and
-47 if no noun was typed before it. A noun typed after the verb is noun
+47 if no noun was typed before it. Only the first pronoun in an order
+counts. A noun typed after the verb is noun
 2: in `COGELO CAJA` the pronoun is noun 1 and `CAJA` noun 2.
 
 - Words are recognised on their first five letters, so a short verb
