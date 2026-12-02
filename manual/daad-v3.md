@@ -65,7 +65,9 @@ it never writes the flag.
 
 The bank switch only happens in a version 3 database. Under version
 2 the interpreter never looks at flag 53 bit 1, so a version 2 game is
-free to use flag 53 as scratch.
+free to use flag 53 as scratch - except bit 2 in a Spanish game, which
+limits enclitic pronouns in either version (see
+[Enclitic pronouns](porting.md#enclitic-pronouns)).
 
 ## The version 3 condacts
 

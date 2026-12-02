@@ -39,6 +39,14 @@ game behaves, how it builds, or what the kit gives you, it is here.</p>
   follow the Spanish rules. The kit used to compile every game as
   English. Blank is <code>EN</code>; <code>DE</code> and <code>FR</code> are accepted and behave as <code>EN</code>.
   See <a href="configuration.html">Configuration</a>.</li>
+<li><strong>Spanish articles and enclitic pronouns.</strong> In a Spanish database a
+  substituted name replaces its article as Uto's PC interpreter does
+  ("un palo" gives "el palo", "una caja" "la caja"; <code>@</code> gives "El palo"),
+  and English articles are no longer removed there. Verbs carrying a
+  pronoun (<code>COGELO</code>, <code>DEJALA</code>) refer to the last noun, flag 53 bit 2
+  keeps verbs 240 and above out of it, and pronoun words are ignored.
+  <code>@</code> no longer capitalises a name that has no article. See
+  <a href="porting.html#spanish-databases">Spanish databases</a>.</li>
 <li><strong>A build no longer starts the emulator.</strong> The shipped <code>CONFIG.BAT</code>
   now has <code>RUN=0</code>: <code>BUILD.BAT</code> builds and stops, and <code>RUN.BAT</code> plays the
   game. Add <code>SET RUN=1</code> to <code>CONFIG.local.BAT</code> to have each build start

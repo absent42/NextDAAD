@@ -319,9 +319,11 @@ language. `@` is the capitalising form of the same escape and it exists
 for **Spanish databases only**.
 
 So in an English database `@` is an ordinary printable character: a
-message containing `-@@-` prints `-@@-`. In a Spanish database, `@`
-substitutes the name with its first letter uppercased and `_`
-substitutes it unchanged.
+message containing `-@@-` prints `-@@-`. In a Spanish database `@`
+substitutes the name like `_`, with the replaced article capitalised -
+"un palo" gives "El palo" - see
+[Articles in a substituted name](#articles-in-a-substituted-name). A
+name with no article is printed as it is, not capitalised.
 
 If you are bringing in a game whose English messages relied on `@`
 substituting, change those to `_`. A Spanish game needs `DAADLANG=ES`
@@ -329,9 +331,11 @@ substituting, change those to `_`. A Spanish game needs `DAADLANG=ES`
 
 ### Article stripping in substituted names
 
-*Settled.* When an object's text is substituted into a message, a leading **"a "**,
-**"an "**, **"some "** or **"the "** is removed - matched whatever the
-case - and nothing else is. Any other first word survives: an object
+*Settled.* In an English database, when an object's text is substituted
+into a message, a leading **"a "**, **"an "**, **"some "** or **"the "**
+is removed - matched whatever the case - and nothing else is. A Spanish
+database replaces its articles instead - see
+[Articles in a substituted name](#articles-in-a-substituted-name). Any other first word survives: an object
 text of "rusty sword" substitutes as "rusty sword", not "sword".
 
 The stock system messages supply their own article ("You now have the
@@ -484,29 +488,50 @@ somewhere the hook can read without calling a service itself.
 ## Spanish databases
 
 A Spanish database is one compiled with `DAADLANG=ES` or `PT` - see
-[Configuration](configuration.md). Two pieces of Spanish support are
-missing. Only Spanish databases are affected; an English game sees none
-of this.
+[Configuration](configuration.md). NextDAAD follows Uto's PC
+interpreter here. An English game sees none of this.
 
-### Articles are not replaced in a substituted name
+### Articles in a substituted name
 
-*May change.* Substituting an object name into a message leaves a Spanish article as
-the author wrote it - "Un palo" substitutes as "Un palo". Other
-interpreters replace it with the definite form, giving "El palo".
+*Settled.* When `_` or `@` substitutes an object's name - in a message,
+or as the container in `PUTIN` and `TAKEOUT` - the indefinite article is
+replaced with the definite one:
 
-For now, write the `/OTX` text so that it reads correctly unchanged in
-the messages that use it, or supply your own wording in the message
-rather than relying on the substitution to adjust the article.
+- Leading spaces are dropped and the name stops at the first ".".
+- A name starting "un " (any case) starts "el" instead: "un palo" gives
+  "el palo".
+- Any other name starting "un" has those two letters replaced by "l":
+  "una caja" gives "la caja", "unos guantes" "los guantes", "unas
+  llaves" "las llaves".
+- `@` capitalises the replaced article: "El palo", "La caja".
+- Any other name is printed as it is. English articles are not removed.
 
-### Enclitic pronouns are not implemented
+The rule looks only at the first two letters, so a name such as
+"unicornio" comes out as "licornio". Give such an object another
+`/OTX` text, for example "el unicornio".
 
-*May change.* Verbs ending -LO, -LA, -LOS or -LAS do not add a pronoun, so a
-player typing `COGELO` does not get the "it" the verb is carrying. Flag
-53 bit 2, the V3 bit that suppresses enclitics, consequently has nothing
-to suppress.
+Listings (`LISTOBJ`, `LISTAT`, the inventory) print the object text
+whole.
 
-Ask for the pronoun as a separate word in your vocabulary until this
-lands.
+### Enclitic pronouns
+
+*Settled.* A verb carrying a pronoun - `COGELO`, `DEJALA`, `EXAMINALOS`
+- refers to the last noun the player used, as "it" does in English:
+when a word recognised as a verb ends in LO, LA, LOS or LAS and is
+longer than the ending, the order's noun 1 is filled from flags 46 and
+47 if no noun was typed before it. A noun typed after the verb is noun
+2: in `COGELO CAJA` the pronoun is noun 1 and `CAJA` noun 2.
+
+- Words are recognised on their first five letters, so a short verb
+  needs a vocabulary entry with the start of the ending: `COGE` and
+  `COGEL`, `DEJA` and `DEJAL`. `EXAMINALOS` matches `EXAMI` as it is.
+- Some verbs end in LA or LO themselves, such as `HABLA`. Give them a
+  verb number of 240 or above and set flag 53 bit 2 (`LET 53 4` in your
+  start process, as the Spanish template does): verbs 240 and above
+  then never take a pronoun. This works in version 2 and version 3
+  databases alike.
+- Pronoun words in the vocabulary are ignored in a Spanish database;
+  the pronoun rides on the verb.
 
 ## The `#debug` directive
 

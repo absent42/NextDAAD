@@ -60,7 +60,9 @@ value - <code>EQ 53 n</code> rather than <code>HASAT</code> - sees different num
 it never writes the flag.</p>
 <p>The bank switch only happens in a version 3 database. Under version
 2 the interpreter never looks at flag 53 bit 1, so a version 2 game is
-free to use flag 53 as scratch.</p>
+free to use flag 53 as scratch - except bit 2 in a Spanish game, which
+limits enclitic pronouns in either version (see
+<a href="porting.html#enclitic-pronouns">Enclitic pronouns</a>).</p>
 <h2 id="the-version-3-condacts">The version 3 condacts</h2>
 <p>Condacts 120 (<code>XMES</code>), 122 (<code>INDIR</code>) and 124 (<code>SETAT</code>) are live only when
 the database header says version 3. In a version 2 database they raise

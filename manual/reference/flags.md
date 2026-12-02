@@ -19,7 +19,7 @@ page covers what is particular to the Next.
 | 48 | System | The input timeout, in seconds; flag 49 bit 7 reports that it fired. |
 | 50 | Interpreter | The location a `DOALL` is searching - see [below](#flag-50-the-doall-location). |
 | 51, 54-59 | System | The referenced object, and its location, weight, container, wearable state and attributes. |
-| 53 | Interpreter and you | Under DAAD version 3, bit 1 moves the attribute bank from flag 59 to flag 91, and the interpreter writes bits 0, 4 and 5 - see [DAAD V3](../daad-v3.md#flag-53-bit-1-and-the-alternative-attribute-bank). |
+| 53 | Interpreter and you | Under DAAD version 3, bit 1 moves the attribute bank from flag 59 to flag 91, and the interpreter writes bits 0, 4 and 5 - see [DAAD V3](../daad-v3.md#flag-53-bit-1-and-the-alternative-attribute-bank). In a Spanish game, bit 2 keeps verbs 240 and above from taking an enclitic pronoun, in either version - see [Enclitic pronouns](../porting.md#enclitic-pronouns). |
 | 62 | Interpreter | Screen mode: 144 - see [below](#flags-29-and-62-describe-this-machine). |
 | 64-223, 252-255 | You | Free for your game, less any flag an extern you ship claims. |
 | 224-251 | Extern collection | The collection's reserved band: a game using any module from it treats the whole band as spoken for. Clock 224-228 and 244, timer 229-237, realtime 238-239, fade 240-241, hints 242-243, toolkit 248-251 - see [Externs](../extern-collection.md#the-modules). |

@@ -261,16 +261,20 @@ The partial restore only applies within one part.</p>
 language. <code>@</code> is the capitalising form of the same escape and it exists
 for <strong>Spanish databases only</strong>.</p>
 <p>So in an English database <code>@</code> is an ordinary printable character: a
-message containing <code>-@@-</code> prints <code>-@@-</code>. In a Spanish database, <code>@</code>
-substitutes the name with its first letter uppercased and <code>_</code>
-substitutes it unchanged.</p>
+message containing <code>-@@-</code> prints <code>-@@-</code>. In a Spanish database <code>@</code>
+substitutes the name like <code>_</code>, with the replaced article capitalised -
+"un palo" gives "El palo" - see
+<a href="#articles-in-a-substituted-name">Articles in a substituted name</a>. A
+name with no article is printed as it is, not capitalised.</p>
 <p>If you are bringing in a game whose English messages relied on <code>@</code>
 substituting, change those to <code>_</code>. A Spanish game needs <code>DAADLANG=ES</code>
 (or <code>PT</code>) in its settings - see <a href="configuration.html">Configuration</a>.</p>
 <h3 id="article-stripping-in-substituted-names">Article stripping in substituted names</h3>
-<p><em>Settled.</em> When an object's text is substituted into a message, a leading <strong>"a "</strong>,
-<strong>"an "</strong>, <strong>"some "</strong> or <strong>"the "</strong> is removed - matched whatever the
-case - and nothing else is. Any other first word survives: an object
+<p><em>Settled.</em> In an English database, when an object's text is substituted
+into a message, a leading <strong>"a "</strong>, <strong>"an "</strong>, <strong>"some "</strong> or <strong>"the "</strong>
+is removed - matched whatever the case - and nothing else is. A Spanish
+database replaces its articles instead - see
+<a href="#articles-in-a-substituted-name">Articles in a substituted name</a>. Any other first word survives: an object
 text of "rusty sword" substitutes as "rusty sword", not "sword".</p>
 <p>The stock system messages supply their own article ("You now have the
 _."), so write your <code>/OTX</code> entries as "a lamp", "an axe", "some rope" or
@@ -387,23 +391,46 @@ the hook needs from a foreground <code>EXTERN</code> call instead, staging the r
 somewhere the hook can read without calling a service itself.</p>
 <h2 id="spanish-databases">Spanish databases</h2>
 <p>A Spanish database is one compiled with <code>DAADLANG=ES</code> or <code>PT</code> - see
-<a href="configuration.html">Configuration</a>. Two pieces of Spanish support are
-missing. Only Spanish databases are affected; an English game sees none
-of this.</p>
-<h3 id="articles-are-not-replaced-in-a-substituted-name">Articles are not replaced in a substituted name</h3>
-<p><em>May change.</em> Substituting an object name into a message leaves a Spanish article as
-the author wrote it - "Un palo" substitutes as "Un palo". Other
-interpreters replace it with the definite form, giving "El palo".</p>
-<p>For now, write the <code>/OTX</code> text so that it reads correctly unchanged in
-the messages that use it, or supply your own wording in the message
-rather than relying on the substitution to adjust the article.</p>
-<h3 id="enclitic-pronouns-are-not-implemented">Enclitic pronouns are not implemented</h3>
-<p><em>May change.</em> Verbs ending -LO, -LA, -LOS or -LAS do not add a pronoun, so a
-player typing <code>COGELO</code> does not get the "it" the verb is carrying. Flag
-53 bit 2, the V3 bit that suppresses enclitics, consequently has nothing
-to suppress.</p>
-<p>Ask for the pronoun as a separate word in your vocabulary until this
-lands.</p>
+<a href="configuration.html">Configuration</a>. NextDAAD follows Uto's PC
+interpreter here. An English game sees none of this.</p>
+<h3 id="articles-in-a-substituted-name">Articles in a substituted name</h3>
+<p><em>Settled.</em> When <code>_</code> or <code>@</code> substitutes an object's name - in a message,
+or as the container in <code>PUTIN</code> and <code>TAKEOUT</code> - the indefinite article is
+replaced with the definite one:</p>
+<ul>
+<li>Leading spaces are dropped and the name stops at the first ".".</li>
+<li>A name starting "un " (any case) starts "el" instead: "un palo" gives
+  "el palo".</li>
+<li>Any other name starting "un" has those two letters replaced by "l":
+  "una caja" gives "la caja", "unos guantes" "los guantes", "unas
+  llaves" "las llaves".</li>
+<li><code>@</code> capitalises the replaced article: "El palo", "La caja".</li>
+<li>Any other name is printed as it is. English articles are not removed.</li>
+</ul>
+<p>The rule looks only at the first two letters, so a name such as
+"unicornio" comes out as "licornio". Give such an object another
+<code>/OTX</code> text, for example "el unicornio".</p>
+<p>Listings (<code>LISTOBJ</code>, <code>LISTAT</code>, the inventory) print the object text
+whole.</p>
+<h3 id="enclitic-pronouns">Enclitic pronouns</h3>
+<p><em>Settled.</em> A verb carrying a pronoun - <code>COGELO</code>, <code>DEJALA</code>, <code>EXAMINALOS</code>
+- refers to the last noun the player used, as "it" does in English:
+when a word recognised as a verb ends in LO, LA, LOS or LAS and is
+longer than the ending, the order's noun 1 is filled from flags 46 and
+47 if no noun was typed before it. A noun typed after the verb is noun
+2: in <code>COGELO CAJA</code> the pronoun is noun 1 and <code>CAJA</code> noun 2.</p>
+<ul>
+<li>Words are recognised on their first five letters, so a short verb
+  needs a vocabulary entry with the start of the ending: <code>COGE</code> and
+  <code>COGEL</code>, <code>DEJA</code> and <code>DEJAL</code>. <code>EXAMINALOS</code> matches <code>EXAMI</code> as it is.</li>
+<li>Some verbs end in LA or LO themselves, such as <code>HABLA</code>. Give them a
+  verb number of 240 or above and set flag 53 bit 2 (<code>LET 53 4</code> in your
+  start process, as the Spanish template does): verbs 240 and above
+  then never take a pronoun. This works in version 2 and version 3
+  databases alike.</li>
+<li>Pronoun words in the vocabulary are ignored in a Spanish database;
+  the pronoun rides on the verb.</li>
+</ul>
 <h2 id="the-debug-directive">The <code>#debug</code> directive</h2>
 <h3 id="a-game-built-with-debug-plays-exactly-like-a-normal-one">A game built with <code>#debug</code> plays exactly like a normal one</h3>
 <p><em>Settled.</em> A <code>DEBUG</code> line in a process entry is compiled into the game as a marker
