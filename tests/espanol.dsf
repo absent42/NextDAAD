@@ -1,0 +1,220 @@
+; espanol.dsf - Spanish database fixture: article replacement in substituted
+; object names and enclitic pronouns, as Uto's PCDAAD 1.14 does them.
+;
+; Compiled as Spanish (language ES) by tests/parser/scripts/espanol/run.py,
+; which plays tests/parser/scripts/espanol/run.json against jDAAD and
+; NextDAAD and allows only the turns where jDAAD departs from PCDAAD.
+; Plain ASCII on purpose: no accented text, so the compiler's accent
+; conversion cannot change what is tested.
+;
+; After every order the status line "V=.. N1=.. A1=.. N2=.. P=.." prints
+; flags 33, 34, 35, 44 and 46. NOMBRES prints objects 0-5 as "[_|@]", LISTA
+; objects 6-11 (split so no turn reaches the page prompt).
+; Location 1 holds the box's contents (object 1 is a container); the
+; player and the objects start at location 2.
+; Flag 53 starts at 4 (as the Spanish template does): enclitics only for
+; verbs 239 and below. SINLIMITE clears it, LIMITE sets it again.
+
+#define fPlayer             38
+#define fDarkF              28
+
+/CTL
+_
+/VOC
+COGE   20  verb
+COGEL  20  verb
+DEJA   21  verb
+DEJAL  21  verb
+EXAMI  22  verb
+HABLA  240 verb
+ROMPE  241 verb
+SINLI  242 verb
+LIMIT  243 verb
+NOMBR  244 verb
+METE   245 verb
+LARGO  246 verb
+LISTA  247 verb
+PALO   50  noun
+CAJA   51  noun
+GUANT  52  noun
+LLAVE  53  noun
+LIBRO  54  noun
+PIEDR  55  noun
+LINTE  56  noun
+UNICO  57  noun
+FAROL  58  noun
+BOLSA  59  noun
+ROCA   60  noun
+UNO    61  noun
+ESO    2   pronoun
+/STX
+/0  "Esta muy oscuro."
+/1  "Tambien veo:"
+/2  "Y ahora que?"
+/3  "Que hago ahora?"
+/4  "Que debo hacer?"
+/5  "Que hago?"
+/6  "No entiendo."
+/7  "No puedo ir por ahi."
+/8  "No puedo hacer eso."
+/9  "Llevo:"
+/10 "Llevo puesto:"
+/11 " "
+/12 "Seguro?"
+/13 "Otra vez?"
+/14 " "
+/15 "Vale."
+/16 "Pulsa una tecla."
+/17 " "
+/18 " "
+/19 " "
+/20 " "
+/21 " "
+/22 " "
+/23 "No llevo eso puesto."
+/24 "No puedo, tengo las manos llenas."
+/25 "Ya tengo _."
+/26 "No veo eso aqui."
+/27 "No puedo llevar mas cosas."
+/28 "No tengo eso."
+/29 "Ya llevo puesto _."
+/30 "S"
+/31 "N"
+/32 "Mas..."
+/33 ">"
+/34 " "
+/35 " "
+/36 "He cogido _."
+/37 "Me he puesto _."
+/38 "Me he quitado _."
+/39 "He dejado _."
+/40 "No puedo ponerme _."
+/41 "No puedo quitarme _."
+/42 "No puedo quitarme _, tengo las manos llenas."
+/43 "_ pesa demasiado."
+/44 "He metido _ en "
+/45 "_ no esta en "
+/46 ", "
+/47 " y "
+/48 ".#n"
+/49 "No tengo _."
+/50 "No llevo puesto _."
+/51 "."
+/52 "No hay eso en "
+/53 "Nada."
+/54 " "
+/55 " "
+/56 " "
+/57 "Error de E/S"
+/58 " "
+/59 "Nombre de fichero incorrecto."
+/60 "Escribe el nombre del fichero."
+/MTX
+/0 "PRUEBA DE ESPANOL (PCDAAD)#n"
+/OTX
+/0  "un palo"
+/1  "una caja"
+/2  "unos guantes"
+/3  "unas llaves"
+/4  "Un Libro"
+/5  "  una piedra"
+/6  "linterna"
+/7  "unicornio"
+/8  "Una farola.(encendida)"
+/9  "the bag"
+/10 "UNA ROCA"
+/11 "un"
+/LTX
+/0 ""
+/1 ""
+/2 "La sala de pruebas."
+/CON
+/0
+/1
+/2
+/OBJ
+/0    254 1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   PALO  _
+/1    2   1   Y _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   CAJA  _
+/2    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   GUANT _
+/3    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   LLAVE _
+/4    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   LIBRO _
+/5    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   PIEDR _
+/6    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   LINTE _
+/7    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   UNICO _
+/8    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   FAROL _
+/9    2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   BOLSA _
+/10   2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   ROCA  _
+/11   2   1   _ _  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _   UNO   _
+/PRO 0
+> _ _   AT 0
+        PROCESS 6
+> _ _   WINDOW 1
+        CLEAR fDarkF
+> _ _   WINDOW 1
+        DESC @fPlayer
+> _ _   PROCESS 1
+/PRO 1
+> _ _   PARSE 0
+        REDO
+> _ _   PROCESS 5
+        PROCESS 7
+        REDO
+/PRO 5
+> SINLI _ LET 53 0
+          DONE
+> LIMIT _ LET 53 4
+          DONE
+> NOMBR _ LET 51 0
+          MES "[_|@]#n"
+          LET 51 1
+          MES "[_|@]#n"
+          LET 51 2
+          MES "[_|@]#n"
+          LET 51 3
+          MES "[_|@]#n"
+          LET 51 4
+          MES "[_|@]#n"
+          LET 51 5
+          MES "[_|@]#n"
+          DONE
+> LISTA _ LET 51 6
+          MES "[_|@]#n"
+          LET 51 7
+          MES "[_|@]#n"
+          LET 51 8
+          MES "[_|@]#n"
+          LET 51 9
+          MES "[_|@]#n"
+          LET 51 10
+          MES "[_|@]#n"
+          LET 51 11
+          MES "[_|@]#n"
+          DONE
+> METE  _ PUTIN 0 1
+          DONE
+> LARGO _ LET 51 1
+          MES "xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxx _ fin#n"
+          DONE
+/PRO 6
+> _ _   WINDOW 1
+        WINAT 0 0
+        WINSIZE 25 127
+        PAPER 0
+        INK 7
+        CLS
+        MESSAGE 0
+        LET 53 4
+        GOTO 2
+/PRO 7
+> _ _   MES "V="
+        PRINT 33
+        MES " N1="
+        PRINT 34
+        MES " A1="
+        PRINT 35
+        MES " N2="
+        PRINT 44
+        MES " P="
+        PRINT 46
+        NEWLINE
+/END

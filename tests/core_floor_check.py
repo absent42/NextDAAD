@@ -454,6 +454,7 @@ EMU_LAUNCHERS = [
     "tests/parser/nleg.py",
     "tests/parser/parser_selftest.py",
     "tests/parser/parsertest.py",
+    "tests/parser/scripts/espanol/run.py",
     "tests/parser/scripts/v3probe/run.py",
     "tests/parser/scripts/zxadj/run.py",
     "tests/poolc/poolc_check.py",

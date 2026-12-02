@@ -93,6 +93,7 @@ ENTRIES = [
                                         "tests/condacts.dsf",
                                         "tests/parser/scripts/condacts/full.json"]),
     parser("v3probe", ["python", "tests/parser/scripts/v3probe/run.py"]),
+    parser("espanol", ["python", "tests/parser/scripts/espanol/run.py"]),
     poolc("poolc", "LEGPC", "switch"),
     poolc("poolc_restore", "LEGPC", "restore"),
     poolc("poolc_focus5", "LEGPC", "focus5"),

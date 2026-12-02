@@ -123,7 +123,7 @@ the path in `tools\README.txt`.
 | `WARNING: RELEASE\ holds ... from an older kit build` | loose pre-v0.12.0 output in `RELEASE\`; delete it by hand |
 | `ndrc failed compiling` | the compiler output above it names the line |
 | `GAME.DDB is N bytes, over the 65535 limit` / `over the 131070 limit` | the compiler line above names the budget: `Text region goes N bytes over` = text (move to `XMESSAGE`, cut messages), `DDB file goes N bytes over the 65535 memory address boundary` = game logic (cut vocabulary, objects, entries) |
-| `uses #classic, which NextDAAD does not support` | delete the `#classic` line |
+| `Error: #classic is not supported on NEXTDAAD` (then `ndrc failed compiling`) | delete the `#classic` line |
 | `expected a 320 or 256 wide PNG` | resize the picture |
 | `must be a paletted 8-bit PNG` | re-export as indexed colour |
 | `GAME.AKY is N bytes, over the 10208 song limit` | shorten or rename to `STREAM_NNN.aks` |

@@ -80,6 +80,8 @@ $compress = cfg 'COMPRESS'
 $cols = cfg 'COLS'
 $daadVerArg = Get-DaadVerArg (cfg 'DAADVER')
 if ($null -eq $daadVerArg) { Fail "ERROR: DAADVER=$(cfg 'DAADVER') - use 2 or 3 (blank = 3)" }
+$daadLang = Get-DaadLangArg (cfg 'DAADLANG')
+if ($null -eq $daadLang) { Fail "ERROR: DAADLANG=$(cfg 'DAADLANG') - use EN, ES, DE, FR or PT (blank = EN)" }
 $nexFile = $t.NEXFILE
 
 # ---- preflight ----
@@ -253,7 +255,7 @@ function Invoke-Ddb([string]$DsfPath, [string]$DdbOut, [string]$XmbDir, [string]
     Remove-Quiet (Join-Path $XmbDir '0.XMB')
     # $ndrcArgs, not $args: $args is PowerShell's automatic variable.
     # -nxtext: text format 2 with the text region; implies -auto-tokens.
-    $ndrcArgs = @($drTarget, 'EN', $DsfPath, $DdbOut)
+    $ndrcArgs = @($drTarget, $daadLang, $DsfPath, $DdbOut)
     if ($daadVerArg) { $ndrcArgs += $daadVerArg }
     $ndrcArgs += @('-auto-tokens', '-nxtext')
     if ($cols) { $ndrcArgs += "-cols=$cols" }

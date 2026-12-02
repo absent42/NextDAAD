@@ -70,7 +70,7 @@ QUICK   3       adverb
 
 | Code | Effect |
 |---|---|
-| `_` | Name of the referenced object (flag 51), article stripped, cut at the first `.` |
+| `_` | Name of the referenced object (flag 51), cut at the first `.`; English drops its article, Spanish replaces it (below) |
 | `#n` | Newline (`\n` also works; no other backslash escapes) |
 | `#s` | Space, useful at the end of a message |
 | `#b` | Clear the current window (not a space) |
@@ -79,15 +79,19 @@ QUICK   3       adverb
 | `#g` / `#t` | Switch to the upper (graphic) charset / back |
 | `##` | Literal `#` |
 
-`@` capitalises the object name in Spanish databases only; in English it
-prints as `@`.
+`@` exists in Spanish databases (`DAADLANG=ES` or `PT`) only; in English it
+prints as `@`. In Spanish, `_` and `@` replace a leading "un " with
+"el"/"El" and any other leading "un" with "l"/"L" ("una caja" -> "la caja",
+`@` -> "La caja"); a name with no article prints as written, never
+capitalised, and English articles are left alone. See the manual's
+Porting page, "Spanish databases".
 
 ### Object text convention
 
 Write every object text as an article plus the name and nothing after it:
-`"a brass lamp"`, `"some rope"`, `"the rusty key"`. System messages print
-`_` after stripping a leading "a ", "an ", "some " or "the " (any case),
-and they add their own full stop, so `"a brass lamp."` comes out as
+`"a brass lamp"`, `"some rope"`, `"the rusty key"`. In an English database
+system messages print `_` after stripping a leading "a ", "an ", "some "
+or "the " (any case), and they add their own full stop, so `"a brass lamp."` comes out as
 "I now have the brass lamp..". Text after the first `.` is dropped in
 substitution but shown in listings, so `"a lamp. It is unlit."` lists in
 full and substitutes as "lamp"; use that only when you want the longer

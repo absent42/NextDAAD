@@ -230,12 +230,9 @@ txt_next_decoded:
 ; paging; objname.asm stays its post-anchor home if the pad is needed.
 
 ; A = '_' or '@' (a message substitution) or 0 (plain list output).
-; Prints flag-51's OTX; '@' capitalises the first emitted letter.
-; '@' only ever reaches here from a SPANISH database - print.asm's
-; prn_decoded filters it out for every other language, where '@' is an
-; ordinary printable character - so the language test at .emit below is
-; now belt-and-braces for this entry point's own contract rather than
-; the only gate. Reader bracketed by rd_push/rd_pop, window by
+; Prints flag-51's OTX. '@' reaches here only from a SPANISH database
+; (print.asm filters it elsewhere) and capitalises only a replaced article
+; (objname_subst). Reader bracketed by rd_push/rd_pop, window by
 ; data_save/data_restore. No referenced object ($FF) prints nothing.
 ;
 ; ARTICLE STRIPPING (owner ruling 2026-08-05):
@@ -276,12 +273,9 @@ txt_next_decoded:
 ;   start of the text. msx2daad does the same (strnicmp against the
 ;   raw buffer); jDAAD alone eats them, and only in the pathological
 ;   case of an /OTX authored with a leading blank.
-;   SPANISH is now UNTOUCHED by this routine: "un"/"una" are not in the
-;   set, so a Spanish name substitutes whole (and '@' capitalises it).
-;   Both references REPLACE the Spanish article instead of stripping it
-;   ("Un palo" -> "El palo", msx2daad daad_msg.c:115-124, jdaad.js
-;   1571-1587). NextDAAD does neither yet - reported, awaiting an owner
-;   ruling of its own, not implemented here.
+;   A SPANISH database never reaches this routine: objname_subst sends
+;   it to objname_es (objname.asm), which replaces the article as PCDAAD
+;   does.
 ; SP16 E3: a SUBSTITUTED name stops at the first "." (jDAAD's
 ; stopAtDot, msx2daad's Spanish path - both references agree), so an
 ; object text of "a quaint lamp. It is unlit." substitutes as "quaint
@@ -319,25 +313,17 @@ objname_chk:
     ld e, b
     ld a, 3
     push bc                     ; msg_seek clobbers BC (its own
-    call msg_seek               ; ld bc,ddbHeader+$12) and C carries the
-    pop bc                      ; mode for BOTH the '@' capitalisation
-    jr c, .out                  ; test below and the E3 dot rule - the
-                                ; capitalisation was reading a clobbered
-                                ; C and could never fire (CF from
-                                ; msg_seek survives the pop)
+    call msg_seek               ; ld bc,ddbHeader+$12); C carries the mode
+    pop bc                      ; for objname_subst and the E3 dot rule
+    jr c, .out                  ; (CF from msg_seek survives the pop)
     ld a, (tokActive)
     push af                     ; may run nested inside another stream
     xor a
     ld (tokActive), a
+    ld d, 0                     ; list output prints the text whole
     ld a, c
     or a
-    call nz, objname_article    ; substitution only - list output prints
-                                ; the text whole, articles included
-    ld d, 0                     ; nothing emitted yet: '@' capitalises the
-                                ; NEXT character whether or not an article
-                                ; was eaten (it used to fire only in the
-                                ; just-consumed-an-article state, so an
-                                ; article-less name came out uncapitalised)
+    call nz, objname_subst      ; substitution: D = leading chars to skip
 .loop:
     push bc
     push de
@@ -345,6 +331,12 @@ objname_chk:
     pop de
     pop bc
     jr c, .fin
+    inc d
+    dec d
+    jr z, .keep
+    dec d                       ; a leading space or a replaced "un"
+    jr .loop
+.keep:
     cp '.'                      ; SP16 E3
     jr nz, .emit
     ld a, c
@@ -353,38 +345,10 @@ objname_chk:
     ld a, '.'                   ; list output: the dot is part of the name
 .emit:
     cp $10
-    jr c, .ctl                  ; escape: not a character, D stays as is
-    ; capitalise first emitted letter for '@' - SPANISH databases only.
-    ; Both references gate it on the language: msx2daad consumes the
-    ; modifier inside #ifdef LANG_ES (daad_msg.c printObjectMsgModif),
-    ; jDAAD honours ESCAPE_OBJNAME_CAPS only when isSpanish()
-    ; (jdaad.js:1636 / :550 = bit 0 of header byte 1). An English DDB
-    ; renders the name plain on both, so it does here too. This branch
-    ; was unreachable by accident until the msg_seek BC bracket above
-    ; was added; the language gate is what keeps the newly-live path
-    ; reference-correct rather than merely live.
-    ld e, a
-    ld a, d
-    or a
-    jr nz, .send                ; not the first emitted character
-    ld a, c
-    cp '@'
-    jr nz, .send
-    ld a, (ddbHeader+1)         ; target/machine + language byte
-    rrca                        ; bit 0 = Spanish
-    jr nc, .send
-    ld a, e
-    cp 'a'
-    jr c, .send
-    cp 'z'+1
-    jr nc, .send
-    sub 32
-    ld e, a
-.send:
-    ld d, 1                     ; something has been emitted
-    push bc
-    push de
-    ld c, e
+    jr c, .ctl                  ; escape: not a character
+    push bc                     ; '@' capitalises only a replaced Spanish
+    push de                     ; article (objname_subst), never the name
+    ld c, a
     call prn_char
 .sent:
     pop de
@@ -402,6 +366,31 @@ objname_chk:
 .out:
     call data_restore
     jp rd_pop
+
+; A substituted name ('_' or '@'): B = object, C = mode, D = 0, stream at
+; the text start. Out: D = leading characters objname_print skips.
+objname_subst:
+    ld a, (ddbHeader+1)
+    rrca                        ; bit 0 = Spanish
+    jp c, objname_es            ; objname.asm (post-anchor)
+    call objname_article        ; English: strip a/an/some/the
+    ld d, 0
+    ret
+
+; E = upper-case letter: printed as is for '@', lower case for '_'
+; ('_' = $5F has bit 4 set, '@' = $40 does not; doubled it is $20).
+objname_art:
+    ld a, c
+    and $10
+    add a, a
+    or e
+    push bc
+    push de
+    ld c, a
+    call prn_char
+    pop de
+    pop bc
+    ret
 
 ; Abandoning a text stream part-way through a token leaves the level
 ; txt_next_decoded's .tokref pushed on the reader save stack: .intok

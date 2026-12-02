@@ -25,6 +25,20 @@ game behaves, how it builds, or what the kit gives you, it is here.
   Blank, or `3`, is the default version 3. It replaces editing
   `lib\build.ps1`, which a kit update undid. See
   [DAAD V3](daad-v3.md#compiling-version-2-instead).
+- **`DAADLANG` setting.** `SET DAADLANG=ES` (or `PT`) in your game's
+  `<GAME>.CFG` compiles a Spanish database, for the main game and every
+  part: the `@` escape and article handling in substituted object names
+  follow the Spanish rules. The kit used to compile every game as
+  English. Blank is `EN`; `DE` and `FR` are accepted and behave as `EN`.
+  See [Configuration](configuration.md).
+- **Spanish articles and enclitic pronouns.** In a Spanish database a
+  substituted name replaces its article as Uto's PC interpreter does
+  ("un palo" gives "el palo", "una caja" "la caja"; `@` gives "El palo"),
+  and English articles are no longer removed there. Verbs carrying a
+  pronoun (`COGELO`, `DEJALA`) refer to the last noun, flag 53 bit 2
+  keeps verbs 240 and above out of it, and pronoun words are ignored.
+  `@` no longer capitalises a name that has no article. See
+  [Spanish databases](porting.md#spanish-databases).
 - **A build no longer starts the emulator.** The shipped `CONFIG.BAT`
   now has `RUN=0`: `BUILD.BAT` builds and stops, and `RUN.BAT` plays the
   game. Add `SET RUN=1` to `CONFIG.local.BAT` to have each build start

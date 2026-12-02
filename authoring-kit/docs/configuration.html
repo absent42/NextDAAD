@@ -61,6 +61,10 @@ unchanged. The build only reads these files; it never runs them.</p>
 <td>DAAD database version. Blank = 3 (the default), or <code>2</code> to compile a version 2 database. Applies to the main game and every <code>PART&lt;n&gt;\</code>. See <a href="daad-v3.html">DAAD V3</a>.</td>
 </tr>
 <tr>
+<td><code>DAADLANG</code></td>
+<td>The language your game is written in. Blank = <code>EN</code> (the default), or <code>ES</code>, <code>DE</code>, <code>FR</code> or <code>PT</code>. <code>ES</code> and <code>PT</code> compile a Spanish database: the <code>@</code> escape and article handling in substituted object names follow the Spanish rules. <code>DE</code> and <code>FR</code> behave as <code>EN</code>. Applies to the main game and every <code>PART&lt;n&gt;\</code>. See <a href="porting.html#spanish-databases">Spanish databases</a>.</td>
+</tr>
+<tr>
 <td><code>TOOLSDIR</code></td>
 <td>Folder holding the tools above. Default <code>tools</code>.</td>
 </tr>

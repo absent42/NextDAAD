@@ -594,9 +594,8 @@ FLAG_OFLAGS     equ 53
 ; live only when ddbVer says 3.
 F53_DOALLNONE   equ $01     ; DOALL has not found an object yet
 F53_ALTFLAGS    equ $02     ; attribute bank based at flag 91, not 59
-F53_NOPRONOUN   equ $04     ; no enclitic pronouns for verbs >= 240
-                            ; (deferred D3 - NextDAAD has no enclitic
-                            ; pronoun machinery to suppress)
+F53_NOPRONOUN   equ $04     ; no enclitic pronouns for verbs >= 240; read
+                            ; by parse_order in EVERY version (PCDAAD)
 F53_PREPFIRST   equ $10     ; a preposition arrived before noun1
 F53_UNRECWRD    equ $20     ; an unrecognised word followed the verb
 FLAG_COLOC      equ 54

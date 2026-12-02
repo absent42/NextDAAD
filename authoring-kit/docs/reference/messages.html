@@ -108,8 +108,8 @@
 <td>The database is too large. The kit compiles with text format 2, which gives the game logic and the text 64K each (131070 bytes in all); a game with no repeated text compiles as format 1, one 64K image. The compiler's own message above names the budget that overflowed: <code>DDB file goes N bytes over the 65535 memory address boundary</code> is the game logic, <code>Text region goes N bytes over the 65535 limit</code> is the text. See <a href="limits.html">Limits</a>, which suggests where to cut.</td>
 </tr>
 <tr>
-<td><code>uses #classic, which NextDAAD does not support</code></td>
-<td>Remove the <code>#classic</code> line from your source. It tells the compiler to imitate the original pre-DRC DAAD compiler, for the benefit of interpreters that cannot read a NextDAAD database in any case; here it only makes the database bigger.</td>
+<td><code>Error: #classic is not supported on NEXTDAAD</code></td>
+<td>Delete the <code>#classic</code> line from your source; nothing else needs to change. It asks for a database the original pre-DRC interpreters can read, and NextDAAD cannot use that format, so the compiler refuses the source and the build stops with <code>ndrc failed compiling</code>.</td>
 </tr>
 <tr>
 <td><code>gfx2next not found</code></td>
