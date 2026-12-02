@@ -10349,6 +10349,91 @@ def t18_sparse3_heavy():
     expect(mo.avg_fps >= st.avg_fps, f"mono {mo.avg_fps} below stereo {st.avg_fps}")
 
 
+@case(18, "nearest - every chunk size gives the same answer")
+def t18_nearest_chunk_sizes():
+    rng = np.random.default_rng(7)
+    v = rng.integers(0, 256, (81920, 3)).astype(np.float32)
+    cb = rng.integers(0, 256, (256, 3)).astype(np.float32)
+    ref = enc._nearest(v, cb, chunk=32768, want_dist=True)
+    for chunk in (enc.NEAREST_CHUNK, 512, 100000):
+        got = enc._nearest(v, cb, chunk=chunk, want_dist=True)
+        expect(np.array_equal(ref[0], got[0]) and np.array_equal(ref[1], got[1]), f"chunk {chunk}")
+    expect(enc.NEAREST_CHUNK == 2048, "chunk default")
+
+
+def _ahead_sweep(tag, walk):
+    """walk() under QUANT_AHEAD 0, 4 and 32: the same sections, the store empty
+    after each, and at 32 some solves made on the pool's threads."""
+    import os
+    import threading
+    real_ahead, real_nearest = enc.QUANT_AHEAD, enc._nearest
+    main, pooled = threading.main_thread(), [0]
+
+    def counting(*a, **k):
+        if threading.current_thread() is not main:
+            pooled[0] += 1
+        return real_nearest(*a, **k)
+
+    got = {}
+    enc._nearest = counting
+    try:
+        for ahead in (0, 4, 32):
+            enc.QUANT_AHEAD = ahead
+            pooled[0] = 0
+            tl = walk()
+            got[ahead] = [(s.kind, s.picture, s.src) for s in tl.sections]
+            expect(enc._QUANT_AHEAD == {}, f"{tag} ahead {ahead}: store left filled")
+            if ahead == 32 and (os.cpu_count() or 1) > 1:
+                expect(pooled[0] > 0, f"{tag}: nothing solved ahead")
+    finally:
+        enc.QUANT_AHEAD, enc._nearest = real_ahead, real_nearest
+    expect(got[0] == got[4] == got[32], f"{tag}: sections differ with solving ahead")
+
+
+def _allfull_walk(n, cuts):
+    ex = _synthetic_ex(n, 320, 192)
+    real = enc.detect_scene_cuts
+    enc.detect_scene_cuts = lambda chg: list(cuts)
+    try:
+        scene_of, pals, _ = enc.sparse_scenes(ex)
+    finally:
+        enc.detect_scene_cuts = real
+    return lambda: enc.sparse_timeline(ex["orig"], scene_of, "stereo", palettes=pals, fps=25.0,
+                                       all_full=True)
+
+
+@case(18, "sparse3 timeline - solving ahead changes nothing")
+def t18_sparse3_solving_ahead():
+    frames = _blocky(40, 5, h=144)
+    scene_of = [0] * 20 + [1] * 20
+    _ahead_sweep("stereo", lambda: _walk(frames, scene_of, "stereo"))
+    _ahead_sweep("one-frame scene", _allfull_walk(7, (3, 4)))
+    _ahead_sweep("run of one-frame scenes", _allfull_walk(9, (3, 4, 5, 6)))
+
+
+@case(18, "sparse3 timeline - the look-ahead store empties when the walk fails")
+def t18_sparse3_ahead_store_empties():
+    frames = _blocky(10, 5)
+    real, calls = enc.SparseClock.picture, [0]
+
+    def failing(self, *a, **k):
+        calls[0] += 1
+        if calls[0] == 3:
+            raise RuntimeError("boom")
+        return real(self, *a, **k)
+
+    enc.SparseClock.picture = failing
+    try:
+        try:
+            _walk(frames, [0] * 10, "stereo")
+            expect(False, "the walk did not raise")
+        except RuntimeError:
+            pass
+    finally:
+        enc.SparseClock.picture = real
+    expect(enc._QUANT_AHEAD == {}, "store left filled after a failed walk")
+
+
 @case(18, "sparse3 timeline - leave rule")
 def t18_sparse3_leave_rule():
     # full screen: a late full picture's copper switch lands between D + 0.9 P

@@ -28,7 +28,9 @@ flip+palette-swap atomically on KFLIP.
 import functools
 import hashlib
 import math
+import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -3430,7 +3432,12 @@ HYSTERESIS_EPS = 150.0
 HYSTERESIS_EPS_RGBL = 150.0 * 0.0985 / (255.0 * 255.0)
 
 
-def _nearest(vecs, cb, chunk=32768, want_dist=False):
+# rows a solve step: a 2048 x 256 float32 distance block stays in cache;
+# indices and distances measured bit-identical at every chunk size
+NEAREST_CHUNK = 2048
+
+
+def _nearest(vecs, cb, chunk=NEAREST_CHUNK, want_dist=False):
     """Nearest-colour solve, PLAIN squared-Euclidean RGB. This is the
     shipped default path and it is deliberately NOT the RGBL metric -
     see the RGBL block above for the measurement that kept it that
@@ -3454,7 +3461,7 @@ def _nearest(vecs, cb, chunk=32768, want_dist=False):
     return out
 
 
-def _nearest_rgbl(vecs, cb, chunk=32768):
+def _nearest_rgbl(vecs, cb, chunk=NEAREST_CHUNK):
     """Nearest-colour solve under the RGBL metric: both sides are
     embedded into the 4-D space whose squared Euclidean distance IS
     color_compare(), so this is the same matmul + argmin at 4/3 the
@@ -3495,17 +3502,67 @@ def _quant_memo_disable():
     _QUANT_MEMO, _QUANT_MEMO_BYTES = None, 0
 
 
+# Look-ahead store: sparse_timeline solves the next QUANT_AHEAD frames
+# on QUANT_WORKERS threads (numpy releases the GIL in the matmul); more
+# workers measured slower, competing with numpy's own BLAS threads.
+QUANT_AHEAD = 32
+QUANT_WORKERS = 4
+_QUANT_AHEAD = {}             # keyed as _QUANT_MEMO; {key: (idx uint8, dist)}
+
+
+def _quant_key(rgb, pal):
+    return (hashlib.blake2b(rgb.tobytes(), digest_size=16).digest(),
+            hashlib.blake2b(pal.tobytes(), digest_size=16).digest())
+
+
+def _quant_solve_one(rgb, pal):
+    idx, dist = _nearest(rgb.reshape(-1, 3).astype(np.float32), pal.astype(np.float32),
+                         want_dist=True)
+    return idx.astype(np.uint8), dist
+
+
+def _quant_ahead_fill(targets, pals):
+    """Replace the look-ahead store with the solves of (target, palette)
+    pairs the memo does not hold. Threads only compute; this thread writes
+    the store once every solve is done."""
+    _QUANT_AHEAD.clear()
+    workers = min(QUANT_WORKERS, os.cpu_count() or 1)
+    if workers < 2:
+        return
+    todo = {}
+    for rgb, pal in zip(targets, pals):
+        key = _quant_key(rgb, pal)
+        if key not in todo and (_QUANT_MEMO is None or key not in _QUANT_MEMO):
+            todo[key] = (rgb, pal)
+    if not todo:
+        return
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {key: ex.submit(_quant_solve_one, rgb, pal) for key, (rgb, pal) in todo.items()}
+        done = {key: f.result() for key, f in futs.items()}
+    _QUANT_AHEAD.update(done)
+
+
 def _quant_memo_solve(v, palf, rgb, pal):
-    """_nearest(v, palf, want_dist=True) through the memo when it is
-    enabled. Always solves WITH distances so one entry serves both the
-    hysteresis (delta) and plain (keyframe) call sites."""
+    """_nearest(v, palf, want_dist=True) through the look-ahead store and
+    the memo when either is in use. Always solves WITH distances so one
+    entry serves both the hysteresis (delta) and plain (keyframe) call
+    sites."""
     global _QUANT_MEMO_BYTES
+    if _QUANT_MEMO is None and not _QUANT_AHEAD:
+        idx, dist = _nearest(v, palf, want_dist=True)
+        return idx, dist
+    key = _quant_key(rgb, pal)
+    hit = _QUANT_AHEAD.get(key)
+    if hit is not None:
+        if _QUANT_MEMO is not None and key not in _QUANT_MEMO:
+            cost = hit[0].nbytes + hit[1].nbytes
+            if _QUANT_MEMO_BYTES + cost <= QUANT_MEMO_MAX_BYTES:
+                _QUANT_MEMO[key] = hit
+                _QUANT_MEMO_BYTES += cost
+        return hit
     if _QUANT_MEMO is None:
         idx, dist = _nearest(v, palf, want_dist=True)
         return idx, dist
-    import hashlib
-    key = (hashlib.blake2b(rgb.tobytes(), digest_size=16).digest(),
-           hashlib.blake2b(pal.tobytes(), digest_size=16).digest())
     hit = _QUANT_MEMO.get(key)
     if hit is not None:
         return hit
@@ -3538,7 +3595,7 @@ def quantize_to_palette(rgb, pal, prev_idx=None, hysteresis_eps=None):
         prev_d = np.sum(diff * diff, axis=1)
         keep = prev_d <= best_d + hysteresis_eps
         idx = np.where(keep, pv, idx).astype(np.uint8)
-    elif _QUANT_MEMO is not None:
+    elif _QUANT_MEMO is not None or _QUANT_AHEAD:
         idx = _quant_memo_solve(v, palf, rgb, pal)[0].astype(np.uint8)
     else:
         idx = _nearest(v, palf).astype(np.uint8)
@@ -5997,70 +6054,80 @@ def sparse_timeline(frames_rgb, scene_of, form, dither=None, hold="hidden", *, p
     sections = [SparseSection(sp.KIND_NONE)]
     k = 0
     lone = None         # all-full: state before the last shown picture while it is a kind 1
-    while k < n:
-        R, D = k * P, (k + 1) * P
-        sc = int(scene_of[k])
-        pal = palettes[sc]
-        slot = j % nscr
-        under = info[slot]
-        last = info[(j - 1) % nscr] if j else None
-        if all_full and lone is not None and (last is None or last[0] != sc):
-            # a kind 1 would follow a kind 1 (a one-frame scene): that one is left out
-            k0, t_cpu, prev, ns, j, s0, scr0, info0 = lone
-            lone = None
-            clock.t_cpu, clock.prev = t_cpu, prev
-            del sections[ns:]
-            screens[s0], info[s0] = scr0, info0
-            st, en = clock.none(k0 * P)
-            sections.append(SparseSection(sp.KIND_NONE, src=k0, start=st, end=en, ret=en))
-            k = k0 + 1
-            continue
-        ref = under if hold == "hidden" else last
-        prev = ref[1] if ref is not None and ref[0] == sc and not all_full else None
-        idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
-                                    hysteresis_eps=HYSTERESIS_EPS if prev is not None else None)
-        tgt = sp.to_memory(idx.T, w, h, base=screens[slot])
-        forced = under is None or under[0] != sc
-        new_pal = last is None or last[0] != sc
-        if forced or all_full:
-            kind = sp.KIND_FULL_PAL if new_pal else sp.KIND_FULL
-            work = c["full"][new_pal]
-            picture = None
-        else:
-            plan = sp.plan_picture(screens[slot], tgt, gap=sp.GAP, height=h)
-            ws = sparse_picture_t(plan, form, k_) if plan is not None else None
-            if plan is None or c["full"][False] <= ws or plan.sectors > full_sectors:
-                kind, work, picture = sp.KIND_FULL, c["full"][False], None
+    ahead = mode == DITHER_MODE_OFFSET and QUANT_AHEAD > 0
+    filled = 0          # frames before this one were filled ahead
+    try:
+        while k < n:
+            R, D = k * P, (k + 1) * P
+            sc = int(scene_of[k])
+            pal = palettes[sc]
+            slot = j % nscr
+            under = info[slot]
+            last = info[(j - 1) % nscr] if j else None
+            if all_full and lone is not None and (last is None or last[0] != sc):
+                # a kind 1 would follow a kind 1 (a one-frame scene): that one is left out
+                k0, t_cpu, prev, ns, j, s0, scr0, info0 = lone
+                lone = None
+                clock.t_cpu, clock.prev = t_cpu, prev
+                del sections[ns:]
+                screens[s0], info[s0] = scr0, info0
+                st, en = clock.none(k0 * P)
+                sections.append(SparseSection(sp.KIND_NONE, src=k0, start=st, end=en, ret=en))
+                k = k0 + 1
+                continue
+            ref = under if hold == "hidden" else last
+            prev = ref[1] if ref is not None and ref[0] == sc and not all_full else None
+            if ahead and k >= filled:
+                # the targets dither_quantize builds, so the keys match
+                filled = min(n, k + QUANT_AHEAD)
+                _quant_ahead_fill([ordered_dither(frames_rgb[i], amp) for i in range(k, filled)],
+                                  [palettes[int(scene_of[i])] for i in range(k, filled)])
+            idx, decd = dither_quantize(frames_rgb[k], pal, amp, mode, prev_idx=prev,
+                                        hysteresis_eps=HYSTERESIS_EPS if prev is not None else None)
+            tgt = sp.to_memory(idx.T, w, h, base=screens[slot])
+            forced = under is None or under[0] != sc
+            new_pal = last is None or last[0] != sc
+            if forced or all_full:
+                kind = sp.KIND_FULL_PAL if new_pal else sp.KIND_FULL
+                work = c["full"][new_pal]
+                picture = None
             else:
-                kind, work, picture = sp.KIND_SPARSE, ws, sp.picture_bytes(plan)
-        r = clock.picture(kind, work, R, D)
-        if leave_rule == "switch":
-            out = max(r["s"], r["ret"]) - D > bound
-        else:
-            out = r["ret"] - D > bound or r["s"] > D + P + _SPARSE_EPS
-        if out:
-            st, en = clock.none(R)
-            sections.append(SparseSection(sp.KIND_NONE, src=k, start=st, end=en, ret=en))
+                plan = sp.plan_picture(screens[slot], tgt, gap=sp.GAP, height=h)
+                ws = sparse_picture_t(plan, form, k_) if plan is not None else None
+                if plan is None or c["full"][False] <= ws or plan.sectors > full_sectors:
+                    kind, work, picture = sp.KIND_FULL, c["full"][False], None
+                else:
+                    kind, work, picture = sp.KIND_SPARSE, ws, sp.picture_bytes(plan)
+            r = clock.picture(kind, work, R, D)
+            if leave_rule == "switch":
+                out = max(r["s"], r["ret"]) - D > bound
+            else:
+                out = r["ret"] - D > bound or r["s"] > D + P + _SPARSE_EPS
+            if out:
+                st, en = clock.none(R)
+                sections.append(SparseSection(sp.KIND_NONE, src=k, start=st, end=en, ret=en))
+                k += 1
+                continue
+            if all_full:
+                lone = ((k, clock.t_cpu, clock.prev, len(sections), j, slot, screens[slot], info[slot])
+                        if kind == sp.KIND_FULL_PAL else None)
+            clock.commit(r)
+            if picture is None:
+                picture = idx.T.tobytes()
+            sections.append(SparseSection(
+                kind, src=k, picture=picture,
+                pal=build_palette_block(pal) if kind == sp.KIND_FULL_PAL else None,
+                idx=idx, start=r["start"], end=r["end"], switch=r["s"], ret=r["ret"],
+                late=(r["s"] - D) / P, forced=forced, on_time=r["end"] <= D + _SPARSE_EPS,
+                changed=int(np.count_nonzero(screens[slot] != tgt)),
+                psnr=psnr(frames_rgb[k], decd), how=r["how"], window=r["window"],
+                wait_screen=r["wait_screen"], wait_pal=r["wait_pal"]))
+            screens[slot] = tgt
+            info[slot] = (sc, idx)
+            j += 1
             k += 1
-            continue
-        if all_full:
-            lone = ((k, clock.t_cpu, clock.prev, len(sections), j, slot, screens[slot], info[slot])
-                    if kind == sp.KIND_FULL_PAL else None)
-        clock.commit(r)
-        if picture is None:
-            picture = idx.T.tobytes()
-        sections.append(SparseSection(
-            kind, src=k, picture=picture,
-            pal=build_palette_block(pal) if kind == sp.KIND_FULL_PAL else None,
-            idx=idx, start=r["start"], end=r["end"], switch=r["s"], ret=r["ret"],
-            late=(r["s"] - D) / P, forced=forced, on_time=r["end"] <= D + _SPARSE_EPS,
-            changed=int(np.count_nonzero(screens[slot] != tgt)),
-            psnr=psnr(frames_rgb[k], decd), how=r["how"], window=r["window"],
-            wait_screen=r["wait_screen"], wait_pal=r["wait_pal"]))
-        screens[slot] = tgt
-        info[slot] = (sc, idx)
-        j += 1
-        k += 1
+    finally:
+        _QUANT_AHEAD.clear()
     tl = SparseTimeline(sections, form, hold, float(fps), P, n, all_full=all_full)
     pics = [s for s in sections if s.kind != sp.KIND_NONE]
     timed = pics if all_full else [s for s in pics if not s.forced]
