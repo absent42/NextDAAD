@@ -143,7 +143,7 @@ game folder, so nothing lingers on the card from an earlier build.</p>
 <p>The build compiles your <code>.DSF</code> with NDRC, the DAAD compiler in <code>lib\</code>,
 straight into <code>RELEASE\&lt;GAME&gt;\DATA\GAME.DDB</code> (and each part of a
 <a href="multi-part-games.html">multi-part game</a> the same way). You never run it
-yourself; the command is always:</p>
+yourself; with the default settings the command is:</p>
 <pre><code>ndrc NEXTDAAD EN MYGAME.DSF GAME.DDB -v3 -auto-tokens -nxtext
 </code></pre>
 <table>
@@ -162,8 +162,8 @@ yourself; the command is always:</p>
 </tr>
 <tr>
 <td><code>EN</code></td>
-<td>English rules for object names and the <code>@</code> escape.</td>
-<td>-</td>
+<td>Your game's language: English rules for object names and the <code>@</code> escape.</td>
+<td><code>DAADLANG</code> - <code>ES</code> or <code>PT</code> for the Spanish rules, see <a href="configuration.html">Configuration</a></td>
 </tr>
 <tr>
 <td><code>-v3</code></td>

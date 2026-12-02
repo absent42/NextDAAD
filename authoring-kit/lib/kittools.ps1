@@ -12,6 +12,15 @@ function Read-ToolVersions([string]$LibDir) {
     return $v
 }
 
+# DAADLANG: the compiler's language argument. Blank is EN; ES and PT set the
+# database's Spanish bit. $null means an unknown value; the caller refuses it.
+function Get-DaadLangArg([string]$Lang) {
+    $l = $Lang.Trim().ToUpperInvariant()
+    if ($l -eq '') { return 'EN' }
+    if (@('EN', 'ES', 'DE', 'FR', 'PT') -ccontains $l) { return $l }
+    return $null
+}
+
 # DAADVER: blank or 3 compiles a version 3 database (-v3), 2 a version 2 one.
 # $null means an unknown value; the caller refuses it.
 function Get-DaadVerArg([string]$Ver) {

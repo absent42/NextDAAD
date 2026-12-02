@@ -265,7 +265,8 @@ message containing <code>-@@-</code> prints <code>-@@-</code>. In a Spanish data
 substitutes the name with its first letter uppercased and <code>_</code>
 substitutes it unchanged.</p>
 <p>If you are bringing in a game whose English messages relied on <code>@</code>
-substituting, change those to <code>_</code>.</p>
+substituting, change those to <code>_</code>. A Spanish game needs <code>DAADLANG=ES</code>
+(or <code>PT</code>) in its settings - see <a href="configuration.html">Configuration</a>.</p>
 <h3 id="article-stripping-in-substituted-names">Article stripping in substituted names</h3>
 <p><em>Settled.</em> When an object's text is substituted into a message, a leading <strong>"a "</strong>,
 <strong>"an "</strong>, <strong>"some "</strong> or <strong>"the "</strong> is removed - matched whatever the
@@ -385,8 +386,10 @@ the hook may be called from inside it; every other row is foreground-only
 the hook needs from a foreground <code>EXTERN</code> call instead, staging the result
 somewhere the hook can read without calling a service itself.</p>
 <h2 id="spanish-databases">Spanish databases</h2>
-<p>Two pieces of Spanish support are missing. Only Spanish databases are
-affected; an English game sees none of this.</p>
+<p>A Spanish database is one compiled with <code>DAADLANG=ES</code> or <code>PT</code> - see
+<a href="configuration.html">Configuration</a>. Two pieces of Spanish support are
+missing. Only Spanish databases are affected; an English game sees none
+of this.</p>
 <h3 id="articles-are-not-replaced-in-a-substituted-name">Articles are not replaced in a substituted name</h3>
 <p><em>May change.</em> Substituting an object name into a message leaves a Spanish article as
 the author wrote it - "Un palo" substitutes as "Un palo". Other

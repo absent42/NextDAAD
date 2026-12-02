@@ -29,6 +29,7 @@ The settings:
 | `EMULATOR` | The emulator `RUN` launches: `cspect` (blank means this) or `jnext`. See [Running in jNext](testing.md#running-in-jnext). |
 | `COLS` | Text columns your game is authored for. Blank = 80 (the default), or `40` for the double-width 40-column mode. Sets the compiler's `-cols` option - the interpreter still boots at 80, so a 40-column game must issue `GFX 1 18` in its init process. See [40-column games](screen-and-text.md#40-column-games). |
 | `DAADVER` | DAAD database version. Blank = 3 (the default), or `2` to compile a version 2 database. Applies to the main game and every `PART<n>\`. See [DAAD V3](daad-v3.md). |
+| `DAADLANG` | The language your game is written in. Blank = `EN` (the default), or `ES`, `DE`, `FR` or `PT`. `ES` and `PT` compile a Spanish database: the `@` escape and article handling in substituted object names follow the Spanish rules. `DE` and `FR` behave as `EN`. Applies to the main game and every `PART<n>\`. See [Spanish databases](porting.md#spanish-databases). |
 | `TOOLSDIR` | Folder holding the tools above. Default `tools`. |
 | `GFXDIR`, `ARKOSDIR`, `CSPECTDIR`, `FFMPEGDIR`, `SJASMPLUSDIR` | Where each individual tool lives. Blank means "the folder under `TOOLSDIR`", so leave them alone for the simple layout and set only the ones you keep elsewhere. See [Already have some of these?](installing.md#already-have-some-of-these). |
 | `CSPECTCMD` | Linux only: the program that runs `CSpect.exe`. Blank means `mono`. Ignored on Windows. |

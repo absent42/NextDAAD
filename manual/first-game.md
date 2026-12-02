@@ -150,14 +150,14 @@ game folder, so nothing lingers on the card from an earlier build.
 The build compiles your `.DSF` with NDRC, the DAAD compiler in `lib\`,
 straight into `RELEASE\<GAME>\DATA\GAME.DDB` (and each part of a
 [multi-part game](multi-part-games.md) the same way). You never run it
-yourself; the command is always:
+yourself; with the default settings the command is:
 
     ndrc NEXTDAAD EN MYGAME.DSF GAME.DDB -v3 -auto-tokens -nxtext
 
 | Part | What it means for your game | Changed by |
 |---|---|---|
 | `NEXTDAAD` | Compiled for this interpreter. | - |
-| `EN` | English rules for object names and the `@` escape. | - |
+| `EN` | Your game's language: English rules for object names and the `@` escape. | `DAADLANG` - `ES` or `PT` for the Spanish rules, see [Configuration](configuration.md) |
 | `-v3` | DAAD version 3. If you are bringing in a game written for version 2, three behaviours change silently - see [DAAD V3](daad-v3.md). | `DAADVER=2` leaves it out - see [Configuration](configuration.md) |
 | `-auto-tokens` | Text is compressed with words chosen from your own game, not a fixed list. | - |
 | `-nxtext` | Text format 2: faster printing, and text gets a 64K budget of its own beside the game logic's - see [Limits](reference/limits.md#ddb-size-two-64k-budgets). | - |

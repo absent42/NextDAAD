@@ -114,4 +114,8 @@ Assert-Eq (Get-DaadVerArg '') '-v3' 'DAADVER blank = version 3'
 Assert-Eq (Get-DaadVerArg '3') '-v3' 'DAADVER=3'
 Assert-Eq (Get-DaadVerArg '2') '' 'DAADVER=2 drops -v3'
 Assert-Eq ($null -eq (Get-DaadVerArg '4')) 'True' 'DAADVER=4 refused'
+Assert-Eq (Get-DaadLangArg '') 'EN' 'DAADLANG blank = EN'
+Assert-Eq (Get-DaadLangArg 'es') 'ES' 'DAADLANG=es upper-cased'
+Assert-Eq (Get-DaadLangArg ' PT ') 'PT' 'DAADLANG=PT trimmed'
+Assert-Eq ($null -eq (Get-DaadLangArg 'IT')) 'True' 'DAADLANG=IT refused'
 Write-Output "kittools-selftest: $checks checks passed"

@@ -25,6 +25,11 @@ REM version 2 database. Applies to the main game and every PART<n>\ - see
 REM docs\daad-v3.html.
 SET DAADVER=
 
+REM Language of your game's text: blank = EN (the default), or ES, DE, FR,
+REM PT. ES and PT give Spanish object names and the @ escape; applies to
+REM the main game and every PART<n>\ - see docs\first-game.html.
+SET DAADLANG=
+
 REM Location of the toolchain (gfx2next, Arkos tools, CSpect). Install the
 REM tools into this folder - see tools\README.txt.
 SET TOOLSDIR=tools

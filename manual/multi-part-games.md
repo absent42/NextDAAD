@@ -151,6 +151,6 @@ within the same part.
 
 Every part of a multi-part game must be compiled in the same DAAD
 version, because a part switch reloads a header while the flags carry
-across. The kit's `DAADVER` setting applies to the main game and every
-`PART<n>\` together, so a game built by the kit always meets this. See
-[DAAD V3](daad-v3.md).
+across. The kit's `DAADVER` and `DAADLANG` settings apply to the main
+game and every `PART<n>\` together, so a game built by the kit always
+meets this. See [DAAD V3](daad-v3.md).

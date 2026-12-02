@@ -324,7 +324,8 @@ substitutes the name with its first letter uppercased and `_`
 substitutes it unchanged.
 
 If you are bringing in a game whose English messages relied on `@`
-substituting, change those to `_`.
+substituting, change those to `_`. A Spanish game needs `DAADLANG=ES`
+(or `PT`) in its settings - see [Configuration](configuration.md).
 
 ### Article stripping in substituted names
 
@@ -482,8 +483,10 @@ somewhere the hook can read without calling a service itself.
 
 ## Spanish databases
 
-Two pieces of Spanish support are missing. Only Spanish databases are
-affected; an English game sees none of this.
+A Spanish database is one compiled with `DAADLANG=ES` or `PT` - see
+[Configuration](configuration.md). Two pieces of Spanish support are
+missing. Only Spanish databases are affected; an English game sees none
+of this.
 
 ### Articles are not replaced in a substituted name
 
