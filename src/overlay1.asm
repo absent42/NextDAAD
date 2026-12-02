@@ -1172,6 +1172,7 @@ word_next:
 .chk:
     call is_separator
     jr z, .end
+    ld (inpWordStart), hl       ; the typed word, for the enclitic check
     ; start of a word: fill inpWord
     ld de, inpWord
     ld b, 5
@@ -1215,6 +1216,7 @@ word_next:
     ld (inpPtr), hl
     scf
     ret
+inpWordStart: dw 0              ; start of the word word_next last read
 
 ; A = char: ZF set if order separator (. , ; :). Preserves A.
 is_separator:
@@ -1344,7 +1346,8 @@ parse_order:
     ret
 .verb:
     ld hl, flags+FLAG_VERB
-    call .slot
+    call .slot                  ; keeps D, the verb code
+    call .encl
     jr .word
 .noun:
     ld hl, flags+FLAG_NOUN1
@@ -1371,6 +1374,9 @@ parse_order:
     call .slot
     jr .word
 .pron:
+    ld a, (ddbHeader+1)
+    rrca                        ; Spanish ignores pronoun words: the pronoun
+    jp c, .word                 ; rides on the verb (PCDAAD parser.pas:532-541)
     ld a, (prnSeen)
     or a
     jp nz, .word                ; only the first pronoun acts
@@ -1453,6 +1459,63 @@ parse_order:
     inc a
     ret z
     jp obj2_resolve
+; Spanish enclitic pronoun on a verb word, PCDAAD parser.pas:543-566 and
+; 397-401: the word as typed, longer than the suffix, ends LO/LA/LOS/LAS.
+; Flag 53 bit 2 limits it to verbs up to 239, in every database version.
+.encl:
+    ld a, (ddbHeader+1)
+    rrca                        ; bit 0 = Spanish
+    ret nc
+    ld a, (prnSeen)
+    or a
+    ret nz
+    ld a, (flags+FLAG_OFLAGS)
+    and F53_NOPRONOUN
+    jr z, .elen
+    ld a, d
+    cp 240
+    ret nc
+.elen:
+    ld hl, (inpPtr)
+    ld de, (inpWordStart)
+    or a
+    sbc hl, de
+    ld c, l                     ; typed length (an order is under 256)
+    ld hl, (inpPtr)
+    ld b, 2                     ; suffix length
+    dec hl
+    ld a, (hl)
+    call to_upper
+    cp 'S'
+    jr nz, .evow
+    inc b                       ; LOS / LAS
+    dec hl
+    ld a, (hl)
+    call to_upper
+.evow:
+    cp 'O'
+    jr z, .el
+    cp 'A'
+    ret nz
+.el:
+    dec hl
+    ld a, (hl)
+    call to_upper
+    cp 'L'
+    ret nz
+    ld a, b
+    cp c
+    ret nc                      ; not longer than the suffix
+    ld a, 1
+    ld (prnSeen), a
+    ld a, (flags+FLAG_NOUN1)
+    inc a
+    ret nz                      ; noun1 already set
+    ld a, (flags+FLAG_CPNOUN)
+    ld (flags+FLAG_NOUN1), a
+    ld a, (flags+FLAG_CPADJ)
+    ld (flags+FLAG_ADJ1), a
+    ret
 
 ; Resolve flags 44/45 to an object: flag 25 num, 26 container, 27 loc,
 ; 39/40 extended attributes. SP16 A5 - the byte order is the DDB's,

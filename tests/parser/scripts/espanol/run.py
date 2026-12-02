@@ -20,7 +20,10 @@ PCDAAD's result instead (NextDAAD's text must contain every string):
   18  LARGO: the substituted "la caja" sits at the 80-column edge; jDAAD's
       page has another width, so the wrap differs.
   19  METE: PUTIN's message spacing differs (manual, Porting).
-Every other finding fails the run.
+Every other finding fails the run, except a state-only one whose flag
+differences are all object 2's flags 25-27 and 39-40: NextDAAD writes
+them (manual, Porting: "Flags 25-27 and 39-40 are not free"), jDAAD does
+not.
 
 Nothing this produces should ever be committed.
 """
@@ -43,6 +46,7 @@ import symbols  # noqa: E402
 
 DSF = ROOT / "tests" / "espanol.dsf"
 SCRIPT = HERE / "run.json"
+OBJ2_FLAGS = {25, 26, 27, 39, 40}
 EXPECTED = {
     11: ["N1=255"],
     14: ["N1=50"],
@@ -108,6 +112,10 @@ def main(argv=None):
         else:
             print("turn %d: ok" % turn)
     for f in findings:
+        if (f["turn"] not in EXPECTED and f["class"] == "state-only" and not f["objloc_diffs"]
+                and all(d["flag"] in OBJ2_FLAGS for d in f["flag_diffs"])):
+            print("turn %d: object 2 flags only (settled)" % f["turn"])
+            continue
         if f["turn"] not in EXPECTED:
             print("turn %d: unexpected finding (%s) %r" % (f["turn"], f["class"], f["command"]))
             ok = False
