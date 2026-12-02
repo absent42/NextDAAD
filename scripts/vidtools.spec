@@ -8,6 +8,9 @@ import os
 
 LIB = os.path.abspath(os.path.join(SPECPATH, "..", "authoring-kit", "lib"))
 ICON = os.path.join(LIB, "vidtune", "vidtune.ico")
+# PyInstaller default manifest plus heapType SegmentHeap: the NT heap makes
+# numpy temporaries of a few MB several times slower.
+MANIFEST = os.path.join(SPECPATH, "vidtools.manifest")
 
 # Sibling imports under lib\ are sys.path tricks PyInstaller cannot see.
 GUI_HIDDEN = ["nxv2dec", "nxv2enc", "nxv2path", "videnc"]
@@ -75,6 +78,7 @@ gui_exe = EXE(
     [],
     exclude_binaries=True,
     name="vidtune",
+    manifest=MANIFEST,
     icon=ICON,
     console=False,
     upx=False,
@@ -85,6 +89,7 @@ cli_exe = EXE(
     [],
     exclude_binaries=True,
     name="videnc",
+    manifest=MANIFEST,
     console=True,
     upx=False,
 )
