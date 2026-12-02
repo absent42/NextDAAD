@@ -6,9 +6,11 @@
                                           re-encode into a temp folder, compare with the manifest
 
 Each entry runs in a fresh subprocess. --encoder runs that executable instead of the
-source encoder and skips the delta entry.
+source encoder and skips the delta entry. idsound.mp4 in the capture folder is part of the
+baseline: regenerating it is not known to be bit-stable.
 """
 import argparse
+import difflib
 import hashlib
 import json
 import re
@@ -122,7 +124,7 @@ def compare(folder, encoder, accept_lines):
     folder = Path(folder)
     mpath = folder / "manifest.json"
     man = json.loads(mpath.read_text(encoding="utf-8"))
-    same = total = 0
+    same = lsame = total = 0
     changed = False
     with tempfile.TemporaryDirectory() as tmp:
         for name, source, argv in entries(encoder, folder):
@@ -135,21 +137,23 @@ def compare(folder, encoder, accept_lines):
             ln = new["lines"] == [norm(l) for l in old["lines"]]
             total += 1
             same += v and r
+            lsame += ln
             print(f"{name}  vid {'same' if v else 'DIFF'}  report {'same' if r else 'DIFF'}  "
                   f"lines {'same' if ln else 'DIFF'}  {old['secs']} s -> {new['secs']} s")
             if not ln:
-                import difflib
                 for d in difflib.unified_diff([norm(l) for l in old["lines"]], new["lines"], "before", "now",
                                               lineterm="", n=0):
                     print("    " + d)
                 if accept_lines and v and r:
                     old["lines"] = new["lines"]
                     changed = True
+                    lsame += 1
     if changed:
         mpath.write_text(json.dumps(man, indent=1), encoding="utf-8")
         print("accepted line changes into the manifest")
     print(f"IDENTICAL {same}/{total}")
-    return 0 if same == total else 1
+    print(f"LINES {lsame}/{total}")
+    return 0 if same == total and lsame == total else 1
 
 
 def main():
