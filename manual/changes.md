@@ -124,6 +124,13 @@ game behaves, how it builds, or what the kit gives you, it is here.
   line shows, before you encode, each global setting the clip's own
   settings replace, and the build's warnings about your video settings
   show above the clip list.
+- **Video encodes are several times faster.** The encoded files are
+  exactly the same as before, so nothing needs re-encoding.
+- **Linux: video needs Python 3.11 or newer.** The kit's Python packages
+  moved to Pillow 13, which needs Python 3.11; 3.10 no longer works.
+  On Ubuntu 22.04, whose `python3` is 3.10, make the virtual environment
+  with its `python3.11` package. Windows is unaffected: the shipped video
+  tools need no Python. See [Linux setup](installing.md#linux-setup).
 - **Fix: a looped sample lost its loop when another sample condact
   followed it in the same process entry.** `SFX n 12` or
   `SFX n 14` immediately followed by a play-once `SFX n 1`

@@ -122,6 +122,12 @@ All notable changes to NextDAAD are recorded here.
   `PART<n>\NNN.WAV`. Each part now loads its own.
 - **Video encodes are several times faster** and write exactly the same
   files.
+- **Pillow 13.0.0, Python 3.11 minimum**: `lib\requirements.txt` pins
+  Pillow 13.0.0 (fixes the security advisories against 12.0.0) and one
+  numpy version; Pillow 13 needs Python 3.11, so the Linux setup asks
+  for 3.11 and Ubuntu 22.04 builds its venv with `python3.11`. The
+  frozen `videnc.exe` and `vidtune.exe` are rebuilt with Pillow 13.0.0;
+  encoder output is byte-identical.
 
 ## v0.13.0 - 30/10/2026
 
