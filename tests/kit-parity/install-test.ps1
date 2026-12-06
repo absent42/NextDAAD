@@ -152,6 +152,13 @@ apt install -y python3 python3-venv >/dev/null
 python3 -m venv ~/nextdaad-venv
 ~/nextdaad-venv/bin/pip install -r lib/requirements.txt >/dev/null
 '@
+# Page: the Ubuntu 22.04 venv lines (its python3 is 3.10).
+$py2204 = @'
+apt install -y ffmpeg >/dev/null
+apt install -y python3.11 python3.11-venv >/dev/null
+python3.11 -m venv ~/nextdaad-venv
+~/nextdaad-venv/bin/pip install -r lib/requirements.txt >/dev/null
+'@
 $activate = @'
 # Page: the optional activate line.
 . ~/nextdaad-venv/bin/activate
@@ -307,8 +314,8 @@ sh -c "$fix"
 set -x
 '@
 $def = @{
-    '1' = @{ Img = 'ubuntu:22.04'; Check = 'STARTER/STARTER.NEX STARTER/DATA/GAME.DDB STARTER/DATA/001.NX2 STARTER/DATA/GAME.AKY STARTER/DATA/001.VID STARTER/DATA/003.VID'; Body = ($head, $kit, $py, $modesKept, $noActivate, $build, $ok)
-        Proves = 'ubuntu:22.04 (oldest Ubuntu at the glibc 2.34 floor): page venv on Python 3.10, not activated, STARTER plus STARTER/VIDEO/003.mkv' }
+    '1' = @{ Img = 'ubuntu:22.04'; Check = 'STARTER/STARTER.NEX STARTER/DATA/GAME.DDB STARTER/DATA/001.NX2 STARTER/DATA/GAME.AKY STARTER/DATA/001.VID STARTER/DATA/003.VID'; Body = ($head, $kit, $py2204, $modesKept, $noActivate, $build, $ok)
+        Proves = 'ubuntu:22.04 (oldest Ubuntu at the glibc 2.34 floor): page venv on python3.11, not activated, STARTER plus STARTER/VIDEO/003.mkv' }
     '2' = @{ Img = 'ubuntu:24.04'; Check = 'STARTER/STARTER.NEX STARTER/DATA/nextdaad.nex STARTER/DATA/GAME.DDB STARTER/DATA/003.VID STARTER/DATA/INTRO/INTRO.DAT'; Body = ($head, $kit, $py, $activate, $modesKept, $pass2Extra, $build, $ok)
         Proves = 'ubuntu:24.04: page venv recipe (activated) + ffmpeg, STARTER/VIDEO/003.mkv encoded and STARTER/INTRO.TXT compiled' }
     '3' = @{ Img = 'ubuntu:22.04'; Check = 'STARTER/STARTER.NEX STARTER/DATA/GAME.DDB STARTER/DATA/001.NX2 STARTER/DATA/GAME.AKY STARTER/DATA/001.VID'; Body = ($head, $kit, $pass3Extra, $build, $ok)
