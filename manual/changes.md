@@ -142,6 +142,15 @@ game behaves, how it builds, or what the kit gives you, it is here.
   had played reused that part's sample instead of the new part's own
   `PART<n>\NNN.WAV`. Each part now loads its own. See
   [What survives what](reference/persistence.md).
+- **Fix: escapes in object text printed as characters.** #g, #t and the 
+  other control escapes in an object text were drawn as glyphs instead of 
+  acted on, in object listings and in _/@ substitution, so #g never selected 
+  the upper charset there. They now behave as they do in message text.
+- **Fix: QUIT and END waited with nothing on screen.** The question is now 
+  followed on its own line by the SM33 prompt and the parser cursor, as the 
+  original interpreters show it, and the reply is typed there instead of on 
+  the next line. The cursor follows GFX n 22 to 26 (glyph, blink, colours) 
+  like the input line's.
 
 ## 0.13.0 - 30 October 2026
 
