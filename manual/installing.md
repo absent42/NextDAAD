@@ -93,7 +93,7 @@ optional tools your game uses:
   distribution package where one exists (`sudo apt install sjasmplus`
   on Debian), otherwise build it from
   https://github.com/z00m128/sjasmplus.
-- **Python 3.10 or newer** with `Pillow` and `numpy`, for video cutscenes
+- **Python 3.11 or newer** with `Pillow` and `numpy`, for video cutscenes
   only, in a virtual environment - see below.
 
 Debian and Ubuntu do not allow pip to install into the system Python,
@@ -104,6 +104,12 @@ virtual environment once, from inside the kit folder:
     python3 -m venv ~/nextdaad-venv
     ~/nextdaad-venv/bin/pip install -r lib/requirements.txt
     . ~/nextdaad-venv/bin/activate      # optional: only to run python3 yourself
+
+Ubuntu 22.04's `python3` is 3.10, too old; there, use its `python3.11`
+package for the first two lines instead:
+
+    sudo apt install python3.11 python3.11-venv
+    python3.11 -m venv ~/nextdaad-venv
 
 `lib/requirements.txt` pins the `Pillow` and `numpy` versions the kit
 is tested with. The scripts find `~/nextdaad-venv` on their own, so
